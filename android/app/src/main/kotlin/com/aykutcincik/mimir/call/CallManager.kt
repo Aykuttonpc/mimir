@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import org.webrtc.EglBase
+import org.webrtc.VideoTrack
 
 /**
  * Mimir call katmanının uygulama-seviyesi tek girişi.
@@ -32,6 +34,13 @@ object CallManager {
 
     private val _state = MutableStateFlow<CallSession.State>(CallSession.State.Idle)
     val state: StateFlow<CallSession.State> = _state.asStateFlow()
+
+    private val _localVideo = MutableStateFlow<VideoTrack?>(null)
+    val localVideo: StateFlow<VideoTrack?> = _localVideo.asStateFlow()
+    private val _remoteVideo = MutableStateFlow<VideoTrack?>(null)
+    val remoteVideo: StateFlow<VideoTrack?> = _remoteVideo.asStateFlow()
+
+    val eglContext: EglBase.Context? get() = factory?.eglBaseContext
 
     private var factory: StreamPeerConnectionFactory? = null
     private var signaling: MimirSignalingAdapter? = null
@@ -57,6 +66,8 @@ object CallManager {
 
         observerJob?.cancel()
         observerJob = scope.launch {
+            launch { s.localVideo.collect { _localVideo.value = it } }
+            launch { s.remoteVideo.collect { _remoteVideo.value = it } }
             s.state.collect { _state.value = it }
         }
     }
@@ -69,6 +80,8 @@ object CallManager {
         signaling?.dispose()
         signaling = null
         _state.value = CallSession.State.Idle
+        _localVideo.value = null
+        _remoteVideo.value = null
     }
 
     fun startOutgoing(peerId: String, peerUsername: String) =
@@ -78,6 +91,8 @@ object CallManager {
     fun rejectIncoming() = session?.rejectIncoming()
     fun hangup() = session?.hangup()
     fun setMuted(muted: Boolean) = session?.setMuted(muted)
+    fun setCameraEnabled(on: Boolean) = session?.setCameraEnabled(on)
+    fun switchCamera() = session?.switchCamera()
     fun setSpeakerphone(on: Boolean) = session?.setSpeakerphone(on)
     val isSpeakerphoneOn: Boolean get() = session?.isSpeakerphoneOn ?: false
 

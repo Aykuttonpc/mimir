@@ -22,6 +22,8 @@ import org.webrtc.MediaStream
 import org.webrtc.PeerConnection
 import org.webrtc.PeerConnectionFactory
 import org.webrtc.RtpTransceiver
+import org.webrtc.VideoSource
+import org.webrtc.VideoTrack
 import org.webrtc.audio.JavaAudioDeviceModule
 
 class StreamPeerConnectionFactory(private val context: Context) {
@@ -84,6 +86,7 @@ class StreamPeerConnectionFactory(private val context: Context) {
         onNegotiationNeeded: ((StreamPeerConnection, StreamPeerType) -> Unit)? = null,
         onIceCandidateRequest: ((IceCandidate, StreamPeerType) -> Unit)? = null,
         onAudioTrack: (() -> Unit)? = null,
+        onVideoTrack: ((VideoTrack) -> Unit)? = null,
         onIceConnectionState: ((PeerConnection.IceConnectionState) -> Unit)? = null,
     ): StreamPeerConnection {
         val wrapper = StreamPeerConnection(
@@ -94,6 +97,7 @@ class StreamPeerConnectionFactory(private val context: Context) {
             onNegotiationNeeded = onNegotiationNeeded,
             onIceCandidate = onIceCandidateRequest,
             onAudioTrack = onAudioTrack,
+            onVideoTrack = onVideoTrack,
             onIceConnectionState = onIceConnectionState,
         )
         val pc = requireNotNull(factory.createPeerConnection(configuration, wrapper)) {
@@ -107,4 +111,9 @@ class StreamPeerConnectionFactory(private val context: Context) {
 
     fun makeAudioTrack(source: AudioSource, trackId: String): AudioTrack =
         factory.createAudioTrack(trackId, source)
+
+    fun makeVideoSource(): VideoSource = factory.createVideoSource(false)
+
+    fun makeVideoTrack(source: VideoSource, trackId: String): VideoTrack =
+        factory.createVideoTrack(trackId, source)
 }

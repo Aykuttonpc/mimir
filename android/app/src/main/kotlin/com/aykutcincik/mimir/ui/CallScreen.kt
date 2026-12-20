@@ -1,6 +1,10 @@
 package com.aykutcincik.mimir.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -22,6 +26,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallEnd
+import androidx.compose.material.icons.filled.Cameraswitch
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Mic
@@ -46,6 +53,14 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.core.content.ContextCompat
+import org.webrtc.RendererCommon
+import org.webrtc.SurfaceViewRenderer
+import org.webrtc.VideoTrack
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -83,7 +98,23 @@ fun CallScreen(onClose: () -> Unit) {
         ),
     )
 
+    val remoteVideo by CallManager.remoteVideo.collectAsState()
+    val localVideo by CallManager.localVideo.collectAsState()
+
     Box(modifier = Modifier.fillMaxSize().background(gradient)) {
+        remoteVideo?.let { VideoView(track = it, mirror = false, overlay = false, modifier = Modifier.fillMaxSize()) }
+        localVideo?.let {
+            VideoView(
+                track = it,
+                mirror = true,
+                overlay = true,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 48.dp, end = 16.dp)
+                    .size(width = 110.dp, height = 160.dp)
+                    .clip(RoundedCornerShape(16.dp)),
+            )
+        }
         when (val s = state) {
             is CallSession.State.Outgoing -> Content(
                 title = "@${s.peerUsername}",
@@ -127,6 +158,8 @@ fun CallScreen(onClose: () -> Unit) {
                     pulsing = false,
                     showAccept = false,
                     showInCallActions = true,
+                    showAvatar = remoteVideo == null,
+                    cameraOn = localVideo != null,
                     onHangup = { CallManager.hangup() },
                 )
             }
@@ -151,6 +184,8 @@ private fun Content(
     pulsing: Boolean,
     showAccept: Boolean,
     showInCallActions: Boolean = false,
+    showAvatar: Boolean = true,
+    cameraOn: Boolean = false,
     onAccept: (() -> Unit)? = null,
     onHangup: () -> Unit,
 ) {
@@ -161,7 +196,7 @@ private fun Content(
     ) {
         Spacer(Modifier.height(80.dp))
 
-        Box(contentAlignment = Alignment.Center) {
+        if (!showAvatar) Spacer(Modifier.weight(1f)) else Box(contentAlignment = Alignment.Center) {
             if (pulsing) {
                 val transition = rememberInfiniteTransition(label = "call-pulse")
                 val pulseScale by transition.animateFloat(
@@ -184,7 +219,7 @@ private fun Content(
             MimirAvatar(username = username, size = 140.dp)
         }
 
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        if (showAvatar) Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
@@ -213,6 +248,23 @@ private fun Content(
                     muted = !muted
                     CallManager.setMuted(muted)
                 }
+
+                val context = LocalContext.current
+                val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+                    if (granted) CallManager.setCameraEnabled(true)
+                }
+                CircleButton(
+                    icon = if (cameraOn) Icons.Filled.Videocam else Icons.Filled.VideocamOff,
+                    bg = Color.White.copy(alpha = 0.2f),
+                    fg = Color.White,
+                ) {
+                    when {
+                        cameraOn -> CallManager.setCameraEnabled(false)
+                        ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                            PackageManager.PERMISSION_GRANTED -> CallManager.setCameraEnabled(true)
+                        else -> askCamera.launch(Manifest.permission.CAMERA)
+                    }
+                }
             }
 
             CircleButton(
@@ -231,6 +283,14 @@ private fun Content(
                     size = 76.dp,
                     onClick = onAccept,
                 )
+            }
+
+            if (showInCallActions && cameraOn) {
+                CircleButton(
+                    icon = Icons.Filled.Cameraswitch,
+                    bg = Color.White.copy(alpha = 0.2f),
+                    fg = Color.White,
+                ) { CallManager.switchCamera() }
             }
 
             if (showInCallActions) {
@@ -264,4 +324,27 @@ private fun CircleButton(
     ) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(size * 0.45f))
     }
+}
+
+@Composable
+private fun VideoView(track: VideoTrack, mirror: Boolean, overlay: Boolean, modifier: Modifier = Modifier) {
+    val egl = CallManager.eglContext ?: return
+    val context = LocalContext.current
+    val renderer = remember {
+        SurfaceViewRenderer(context).apply {
+            init(egl, null)
+            setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FILL)
+            setEnableHardwareScaler(true)
+            setMirror(mirror)
+            // Küçük önizleme, tam ekran görüntünün üstünde kalmalı.
+            if (overlay) setZOrderMediaOverlay(true)
+        }
+    }
+    DisposableEffect(track) {
+        runCatching { track.addSink(renderer) }
+        // Arama bitince kanal bizden önce serbest bırakılmış olabilir.
+        onDispose { runCatching { track.removeSink(renderer) } }
+    }
+    DisposableEffect(Unit) { onDispose { renderer.release() } }
+    AndroidView(factory = { renderer }, modifier = modifier)
 }

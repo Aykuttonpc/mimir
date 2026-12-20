@@ -33,6 +33,7 @@ import org.webrtc.RTCStatsReport
 import org.webrtc.RtpReceiver
 import org.webrtc.RtpTransceiver
 import org.webrtc.SessionDescription
+import org.webrtc.VideoTrack
 
 /**
  * Wrapper around the WebRTC connection. Manages SDP exchange + ICE candidate buffering.
@@ -45,6 +46,7 @@ class StreamPeerConnection(
     private val onNegotiationNeeded: ((StreamPeerConnection, StreamPeerType) -> Unit)? = null,
     private val onIceCandidate: ((IceCandidate, StreamPeerType) -> Unit)? = null,
     private val onAudioTrack: (() -> Unit)? = null,
+    private val onVideoTrack: ((VideoTrack) -> Unit)? = null,
     private val onIceConnectionState: ((PeerConnection.IceConnectionState) -> Unit)? = null,
 ) : PeerConnection.Observer {
 
@@ -160,6 +162,7 @@ class StreamPeerConnection(
     override fun onDataChannel(channel: DataChannel?) = Unit
     override fun onTrack(transceiver: RtpTransceiver?) {
         logger.i { "onTrack: kind=${transceiver?.receiver?.track()?.kind()}" }
+        (transceiver?.receiver?.track() as? VideoTrack)?.let { onVideoTrack?.invoke(it) }
     }
 
     override fun toString() = "StreamPeerConnection(type=$typeTag)"
