@@ -2,6 +2,7 @@ package com.aykutcincik.mimir.push
 
 import android.util.Log
 import com.aykutcincik.mimir.Apis
+import com.aykutcincik.mimir.crypto.MessageBox
 import com.aykutcincik.mimir.data.ApiResult
 import com.aykutcincik.mimir.data.DataStoreTokenStorage
 import com.google.firebase.messaging.FirebaseMessagingService
@@ -11,9 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
-// ADR-017: FCM signal-only push. 2-aşamalı bildirim:
-//   1. FCM payload'dan title (senderUsername) ile hızlı bildirim göster
-//   2. Mimir API'den son mesaj içeriğini çek, aynı bildirim id'si ile zenginleştir
+// Push içerik taşımaz; gelen işaret üzerine bekleyen mesajlar indirilir ve bildirim cihazda üretilir.
 class MimirFcmService : FirebaseMessagingService() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -47,26 +46,26 @@ class MimirFcmService : FirebaseMessagingService() {
 
         if (type != "newMessage") return
 
-        val senderUserId = data["senderUserId"] ?: return
-        val senderUsername = data["senderUsername"] ?: ""
-        val conversationId = data["conversationId"] ?: return  // Sprint #14: payload'da
-
-        // 1. Hızlı bildirim — username var, içerik henüz yok
-        Notifications.showNewMessage(applicationContext, conversationId, senderUsername, contentPreview = null)
-
-        // 2. API'den son mesajı çek, bildirimi zenginleştir
+        // Push yalnızca "uyan" der; kimden ne geldiği sunucudan şifreli indirilip cihazda öğrenilir.
         scope.launch {
-            val storage = DataStoreTokenStorage(applicationContext)
-            val saved = storage.load() ?: return@launch
+            val ctx = applicationContext
+            val saved = DataStoreTokenStorage(ctx).load() ?: return@launch
+            val synced = runCatching { MessageBox.sync(ctx, saved.accessToken, saved.userId) }.getOrDefault(false)
+            if (!synced) {
+                Notifications.showNewMessage(ctx, "", "Mimir")
+                return@launch
+            }
+            // Uygulama ekrandayken mesaj zaten görünür; bildirim arka plan içindir.
+            if (MessageBox.foreground.value) return@launch
+            val fresh = MessageBox.takeUnnotified(saved.userId)
+            if (fresh.isEmpty()) return@launch
             val api = Apis.messaging(saved.accessToken)
-            // Şifreli mesajlar sırayla çözülür; yalnızca sonuncusu çekilirse aradakiler kaybolur.
-            val result = runCatching { api.listMessages(conversationId, limit = 50) }.getOrNull()
-            if (result is ApiResult.Success) {
-                com.aykutcincik.mimir.crypto.E2ee.attach(applicationContext, saved.accessToken, saved.userId)
-                val last = result.value.map { com.aykutcincik.mimir.crypto.E2ee.reveal(it) }.lastOrNull()?.content
-                if (!last.isNullOrBlank()) {
-                    Notifications.showNewMessage(applicationContext, conversationId, senderUsername, last)
-                }
+            val names = (runCatching { api.listConversations() }.getOrNull() as? ApiResult.Success)
+                ?.value?.associate { it.id to it.displayName }.orEmpty()
+            api.close()
+            // Bildirimde mesaj metni gösterilmez; yalnızca kimden geldiği yazar.
+            fresh.map { it.conversationId }.distinct().forEach { conv ->
+                Notifications.showNewMessage(ctx, conv, names[conv].orEmpty())
             }
         }
     }

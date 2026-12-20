@@ -42,14 +42,10 @@ public class FcmDispatcher : IPushDispatcher
 
     public Task SendNewMessageSignalAsync(Guid recipientUserId, Guid senderUserId, Guid conversationId, CancellationToken ct = default)
     {
-        var data = new Dictionary<string, string>
-        {
-            ["type"] = "newMessage",
-            ["senderUserId"] = senderUserId.ToString(),
-            ["conversationId"] = conversationId.ToString(),
-            // senderUsername DB'den eklenecek SendInternalAsync içinde
-        };
-        return SendInternalAsync(recipientUserId, data, includeSenderUsername: true, senderForUsername: senderUserId, ct);
+        // Yalnızca "uyan" işareti: kimden, hangi sohbetten olduğu bildirim sağlayıcısına verilmez.
+        // Cihaz uyanınca bekleyen mesajlarını kendi sunucumuzdan çeker.
+        var data = new Dictionary<string, string> { ["type"] = "newMessage" };
+        return SendInternalAsync(recipientUserId, data, includeSenderUsername: false, senderForUsername: Guid.Empty, ct);
     }
 
     public Task SendIncomingCallSignalAsync(Guid recipientUserId, Guid callerUserId, string callerUsername, string sdpOffer, CancellationToken ct = default)

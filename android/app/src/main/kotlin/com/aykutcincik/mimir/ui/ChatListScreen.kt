@@ -60,8 +60,10 @@ fun ChatListScreen(
     accessToken: String,
     onOpenChat: (conversationId: String, displayName: String, isGroup: Boolean) -> Unit,
     onNewChat: () -> Unit,
+    currentUserId: String? = null,
 ) {
     val scope = rememberCoroutineScope()
+    val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val api = remember(accessToken) { com.aykutcincik.mimir.Apis.messaging(accessToken) }
     val mounted = rememberMountedState()
 
@@ -87,9 +89,25 @@ fun ChatListScreen(
         errorText = null
         when (val r = api.listConversations()) {
             is ApiResult.Success -> {
-                val readable = r.value.map {
-                    it.copy(lastMessageContent = com.aykutcincik.mimir.crypto.E2ee.preview(it.lastMessageContent))
-                }
+                // Son mesaj ve okunmamış sayısı cihazdaki kayıttan gelir; sunucu teslim ettiğini saklamaz.
+                val local = currentUserId != null &&
+                    com.aykutcincik.mimir.crypto.MessageBox.sync(appContext, accessToken, currentUserId)
+                val readable = r.value.map { c ->
+                    val summary = if (local) com.aykutcincik.mimir.crypto.MessageBox.summary(currentUserId!!, c.id) else null
+                    val last = summary?.last
+                    when {
+                        summary == null -> c.copy(
+                            lastMessageContent = com.aykutcincik.mimir.crypto.E2ee.preview(c.lastMessageContent),
+                        )
+                        last == null -> c.copy(lastMessageContent = null, unreadCount = summary.unread)
+                        else -> c.copy(
+                            lastMessageContent = last.content.take(80),
+                            lastMessageAt = last.createdAt,
+                            lastMessageFromMe = last.senderId == currentUserId,
+                            unreadCount = summary.unread,
+                        )
+                    }
+                }.sortedByDescending { it.lastMessageAt ?: "" }
                 items.clear(); items.addAll(readable)
             }
             is ApiResult.Error -> errorText = "Liste alınamadı (HTTP ${r.code})"

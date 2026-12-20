@@ -101,6 +101,7 @@ builder.Services.AddSingleton<IPushDispatcher, FcmDispatcher>();
 
 // Presence tracker (Sprint #11) — in-memory, single-instance MVP. Multi-replica → Redis.
 builder.Services.AddSingleton<PresenceTracker>();
+builder.Services.AddHostedService<Mimir.Api.Services.Conversations.MessagePurgeService>();
 
 // ─────────────────────────── Rate Limit (T-014) ─────────────────
 // IP-based fixed window. Single-instance MVP'de yeterli; multi-replica olduğunda Redis-distributed'a taşınır.

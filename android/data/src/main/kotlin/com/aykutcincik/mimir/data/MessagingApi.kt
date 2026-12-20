@@ -130,15 +130,28 @@ class MessagingApi(
         parseResult<MessageDto>(resp)
     }.getOrElse { ApiResult.Failure(it) }
 
-    suspend fun editMessage(messageId: String, content: String): ApiResult<Unit> = runCatching {
+    // Sunucu teslim ettiği mesajı saklamadığı için sohbet kimliği de gönderilir.
+    suspend fun editMessage(messageId: String, conversationId: String, content: String): ApiResult<Unit> = runCatching {
         val resp: HttpResponse = client.patch("api/messages/$messageId") {
-            setBody(EditMessageRequest(content))
+            setBody(EditMessageRequest(content, conversationId))
         }
         emptyResult(resp)
     }.getOrElse { ApiResult.Failure(it) }
 
-    suspend fun deleteMessage(messageId: String): ApiResult<Unit> = runCatching {
-        val resp: HttpResponse = client.delete("api/messages/$messageId")
+    suspend fun deleteMessage(messageId: String, conversationId: String): ApiResult<Unit> = runCatching {
+        val resp: HttpResponse = client.delete("api/messages/$messageId") {
+            parameter("conversationId", conversationId)
+        }
+        emptyResult(resp)
+    }.getOrElse { ApiResult.Failure(it) }
+
+    suspend fun pendingMessages(limit: Int = 200): ApiResult<List<PendingMessageDto>> = runCatching {
+        val resp: HttpResponse = client.get("api/messages/pending") { parameter("limit", limit) }
+        parseResult<List<PendingMessageDto>>(resp)
+    }.getOrElse { ApiResult.Failure(it) }
+
+    suspend fun ackMessages(seqs: List<Long>): ApiResult<Unit> = runCatching {
+        val resp: HttpResponse = client.post("api/messages/ack") { setBody(AckMessagesRequest(seqs)) }
         emptyResult(resp)
     }.getOrElse { ApiResult.Failure(it) }
 

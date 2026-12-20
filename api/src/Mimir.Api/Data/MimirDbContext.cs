@@ -13,6 +13,7 @@ public class MimirDbContext : DbContext
     public DbSet<AdminApproval> AdminApprovals => Set<AdminApproval>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<Message> Messages => Set<Message>();
+    public DbSet<MessageDelivery> MessageDeliveries => Set<MessageDelivery>();
     public DbSet<Friendship> Friendships => Set<Friendship>();
     public DbSet<FriendCode> FriendCodes => Set<FriendCode>();
     public DbSet<UserDeviceToken> UserDeviceTokens => Set<UserDeviceToken>();
@@ -117,6 +118,18 @@ public class MimirDbContext : DbContext
             // Mesaj timeline (conv + tarih), sender filtresi sıkça gerekmez.
             e.HasIndex(x => new { x.ConversationId, x.CreatedAt });
             e.HasIndex(x => x.SenderId);
+        });
+
+        mb.Entity<MessageDelivery>(e =>
+        {
+            e.ToTable("message_deliveries");
+            e.HasKey(x => x.Seq);
+            e.Property(x => x.Seq).UseIdentityAlwaysColumn();
+            e.Property(x => x.QueuedAt).HasDefaultValueSql("now()");
+            e.HasIndex(x => new { x.MessageId, x.UserId }).IsUnique();
+            e.HasIndex(x => new { x.UserId, x.Seq });
+            e.HasIndex(x => x.QueuedAt);
+            e.HasOne<Message>().WithMany().HasForeignKey(x => x.MessageId).OnDelete(DeleteBehavior.Cascade);
         });
 
         mb.Entity<Conversation>(e =>

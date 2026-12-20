@@ -22,11 +22,32 @@ public record MessageDto(
     DateTime? DeletedAt
 );
 
-public record EditMessageRequest(
-    [Required, StringLength(4000, MinimumLength = 1)] string Content
+/// <summary>
+/// Teslim bekleyen mesaj. `Seq` alındı bildiriminde geri gönderilir. `DeletedAt` doluysa
+/// mesaj silinmiştir; `EditedAt` doluysa içerik güncel hâlidir.
+/// </summary>
+public record PendingMessageDto(
+    long Seq,
+    Guid Id,
+    Guid ConversationId,
+    Guid SenderId,
+    string Content,
+    DateTime CreatedAt,
+    DateTime? EditedAt,
+    DateTime? DeletedAt,
+    bool Unread
 );
-public record MessageEditedEvent(Guid MessageId, Guid ConversationId, string Content, DateTime EditedAt);
-public record MessageDeletedEvent(Guid MessageId, Guid ConversationId, DateTime DeletedAt);
+
+public record AckMessagesRequest([Required, MaxLength(1000)] List<long> Seqs);
+
+/// <summary> Mesaj sunucudan silinmişse hangi sohbete ait olduğu `ConversationId` ile bildirilir. </summary>
+public record EditMessageRequest(
+    [Required, StringLength(4000, MinimumLength = 1)] string Content,
+    Guid? ConversationId = null
+);
+// SenderId: sunucu teslim ettiği mesajı saklamadığı için sahipliği alıcı kendi kaydıyla doğrular.
+public record MessageEditedEvent(Guid MessageId, Guid ConversationId, string Content, DateTime EditedAt, Guid SenderId);
+public record MessageDeletedEvent(Guid MessageId, Guid ConversationId, DateTime DeletedAt, Guid SenderId);
 
 // ──────────────────── Conversations (Sprint #14) ────────────────────
 

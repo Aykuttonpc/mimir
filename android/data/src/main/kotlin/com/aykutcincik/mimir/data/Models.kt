@@ -333,7 +333,27 @@ data class SendMessageRequest(
 @Serializable
 data class EditMessageRequest(
     @SerialName("content") val content: String,
+    @SerialName("conversationId") val conversationId: String? = null,
 )
+
+/** Sunucuda teslim bekleyen mesaj; `seq` alındı bildiriminde geri gönderilir. */
+@Serializable
+data class PendingMessageDto(
+    @SerialName("seq") val seq: Long,
+    @SerialName("id") val id: String,
+    @SerialName("conversationId") val conversationId: String,
+    @SerialName("senderId") val senderId: String,
+    @SerialName("content") val content: String,
+    @SerialName("createdAt") val createdAt: String,
+    @SerialName("editedAt") val editedAt: String? = null,
+    @SerialName("deletedAt") val deletedAt: String? = null,
+    @SerialName("unread") val unread: Boolean = false,
+) {
+    fun toMessage() = MessageDto(id, conversationId, senderId, content, createdAt, editedAt, deletedAt)
+}
+
+@Serializable
+data class AckMessagesRequest(@SerialName("seqs") val seqs: List<Long>)
 
 @Serializable
 data class MessageEditedEvent(

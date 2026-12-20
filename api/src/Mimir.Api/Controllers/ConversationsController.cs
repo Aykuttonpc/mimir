@@ -139,7 +139,8 @@ public class ConversationsController : ControllerBase
                 OtherUsername: otherUsername,
                 MemberCount: membersOfThis.Count,
                 LastMessageContent: last is null ? null : TryDecryptPreview(last),
-                LastMessageAt: last?.CreatedAt,
+                // Teslim edilen mesaj sunucuda kalmadığı için sıralama sohbetin son hareketine düşer.
+                LastMessageAt: last?.CreatedAt ?? c.LastActivityAt,
                 LastMessageFromMe: last?.SenderId == me,
                 UnreadCount: unread
             ));
