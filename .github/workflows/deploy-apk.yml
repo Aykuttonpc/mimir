@@ -1,20 +1,16 @@
 name: deploy-apk
 
 # Trigger:
-#   - kmp-rewrite branch'e push → APK build + upload (sadece LATEST güncellenir)
+#   - main'e push (android/ altı) → APK build + upload (sadece LATEST güncellenir)
 #   - manual dispatch → opsiyonel "force" input ile MIN_APP_VERSION da bump (eski APK'lar 426)
 #
 # Build artifact debug-signed APK. Production release-signed sürüm Sprint #8'de.
 
 on:
   push:
-    branches: [master]
+    branches: [main]
     paths:
-      - 'app/**'
-      - 'data/**'
-      - 'gradle/**'
-      - 'build.gradle.kts'
-      - 'settings.gradle.kts'
+      - 'android/**'
       - '.github/workflows/deploy-apk.yml'
   workflow_dispatch:
     inputs:
@@ -33,6 +29,9 @@ jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: android
 
     steps:
       - uses: actions/checkout@v4
@@ -131,7 +130,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: mimir-${{ steps.ver.outputs.version }}.apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 14
 
       - name: Summary

@@ -8,9 +8,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'src/**'
-      - 'deployment/**'
-      - 'Dockerfile'
+      - 'api/**'
       - '.github/workflows/deploy-api.yml'
   workflow_dispatch:
 
@@ -65,7 +63,7 @@ jobs:
             git reset --hard origin/main
 
             # Compose dosyası repo dışında manuel kopya — drift'i önle, repo'dakini overwrite et
-            sudo cp deployment/docker-compose.prod.yml /opt/mimir/docker-compose.prod.yml
+            sudo cp api/deployment/docker-compose.prod.yml /opt/mimir/docker-compose.prod.yml
             sudo chown deploy:deploy /opt/mimir/docker-compose.prod.yml
 
             cd /opt/mimir
@@ -102,7 +100,7 @@ jobs:
             set -e
             cd /opt/mimir/repo
             git reset --hard ${{ steps.prev.outputs.sha }}
-            sudo cp deployment/docker-compose.prod.yml /opt/mimir/docker-compose.prod.yml
+            sudo cp api/deployment/docker-compose.prod.yml /opt/mimir/docker-compose.prod.yml
             cd /opt/mimir
             export WEB_TAG=${{ steps.prev.outputs.sha }}
             sed -i "s/^WEB_TAG=.*/WEB_TAG=$WEB_TAG/" .env.prod
