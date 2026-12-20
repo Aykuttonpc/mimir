@@ -144,6 +144,18 @@ namespace Mimir.Api.Migrations
                         .HasMaxLength(44)
                         .HasColumnType("character varying(44)");
 
+                    b.Property<string>("FallbackKey")
+                        .HasMaxLength(44)
+                        .HasColumnType("character varying(44)");
+
+                    b.Property<string>("FallbackKeyId")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("FallbackKeySignature")
+                        .HasMaxLength(88)
+                        .HasColumnType("character varying(88)");
+
                     b.Property<string>("Label")
                         .IsRequired()
                         .HasMaxLength(60)

@@ -80,7 +80,7 @@ public class KeysController : ControllerBase
             .OrderBy(d => d.CreatedAt)
             .Select(d => new OwnCryptoDeviceDto(
                 d.Id, d.Curve25519Key, d.Ed25519Key, d.Label, d.CreatedAt,
-                _db.OneTimeKeys.Count(k => k.DeviceId == d.Id)))
+                _db.OneTimeKeys.Count(k => k.DeviceId == d.Id), d.FallbackKey != null))
             .ToListAsync(ct);
         return Ok(devices);
     }
@@ -136,6 +136,29 @@ public class KeysController : ControllerBase
         return Ok(new OneTimeKeyCountResponse(existingIds.Count + fresh.Count));
     }
 
+    // PUT /api/keys/devices/{deviceId}/fallback-key — imzalı yedek anahtarı yükle ya da yenile
+    [HttpPut("devices/{deviceId:guid}/fallback-key")]
+    [EnableRateLimiting("keys-write")]
+    public async Task<IActionResult> SetFallbackKey(
+        Guid deviceId, [FromBody] OneTimeKeyDto req, CancellationToken ct)
+    {
+        var me = CurrentUserId;
+        var device = await _db.CryptoDevices.FirstOrDefaultAsync(d => d.Id == deviceId && d.UserId == me, ct);
+        if (device is null) return NotFound();
+
+        if (!Ed25519Verifier.TryDecode(req.Key, 32, out _))
+            return BadRequest(new { error = "invalid_key" });
+        if (!Ed25519Verifier.Verify(device.Ed25519Key, req.Key, req.Signature))
+            return BadRequest(new { error = "invalid_signature" });
+
+        device.FallbackKeyId = req.KeyId;
+        device.FallbackKey = req.Key;
+        device.FallbackKeySignature = req.Signature;
+        device.LastSeenAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync(ct);
+        return NoContent();
+    }
+
     // GET /api/keys/users/{userId}/devices — karşı tarafın cihazları (parmak izi doğrulaması için)
     [HttpGet("users/{userId:guid}/devices")]
     public async Task<IActionResult> UserDevices(Guid userId, CancellationToken ct)
@@ -166,9 +189,16 @@ public class KeysController : ControllerBase
         foreach (var d in devices)
         {
             var key = await TakeOneTimeKey(d.Id, ct);
-            result.Add(new ClaimedDeviceKeyDto(
-                d.Id, d.Curve25519Key, d.Ed25519Key,
-                key is null ? null : new OneTimeKeyDto(key.KeyId, key.Key, key.Signature)));
+            if (key is not null)
+            {
+                result.Add(new ClaimedDeviceKeyDto(d.Id, d.Curve25519Key, d.Ed25519Key,
+                    new OneTimeKeyDto(key.KeyId, key.Key, key.Signature), false));
+                continue;
+            }
+            // Havuz boşsa yedek anahtar verilir: cihaz çevrimdışıyken de oturum açılabilsin.
+            var fallback = d.FallbackKey is null ? null
+                : new OneTimeKeyDto(d.FallbackKeyId!, d.FallbackKey, d.FallbackKeySignature!);
+            result.Add(new ClaimedDeviceKeyDto(d.Id, d.Curve25519Key, d.Ed25519Key, fallback, fallback is not null));
         }
         return Ok(result);
     }
@@ -210,5 +240,5 @@ public class KeysController : ControllerBase
 
     private async Task<OwnCryptoDeviceDto> ToOwnDto(CryptoDevice d, CancellationToken ct) =>
         new(d.Id, d.Curve25519Key, d.Ed25519Key, d.Label, d.CreatedAt,
-            await _db.OneTimeKeys.CountAsync(k => k.DeviceId == d.Id, ct));
+            await _db.OneTimeKeys.CountAsync(k => k.DeviceId == d.Id, ct), d.FallbackKey != null);
 }

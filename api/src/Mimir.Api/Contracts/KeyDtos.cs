@@ -37,7 +37,8 @@ public record OwnCryptoDeviceDto(
     string Ed25519,
     string Label,
     DateTime CreatedAt,
-    int OneTimeKeyCount
+    int OneTimeKeyCount,
+    bool HasFallbackKey
 );
 
 public record OneTimeKeyCountResponse(int Count);
@@ -46,5 +47,6 @@ public record ClaimedDeviceKeyDto(
     Guid DeviceId,
     string Curve25519,
     string Ed25519,
-    OneTimeKeyDto? OneTimeKey   // null: cihazın anahtarı tükenmiş, oturum şimdilik kurulamaz
+    OneTimeKeyDto? OneTimeKey,  // null: cihazın hiç anahtarı yok, oturum şimdilik kurulamaz
+    bool IsFallback             // true: tek kullanımlık anahtar tükenmiş, yedek anahtar verildi
 );
