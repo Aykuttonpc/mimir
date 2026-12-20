@@ -66,3 +66,24 @@ zarfı taşısın.
 4. iOS'ta birebir sohbet.
 5. Gruplar (Megolm).
 6. Eski mesajların silinmesi, sunucu anahtarlı şifrelemenin kaldırılması.
+
+## 3. aşama notları (Android birebir sohbet)
+
+- **Taşıma.** Şifreli mesaj, mevcut `content` alanında `mimir-e2ee:1:` önekiyle
+  ve ardından gelen JSON zarfla (gönderen cihaz, hedef cihaz, tür, gövde)
+  taşınır. Sunucu sözleşmesi değişmez; şifrelemeyi bilmeyen istemci bu metni
+  olduğu gibi görür.
+- **Geçiş dönemi.** Karşı tarafın rehberde cihazı yoksa mesaj düz gider; böylece
+  güncellenmemiş istemcilerle konuşma sürer. Rehber okunamazsa ya da anahtar
+  doğrulanamazsa mesaj düz metne düşürülmez, gönderim durur. Bu düşüş yolu 6.
+  aşamada kaldırılır; o zamana kadar sunucu, cihaz listesini boş göstererek düz
+  gönderime zorlayabilir.
+- **Tek etkin cihaz.** Giriş yapan cihaz, kullanıcının rehberdeki diğer
+  cihazlarını kaldırır. iOS ve Android'i birlikte kullanan biri, iOS desteği
+  gelene kadar şifreli mesajları yalnızca Android'de okur.
+- **Düz metin kaydı.** Olm bir mesajı bir kez çözer ve gönderen kendi mesajını
+  çözemez; çözülen ve gönderilen metinler cihazda, Android Keystore ile
+  korunan anahtarla şifreli tutulur. Uygulama silinirse eski şifreli mesajlar
+  o cihazda bir daha açılamaz.
+- **Yedek anahtar.** Tek kullanımlık anahtarlar tükendiğinde rehber imzalı yedek
+  anahtarı verir; cihaz bunu haftada bir yeniler.

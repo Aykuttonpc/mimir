@@ -86,7 +86,12 @@ fun ChatListScreen(
         loading = true
         errorText = null
         when (val r = api.listConversations()) {
-            is ApiResult.Success -> { items.clear(); items.addAll(r.value) }
+            is ApiResult.Success -> {
+                val readable = r.value.map {
+                    it.copy(lastMessageContent = com.aykutcincik.mimir.crypto.E2ee.preview(it.lastMessageContent))
+                }
+                items.clear(); items.addAll(readable)
+            }
             is ApiResult.Error -> errorText = "Liste alınamadı (HTTP ${r.code})"
             is ApiResult.Failure -> errorText = "Bağlantı hatası: ${r.cause.message}"
         }

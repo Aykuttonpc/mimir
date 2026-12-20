@@ -59,9 +59,11 @@ class MimirFcmService : FirebaseMessagingService() {
             val storage = DataStoreTokenStorage(applicationContext)
             val saved = storage.load() ?: return@launch
             val api = Apis.messaging(saved.accessToken)
-            val result = runCatching { api.listMessages(conversationId, limit = 1) }.getOrNull()
+            // Şifreli mesajlar sırayla çözülür; yalnızca sonuncusu çekilirse aradakiler kaybolur.
+            val result = runCatching { api.listMessages(conversationId, limit = 50) }.getOrNull()
             if (result is ApiResult.Success) {
-                val last = result.value.lastOrNull()?.content
+                com.aykutcincik.mimir.crypto.E2ee.attach(applicationContext, saved.accessToken, saved.userId)
+                val last = result.value.map { com.aykutcincik.mimir.crypto.E2ee.reveal(it) }.lastOrNull()?.content
                 if (!last.isNullOrBlank()) {
                     Notifications.showNewMessage(applicationContext, conversationId, senderUsername, last)
                 }

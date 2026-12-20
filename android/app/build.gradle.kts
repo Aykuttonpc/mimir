@@ -32,10 +32,13 @@ android {
         applicationId = "com.aykutcincik.mimir"
         minSdk = 24
         targetSdk = 34
-        versionCode = 20
-        versionName = "1.0.1"
+        versionCode = 21
+        versionName = "1.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // Şifreleme çekirdeği yalnızca bu mimariler için derlenir.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
 
     // Sabit debug keystore — her build ayni imzayi uretir, APK seamless update
@@ -89,7 +92,8 @@ android {
         jvmTarget = "17"
     }
 
-    sourceSets["main"].java.srcDirs("src/main/kotlin")
+    // src/uniffi: crypto/build-android.sh'in ürettiği Kotlin bağları (depoya girmez).
+    sourceSets["main"].java.srcDirs("src/main/kotlin", "src/uniffi/kotlin")
 
     packaging {
         resources {
@@ -142,9 +146,15 @@ dependencies {
     // WebRTC voice call (Sprint #12)
     implementation(libs.webrtc.android)
 
+    // Uçtan uca şifreleme çekirdeği (Rust) JNA üzerinden çağrılır
+    implementation("${libs.jna.get()}@aar")
+
     // Arkadaş kodu QR
     implementation(libs.zxing.core)
     implementation(libs.play.services.code.scanner)
 
     testImplementation(libs.junit)
+    androidTestImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
 }

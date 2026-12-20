@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
@@ -58,6 +59,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.aykutcincik.mimir.crypto.E2ee
+import com.aykutcincik.mimir.crypto.E2eeException
 import com.aykutcincik.mimir.data.ApiResult
 import com.aykutcincik.mimir.data.MessageDto
 import com.aykutcincik.mimir.realtime.RealtimeClient
@@ -92,6 +95,21 @@ fun ChatScreen(
     val seenIds = remember { mutableSetOf<String>() }
     val memberUsernames = remember { mutableStateMapOf<String, String>() }
     var peerUserId by remember { mutableStateOf<String?>(null) }  // DM için
+    var encrypted by remember { mutableStateOf(false) }
+
+    // Karşı taraf bilinmeden gönderilirse mesaj şifrelenemez; gerekirse burada beklenir.
+    suspend fun resolvePeer(): String? {
+        peerUserId?.let { return it }
+        val detail = (api.getConversation(conversationId) as? ApiResult.Success)?.value ?: return null
+        return detail.members.firstOrNull { it.userId != currentUserId }?.userId?.also { peerUserId = it }
+    }
+
+    /** Birebir sohbette şifreli içerik üretir; grup sohbetleri şimdilik düz gider. */
+    suspend fun seal(plaintext: String): String {
+        if (isGroup) return plaintext
+        val peer = resolvePeer() ?: throw E2eeException("Sohbet bilgisi alınamadı, tekrar dene")
+        return E2ee.encryptFor(peer, plaintext) ?: plaintext
+    }
 
     var input by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
@@ -120,6 +138,7 @@ fun ChatScreen(
                     if (!isGroup) {
                         val other = r.value.members.firstOrNull { it.userId != currentUserId }
                         peerUserId = other?.userId
+                        other?.userId?.let { encrypted = E2ee.canEncryptTo(it) }
                         // DM presence info — Friends API'den
                         if (peerUserId != null) {
                             val friendsApi = com.aykutcincik.mimir.Apis.friends(accessToken)
@@ -139,10 +158,22 @@ fun ChatScreen(
 
         when (val r = api.listMessages(conversationId, limit = 50)) {
             is ApiResult.Success -> {
+                // Olm sırayla çözer: çözülmemiş mesajlar sayfanın gerisine uzanıyorsa
+                // eskiler de çekilir, yoksa aradaki mesajlar bir daha açılamaz.
+                var page = r.value
+                val loaded = page.toMutableList()
+                var rounds = 0
+                while (page.size >= 50 && rounds++ < 10 && E2ee.isPending(loaded.first())) {
+                    page = (api.listMessages(conversationId, before = loaded.first().createdAt, limit = 50)
+                        as? ApiResult.Success)?.value ?: break
+                    if (page.isEmpty()) break
+                    loaded.addAll(0, page)
+                }
+                val readable = loaded.map { E2ee.reveal(it) }
                 messages.clear()
                 seenIds.clear()
-                messages.addAll(r.value)
-                seenIds.addAll(r.value.map { it.id })
+                messages.addAll(readable)
+                seenIds.addAll(readable.map { it.id })
                 // Mark this convo read (single horizon, server-side LastReadAt)
                 scope.launch { api.markConversationRead(conversationId) }
             }
@@ -158,9 +189,9 @@ fun ChatScreen(
                 is RealtimeClient.RealtimeEvent.Connected -> connected = true
                 is RealtimeClient.RealtimeEvent.Disconnected -> connected = false
                 is RealtimeClient.RealtimeEvent.Received -> {
-                    val m = ev.msg
-                    if (m.conversationId == conversationId && m.id !in seenIds) {
-                        seenIds.add(m.id)
+                    if (ev.msg.conversationId == conversationId && ev.msg.id !in seenIds) {
+                        val m = E2ee.reveal(ev.msg)
+                        if (!seenIds.add(m.id)) return@collect
                         messages.add(m)
                         if (m.senderId != currentUserId) {
                             scope.launch { api.markConversationRead(conversationId) }
@@ -171,7 +202,7 @@ fun ChatScreen(
                     if (ev.event.conversationId == conversationId) {
                         val idx = messages.indexOfFirst { it.id == ev.event.messageId }
                         if (idx >= 0) messages[idx] = messages[idx].copy(
-                            content = ev.event.content,
+                            content = E2ee.reveal(ev.event.content, messages[idx].senderId),
                             editedAt = ev.event.editedAt,
                         )
                     }
@@ -272,10 +303,21 @@ fun ChatScreen(
                         }
                         Spacer(Modifier.size(10.dp))
                         Column {
-                            Text(
-                                text = if (isGroup) displayName else "@$displayName",
-                                style = MaterialTheme.typography.titleMedium,
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = if (isGroup) displayName else "@$displayName",
+                                    style = MaterialTheme.typography.titleMedium,
+                                )
+                                if (encrypted) {
+                                    Spacer(Modifier.size(4.dp))
+                                    Icon(
+                                        Icons.Filled.Lock,
+                                        contentDescription = "Uçtan uca şifreli",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                }
+                            }
                             val statusLine = when {
                                 !connected -> "bağlanıyor…"
                                 peerTyping && !isGroup -> "yazıyor…"
@@ -345,7 +387,9 @@ fun ChatScreen(
                             isGroup = isGroup,
                             senderUsername = memberUsernames[m.senderId],
                             menuOpen = actionFor?.id == m.id,
-                            onLongPress = { if (m.senderId == currentUserId) actionFor = m },
+                            onLongPress = {
+                                if (m.senderId == currentUserId && m.content != E2ee.UNREADABLE) actionFor = m
+                            },
                             onDismissMenu = { actionFor = null },
                             onEdit = {
                                 editingMessage = m
@@ -382,11 +426,17 @@ fun ChatScreen(
                         if (content.isBlank() || sending) return@FilledIconButton
                         sending = true
                         scope.launch {
-                            when (val r = api.sendMessage(conversationId, content)) {
+                            val wire = try {
+                                seal(content)
+                            } catch (e: E2eeException) {
+                                errorText = e.message
+                                sending = false
+                                return@launch
+                            }
+                            when (val r = api.sendMessage(conversationId, wire)) {
                                 is ApiResult.Success -> {
-                                    if (r.value.id !in seenIds) {
-                                        seenIds.add(r.value.id)
-                                        messages.add(r.value)
+                                    if (seenIds.add(r.value.id)) {
+                                        messages.add(r.value.copy(content = content))
                                     }
                                     input = ""
                                     if (lastTypingSent) {
@@ -436,7 +486,13 @@ fun ChatScreen(
                             editingMessage = null; return@TextButton
                         }
                         scope.launch {
-                            when (val r = api.editMessage(editing.id, content)) {
+                            val wire = try {
+                                seal(content)
+                            } catch (e: E2eeException) {
+                                errorText = e.message
+                                return@launch
+                            }
+                            when (val r = api.editMessage(editing.id, wire)) {
                                 is ApiResult.Success -> {
                                     val idx = messages.indexOfFirst { it.id == editing.id }
                                     if (idx >= 0) messages[idx] = messages[idx].copy(
