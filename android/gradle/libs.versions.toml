@@ -1,0 +1,93 @@
+[versions]
+agp = "8.7.3"
+kotlin = "2.1.0"
+
+# AndroidX / Compose — compileSdk 34 ile uyumlu son versiyonlar
+# (sonraki sprint'te SDK 35'e upgrade ile bu sayılar yenilenir)
+composeBom = "2024.09.03"
+androidxActivityCompose = "1.9.2"
+androidxLifecycle = "2.8.6"
+androidxNavigation = "2.8.2"
+androidxDataStore = "1.1.1"
+androidxCore = "1.13.1"
+
+# Networking / serialization
+ktor = "3.0.1"
+kotlinxSerialization = "1.7.3"
+kotlinxCoroutines = "1.9.0"
+
+# Real-time
+signalr = "8.0.0"
+
+# Push (ADR-017 — FCM signal-only)
+firebaseBom = "33.7.0"
+googleServicesPlugin = "4.4.2"
+
+# Splash screen (Android 12+ API, backwards-compat shim)
+androidxSplashscreen = "1.0.1"
+
+# WebRTC (sesli arama, Sprint #12) — webrtc-sdk fork (resmi Google build mirror)
+webrtc = "114.5735.10"
+
+# Test
+junit = "4.13.2"
+
+[libraries]
+# Compose
+androidx-activity-compose      = { module = "androidx.activity:activity-compose",      version.ref = "androidxActivityCompose" }
+androidx-lifecycle-runtime-ktx = { module = "androidx.lifecycle:lifecycle-runtime-ktx", version.ref = "androidxLifecycle" }
+androidx-lifecycle-viewmodel-compose = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "androidxLifecycle" }
+androidx-navigation-compose    = { module = "androidx.navigation:navigation-compose",  version.ref = "androidxNavigation" }
+androidx-core-ktx              = { module = "androidx.core:core-ktx",                  version.ref = "androidxCore" }
+
+compose-bom              = { module = "androidx.compose:compose-bom",              version.ref = "composeBom" }
+compose-ui               = { module = "androidx.compose.ui:ui" }
+compose-ui-graphics      = { module = "androidx.compose.ui:ui-graphics" }
+compose-ui-tooling       = { module = "androidx.compose.ui:ui-tooling" }
+compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
+compose-foundation       = { module = "androidx.compose.foundation:foundation" }
+compose-material3        = { module = "androidx.compose.material3:material3" }
+compose-material-icons-extended = { module = "androidx.compose.material:material-icons-extended" }
+
+# DataStore (token storage)
+androidx-datastore-preferences = { module = "androidx.datastore:datastore-preferences", version.ref = "androidxDataStore" }
+
+# Splash screen
+androidx-core-splashscreen = { module = "androidx.core:core-splashscreen", version.ref = "androidxSplashscreen" }
+
+# WebRTC (Sprint #12 voice call — google-webrtc deprecated, fork mirror kullanılır)
+webrtc-android = { module = "io.github.webrtc-sdk:android", version.ref = "webrtc" }
+
+# Ktor (network)
+ktor-client-core           = { module = "io.ktor:ktor-client-core",                 version.ref = "ktor" }
+ktor-client-okhttp         = { module = "io.ktor:ktor-client-okhttp",               version.ref = "ktor" }
+ktor-client-content-negotiation = { module = "io.ktor:ktor-client-content-negotiation", version.ref = "ktor" }
+ktor-client-logging        = { module = "io.ktor:ktor-client-logging",              version.ref = "ktor" }
+ktor-client-auth           = { module = "io.ktor:ktor-client-auth",                 version.ref = "ktor" }
+ktor-serialization-kotlinx-json = { module = "io.ktor:ktor-serialization-kotlinx-json", version.ref = "ktor" }
+
+# Serialization + coroutines
+kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
+kotlinx-coroutines-core    = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core",    version.ref = "kotlinxCoroutines" }
+kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "kotlinxCoroutines" }
+kotlinx-coroutines-rx3     = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-rx3",     version.ref = "kotlinxCoroutines" }
+kotlinx-coroutines-rx2     = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-rx2",     version.ref = "kotlinxCoroutines" }
+
+# SignalR Java client (T-037)
+microsoft-signalr = { module = "com.microsoft.signalr:signalr", version.ref = "signalr" }
+
+# Firebase (ADR-017) — sadece messaging artifact kullanılır
+firebase-bom            = { module = "com.google.firebase:firebase-bom", version.ref = "firebaseBom" }
+firebase-messaging-ktx  = { module = "com.google.firebase:firebase-messaging-ktx" }
+
+# Test
+junit = { group = "junit", name = "junit", version.ref = "junit" }
+
+[plugins]
+android-application      = { id = "com.android.application",                version.ref = "agp" }
+android-library          = { id = "com.android.library",                    version.ref = "agp" }
+kotlin-android           = { id = "org.jetbrains.kotlin.android",           version.ref = "kotlin" }
+kotlin-jvm               = { id = "org.jetbrains.kotlin.jvm",               version.ref = "kotlin" }
+kotlin-serialization     = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+compose-compiler         = { id = "org.jetbrains.kotlin.plugin.compose",    version.ref = "kotlin" }
+google-services          = { id = "com.google.gms.google-services",         version.ref = "googleServicesPlugin" }
