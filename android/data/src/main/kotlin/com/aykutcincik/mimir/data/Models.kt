@@ -232,6 +232,32 @@ data class SendFriendRequestRequest(
 )
 
 @Serializable
+data class CreateFriendCodeRequest(
+    @SerialName("kind") val kind: String,
+)
+
+@Serializable
+data class FriendCodeDto(
+    @SerialName("code") val code: String,
+    @SerialName("url") val url: String,
+    @SerialName("kind") val kind: String,
+    @SerialName("expiresAt") val expiresAt: String,
+)
+
+@Serializable
+data class RedeemFriendCodeRequest(
+    @SerialName("code") val code: String,
+)
+
+@Serializable
+data class RedeemFriendCodeResponse(
+    @SerialName("status") val status: String,
+    @SerialName("userId") val userId: String,
+    @SerialName("username") val username: String,
+    @SerialName("friendshipId") val friendshipId: String,
+)
+
+@Serializable
 data class FriendRequestDto(
     @SerialName("id") val id: String,
     @SerialName("otherUserId") val otherUserId: String,

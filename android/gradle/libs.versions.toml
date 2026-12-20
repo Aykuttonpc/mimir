@@ -29,6 +29,10 @@ androidxSplashscreen = "1.0.1"
 # WebRTC (sesli arama, Sprint #12) — webrtc-sdk fork (resmi Google build mirror)
 webrtc = "114.5735.10"
 
+# Arkadaş kodu: QR üretme (zxing) ve okutma (Play Services, kamera izni istemez)
+zxing = "3.5.3"
+playServicesCodeScanner = "16.1.0"
+
 # Test
 junit = "4.13.2"
 
@@ -57,6 +61,10 @@ androidx-core-splashscreen = { module = "androidx.core:core-splashscreen", versi
 
 # WebRTC (Sprint #12 voice call — google-webrtc deprecated, fork mirror kullanılır)
 webrtc-android = { module = "io.github.webrtc-sdk:android", version.ref = "webrtc" }
+
+# Arkadaş kodu QR
+zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
+play-services-code-scanner = { module = "com.google.android.gms:play-services-code-scanner", version.ref = "playServicesCodeScanner" }
 
 # Ktor (network)
 ktor-client-core           = { module = "io.ktor:ktor-client-core",                 version.ref = "ktor" }

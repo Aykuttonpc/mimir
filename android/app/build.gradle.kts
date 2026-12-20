@@ -142,5 +142,9 @@ dependencies {
     // WebRTC voice call (Sprint #12)
     implementation(libs.webrtc.android)
 
+    // Arkadaş kodu QR
+    implementation(libs.zxing.core)
+    implementation(libs.play.services.code.scanner)
+
     testImplementation(libs.junit)
 }

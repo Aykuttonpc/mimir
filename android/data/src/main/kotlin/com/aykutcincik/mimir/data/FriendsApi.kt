@@ -77,6 +77,21 @@ class FriendsApi(
         parseResult<FriendRequestDto>(r)
     }.getOrElse { ApiResult.Failure(it) }
 
+    // kind: "Qr" (okutan hemen arkadaş olur) | "Link" (istek olarak düşer)
+    suspend fun createCode(kind: String): ApiResult<FriendCodeDto> = runCatching {
+        val r: HttpResponse = client.post("api/friends/codes") {
+            setBody(CreateFriendCodeRequest(kind))
+        }
+        parseResult<FriendCodeDto>(r)
+    }.getOrElse { ApiResult.Failure(it) }
+
+    suspend fun redeemCode(code: String): ApiResult<RedeemFriendCodeResponse> = runCatching {
+        val r: HttpResponse = client.post("api/friends/codes/redeem") {
+            setBody(RedeemFriendCodeRequest(code))
+        }
+        parseResult<RedeemFriendCodeResponse>(r)
+    }.getOrElse { ApiResult.Failure(it) }
+
     suspend fun accept(requestId: String): ApiResult<Unit> = runCatching {
         val r: HttpResponse = client.post("api/friends/requests/$requestId/accept")
         if (r.status == HttpStatusCode.NoContent || r.status.value in 200..299)
