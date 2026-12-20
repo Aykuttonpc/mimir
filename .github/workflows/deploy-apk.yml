@@ -97,6 +97,9 @@ jobs:
             "sudo mkdir -p /opt/mimir/apks && sudo chown deploy:deploy /opt/mimir/apks"
           scp -i ~/.ssh/deploy_key app/build/outputs/apk/debug/app-debug.apk \
             ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:"$REMOTE_APK"
+          # Sabit bağlantı (aykutonpc.com/mimir/apk) hep son sürümü göstersin.
+          ssh -i ~/.ssh/deploy_key ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} \
+            "ln -sfn mimir-${VERSION}.apk /opt/mimir/apks/mimir.apk"
           echo "📤 Uploaded → $REMOTE_APK"
 
       - name: Update .env.prod (LATEST + URL, opsiyonel MIN force)
@@ -151,5 +154,6 @@ jobs:
             echo ""
             echo "- **versionName:** $VERSION"
             echo "- **URL:** https://aykutonpc.com/mimir/app/mimir-$VERSION.apk"
+            echo "- **Sabit bağlantı:** https://aykutonpc.com/mimir/apk"
             echo "- **Force update:** $FORCE"
           } >> "$GITHUB_STEP_SUMMARY"
