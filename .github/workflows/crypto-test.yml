@@ -1,0 +1,27 @@
+name: crypto-test
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'crypto/**'
+      - '.github/workflows/crypto-test.yml'
+  pull_request:
+    paths:
+      - 'crypto/**'
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: crypto
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crypto
+      - run: cargo test --locked

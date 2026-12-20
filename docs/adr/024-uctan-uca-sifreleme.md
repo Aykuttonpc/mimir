@@ -1,0 +1,68 @@
+# ADR-024 — Uçtan uca şifreleme
+
+Durum: Kabul edildi (2026-12-20)
+
+## Bağlam
+
+Mesajlar bugün sunucuda, sunucunun elindeki anahtarla şifreleniyor. Sunucuyu
+ele geçiren ya da işleten kişi içeriği okuyabilir. Hedef: içeriği yalnızca
+konuşmanın taraflarındaki cihazlar okuyabilsin; sunucu yalnızca şifreli
+zarfı taşısın.
+
+İstemciler Android (Kotlin), iOS (Swift) ve planlanan masaüstü (Tauri).
+Şifreleme mantığının üç yerde ayrı ayrı yazılması hem pahalı hem tehlikeli.
+
+## Karar
+
+1. **Tek ortak çekirdek, Rust.** Depo kökündeki `crypto/` (`mimir-crypto`)
+   bütün istemcilerin kullandığı tek şifreleme uygulamasıdır. Android ve
+   iOS'a UniFFI ile bağlanır, Tauri doğrudan kullanır.
+2. **Kendi kriptomuzu yazmıyoruz.** Çekirdek, bağımsız denetimden geçmiş
+   `vodozemac` kitaplığını sarar:
+   - Birebir sohbet: Olm (üçlü Diffie-Hellman ile oturum kurma + Double Ratchet).
+   - Grup sohbeti: Megolm (gönderen anahtarı; anahtar üyelere birebir Olm
+     oturumlarıyla dağıtılır). İkinci aşamada.
+3. **Sunucunun işi anahtar rehberliği ve zarf taşımak.** Her cihaz kimlik
+   anahtarlarını (Curve25519 + Ed25519) ve imzalı tek kullanımlık
+   anahtarlarını sunucuya yükler; karşı taraf oturum kurarken bir tanesini
+   alır. Sunucu özel anahtar görmez.
+4. **Cihaz anahtarları cihazda kalır.** Hesap ve oturum durumu, platformun
+   güvenli deposundaki (Android Keystore, iOS Keychain) 32 baytlık anahtarla
+   şifrelenmiş olarak saklanır.
+5. **Doğrulama.** Kullanıcılar birbirlerinin kimlik anahtarı parmak izini
+   karşılaştırabilir; anahtar değişirse sohbet içinde uyarı gösterilir.
+6. **Geçiş.** Eski mesajlar taşınmaz; geçiş sürümünde silinir ve sunucu
+   anahtarlı şifreleme kaldırılır. Silme, kullanıcı onayıyla ayrıca yapılır.
+
+## Değerlendirilen seçenekler
+
+- **libsignal (X3DH/PQXDH + Double Ratchet).** Referans uygulama, kuantum
+  sonrası oturum kurma var. AGPL lisanslı, crates.io'da yayımlanmıyor ve
+  dış projeler için kararlı bir arayüz sözü vermiyor. Elendi.
+- **MLS (OpenMLS).** Büyük gruplar için daha verimli; bizim ölçekte (küçük,
+  davetli gruplar) getirdiği karmaşıklığa değmez. İleride yeniden bakılabilir.
+- **Platform başına ayrı uygulama.** Üç ayrı kripto kodu, üç ayrı hata
+  yüzeyi. Elendi.
+
+## Sonuçlar
+
+- Sunucu mesaj içeriğinde arama, içerikli bildirim önizlemesi ve içerik
+  denetimi yapamaz; bildirimler "yeni mesaj" düzeyinde kalır.
+- Yeni cihazda eski mesajlar görünmez (anahtar yedekleme ayrı bir iştir).
+- Çok cihaz desteği için her cihaz ayrı kimlik sayılır; ilk aşamada kullanıcı
+  başına tek etkin cihaz varsayılır.
+- **Kuantum sonrası koruma yok.** Olm klasik eğri kullanır; "şimdi kaydet,
+  sonra çöz" saldırısına karşı korumaz. `vodozemac` ya da eşdeğeri PQ oturum
+  kurmayı desteklediğinde bu ADR güncellenecek.
+- Sesli/görüntülü aramalar WebRTC'nin DTLS-SRTP'siyle zaten uçtan uca;
+  ancak sinyalleşme sunucudan geçtiği için arama anahtarlarının parmak izi
+  ileride Olm oturumu üzerinden doğrulanmalı.
+
+## Aşamalar
+
+1. `mimir-crypto` çekirdeği ve testleri.
+2. Sunucuda anahtar rehberi uç noktaları.
+3. UniFFI bağları; Android'de birebir sohbet.
+4. iOS'ta birebir sohbet.
+5. Gruplar (Megolm).
+6. Eski mesajların silinmesi, sunucu anahtarlı şifrelemenin kaldırılması.
