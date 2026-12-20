@@ -17,6 +17,13 @@ public class CryptoDevice
 
     public string Label { get; set; } = "";
 
+    /// <summary>
+    /// Tek kullanımlık anahtarlar tükenince verilen imzalı yedek anahtar; verilince silinmez.
+    /// </summary>
+    public string? FallbackKeyId { get; set; }
+    public string? FallbackKey { get; set; }
+    public string? FallbackKeySignature { get; set; }
+
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime LastSeenAt { get; set; } = DateTime.UtcNow;
 }

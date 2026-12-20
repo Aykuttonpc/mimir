@@ -216,6 +216,10 @@ private fun AuthedScaffold(
             scope.launch { realtime.stop() }
         }
     }
+    // Şifreleme cihazını rehbere kaydet; sohbetler açılmadan anahtarlar hazır olsun.
+    LaunchedEffect(state.accessToken) {
+        com.aykutcincik.mimir.crypto.E2ee.sync(ctx.applicationContext, state.accessToken, state.userId)
+    }
     val callState by CallManager.state.collectAsState()
     LaunchedEffect(callState) {
         if (callState is com.aykutcincik.mimir.call.webrtc.session.CallSession.State.Incoming &&

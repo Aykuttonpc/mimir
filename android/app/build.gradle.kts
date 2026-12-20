@@ -15,11 +15,16 @@ val signingProps = Properties().apply {
     val propsFile = rootProject.file("signing.properties")
     if (propsFile.exists()) propsFile.inputStream().use { load(it) }
 }
-val hasReleaseSigning = signingProps.getProperty("storeFile") != null
+// Yol başka bir makineye aitse (ör. Linux'ta Windows yolu) dosya bulunamaz;
+// derleme kırılmak yerine debug key'e düşer.
+val releaseStoreFile: File? = signingProps.getProperty("storeFile")?.let { path ->
+    File(path).takeIf { it.isAbsolute } ?: File(rootProject.projectDir, path)
+}
+val hasReleaseSigning = releaseStoreFile?.isFile == true
 
 if (!hasReleaseSigning) {
     logger.warn(
-        "signing.properties yok -> release build DEBUG key ile imzalanacak. " +
+        "Release keystore bulunamadi -> release build DEBUG key ile imzalanacak. " +
         "O keystore ve parolasi public repo'da; bu ciktiyi DAGITMA."
     )
 }
@@ -32,10 +37,13 @@ android {
         applicationId = "com.aykutcincik.mimir"
         minSdk = 24
         targetSdk = 34
-        versionCode = 20
-        versionName = "1.0.1"
+        versionCode = 21
+        versionName = "1.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // Şifreleme çekirdeği yalnızca bu mimariler için derlenir.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
 
     // Sabit debug keystore — her build ayni imzayi uretir, APK seamless update
@@ -51,10 +59,7 @@ android {
 
         if (hasReleaseSigning) {
             create("release") {
-                // Mutlak yol repo disini gosterir; Project.file() onu modul dizinine
-                // gore cozmeye calisip bozuyor — mutlaksa dogrudan File kullan.
-                val storePath = signingProps.getProperty("storeFile")
-                storeFile = File(storePath).takeIf { it.isAbsolute } ?: rootProject.file(storePath)
+                storeFile = releaseStoreFile
                 storePassword = signingProps.getProperty("storePassword")
                 keyAlias = signingProps.getProperty("keyAlias")
                 keyPassword = signingProps.getProperty("keyPassword")
@@ -89,7 +94,8 @@ android {
         jvmTarget = "17"
     }
 
-    sourceSets["main"].java.srcDirs("src/main/kotlin")
+    // src/uniffi: crypto/build-android.sh'in ürettiği Kotlin bağları (depoya girmez).
+    sourceSets["main"].java.srcDirs("src/main/kotlin", "src/uniffi/kotlin")
 
     packaging {
         resources {
@@ -142,9 +148,15 @@ dependencies {
     // WebRTC voice call (Sprint #12)
     implementation(libs.webrtc.android)
 
+    // Uçtan uca şifreleme çekirdeği (Rust) JNA üzerinden çağrılır
+    implementation("${libs.jna.get()}@aar")
+
     // Arkadaş kodu QR
     implementation(libs.zxing.core)
     implementation(libs.play.services.code.scanner)
 
     testImplementation(libs.junit)
+    androidTestImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
 }

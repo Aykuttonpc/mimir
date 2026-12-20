@@ -197,6 +197,9 @@ public class MimirDbContext : DbContext
             e.Property(x => x.Curve25519Key).HasMaxLength(44).IsRequired();
             e.Property(x => x.Ed25519Key).HasMaxLength(44).IsRequired();
             e.Property(x => x.Label).HasMaxLength(60).IsRequired();
+            e.Property(x => x.FallbackKeyId).HasMaxLength(32);
+            e.Property(x => x.FallbackKey).HasMaxLength(44);
+            e.Property(x => x.FallbackKeySignature).HasMaxLength(88);
             e.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
             e.Property(x => x.LastSeenAt).HasDefaultValueSql("now()");
 
