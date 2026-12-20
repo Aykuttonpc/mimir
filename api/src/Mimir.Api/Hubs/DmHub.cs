@@ -71,9 +71,9 @@ public class DmHub : Hub
         }
 
         var transitioned = _presence.TrackConnect(userId);
-        _logger.LogInformation("DM Hub connected: user={UserId} conn={ConnId} convs={ConvCount} firstConn={First}",
+        _logger.LogDebug("DM Hub connected: user={UserId} conn={ConnId} convs={ConvCount} firstConn={First}",
             userId, Context.ConnectionId, convIds.Count, transitioned);
-        if (transitioned)
+        if (transitioned && await SharesLastSeenAsync(userId))
         {
             await BroadcastPresenceToFriendsAsync(userId, online: true, lastSeenAt: null);
         }
@@ -86,7 +86,7 @@ public class DmHub : Hub
         await Groups.RemoveFromGroupAsync(Context.ConnectionId, $"user-{userId}");
 
         var transitioned = _presence.TrackDisconnect(userId);
-        if (transitioned)
+        if (transitioned && await SharesLastSeenAsync(userId))
         {
             var now = DateTime.UtcNow;
             await _db.Users
@@ -96,6 +96,9 @@ public class DmHub : Hub
         }
         await base.OnDisconnectedAsync(exception);
     }
+
+    private Task<bool> SharesLastSeenAsync(Guid userId) =>
+        _db.Users.AsNoTracking().Where(u => u.Id == userId).Select(u => u.ShareLastSeen).FirstOrDefaultAsync();
 
     private async Task BroadcastPresenceToFriendsAsync(Guid userId, bool online, DateTime? lastSeenAt)
     {
@@ -169,6 +172,10 @@ public class DmHub : Hub
         var now = DateTime.UtcNow;
         member.LastReadAt = now;
         await _db.SaveChangesAsync();
+
+        var shares = await _db.Users.AsNoTracking()
+            .Where(u => u.Id == me).Select(u => u.ShareReadReceipts).FirstOrDefaultAsync();
+        if (!shares) return;
 
         await Clients.Group($"conv-{convId}")
             .SendAsync("ConversationRead", new ConversationReadEvent(convId, me, now));

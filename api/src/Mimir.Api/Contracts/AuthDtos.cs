@@ -6,8 +6,7 @@ public record RegisterRequest(
     [Required, StringLength(128)] string InvitationToken,
     [Required, EmailAddress, StringLength(254)] string Email,
     [Required, StringLength(50, MinimumLength = 3), RegularExpression("^[a-zA-Z0-9_]+$")] string Username,
-    [Required, StringLength(72, MinimumLength = 8)] string Password,
-    [StringLength(20)] string? Phone
+    [Required, StringLength(72, MinimumLength = 8)] string Password
 );
 
 public record RegisterResponse(Guid UserId, string Status, string Message);

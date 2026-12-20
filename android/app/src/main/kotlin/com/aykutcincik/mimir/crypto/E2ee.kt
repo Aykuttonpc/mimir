@@ -1,7 +1,6 @@
 package com.aykutcincik.mimir.crypto
 
 import android.content.Context
-import android.os.Build
 import android.util.Log
 import com.aykutcincik.mimir.Apis
 import com.aykutcincik.mimir.crypto.ffi.CryptoException
@@ -183,7 +182,7 @@ object E2ee {
             RegisterCryptoDeviceRequest(
                 curve25519 = keys.curve25519,
                 ed25519 = keys.ed25519,
-                label = "${Build.MANUFACTURER} ${Build.MODEL}".take(60),
+                label = deviceLabel(context),
                 signature = s.machine.sign("mimir-device:${s.userId}:${keys.curve25519}"),
             ),
         )
@@ -223,6 +222,15 @@ object E2ee {
             persist(s)
             if (fallback != null) prefs.edit().putLong(rotatedKey, System.currentTimeMillis()).apply()
         }
+    }
+
+    /** Rehberdeki ad cihazı tanıtmaz: marka ve model yerine kuruluma özgü rastgele bir ad. */
+    private fun deviceLabel(context: Context): String {
+        val prefs = context.getSharedPreferences("e2ee", Context.MODE_PRIVATE)
+        prefs.getString("device_label", null)?.let { return it }
+        val label = "cihaz-" + (1..6).map { "abcdefghjkmnpqrstuvwxyz23456789".random() }.joinToString("")
+        prefs.edit().putString("device_label", label).apply()
+        return label
     }
 
     private suspend fun devicesOf(s: Session, userId: String, refresh: Boolean): List<CryptoDeviceDto>? {

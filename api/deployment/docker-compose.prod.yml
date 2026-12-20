@@ -1,9 +1,17 @@
 name: mimir
 
+# Günlükler kısa tutulur: konteyner başına en çok ~10 MB, eskisi silinir.
+x-kisa-gunluk: &kisa-gunluk
+  driver: json-file
+  options:
+    max-size: "5m"
+    max-file: "2"
+
 services:
   db:
     image: postgres:16-alpine
     container_name: mimir-db
+    logging: *kisa-gunluk
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${DB_USER}
@@ -23,6 +31,7 @@ services:
   redis:
     image: redis:7-alpine
     container_name: mimir-redis
+    logging: *kisa-gunluk
     restart: unless-stopped
     command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}", "--maxmemory", "200mb", "--maxmemory-policy", "allkeys-lru"]
     volumes:
@@ -39,6 +48,7 @@ services:
   api:                                       # Service name 'api' (eski 'web') — AykutOnPC stack'i de 'web' service kullanıyor, alias çakışmasından kaçın
     image: mimir-api:${WEB_TAG}             # 'latest' YASAK — WEB_TAG = commit SHA / semver. .env.prod'da set.
     container_name: mimir-web
+    logging: *kisa-gunluk
     restart: unless-stopped
     build:
       context: ./repo/api                        # VPS'te /opt/mimir/repo (git clone) içindeki api/
@@ -96,6 +106,7 @@ services:
   coturn:
     image: coturn/coturn:4.6
     container_name: mimir-coturn
+    logging: *kisa-gunluk
     restart: unless-stopped
     network_mode: host
     command:

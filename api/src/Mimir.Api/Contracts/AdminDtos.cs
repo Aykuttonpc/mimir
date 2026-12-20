@@ -21,7 +21,6 @@ public record PendingUserDto(
     Guid Id,
     string Username,
     string Email,
-    string? Phone,
     DateTime CreatedAt
 );
 

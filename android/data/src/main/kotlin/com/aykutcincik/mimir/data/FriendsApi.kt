@@ -9,6 +9,7 @@ import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
+import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
@@ -51,6 +52,11 @@ class FriendsApi(
     suspend fun me(): ApiResult<MeDto> = runCatching {
         val r: HttpResponse = client.get("api/me")
         parseResult<MeDto>(r)
+    }.getOrElse { ApiResult.Failure(it) }
+
+    suspend fun updatePrivacy(req: UpdatePrivacyRequest): ApiResult<Unit> = runCatching {
+        val r: HttpResponse = client.patch("api/me/privacy") { setBody(req) }
+        if (r.status.value in 200..299) ApiResult.Success(Unit) else ApiResult.Error(r.status.value, null)
     }.getOrElse { ApiResult.Failure(it) }
 
     suspend fun regenerateFriendKey(): ApiResult<FriendKeyDto> = runCatching {

@@ -167,7 +167,7 @@ public class FriendsController : ControllerBase
         var otherIds = fs.Select(f => f.RequesterId == me ? f.AddresseeId : f.RequesterId).ToHashSet();
         var users = await _db.Users.AsNoTracking()
             .Where(u => otherIds.Contains(u.Id))
-            .Select(u => new { u.Id, u.Username, u.LastSeenAt })
+            .Select(u => new { u.Id, u.Username, u.LastSeenAt, u.ShareLastSeen })
             .ToDictionaryAsync(u => u.Id, u => u, ct);
 
         var onlineMap = _presence.AreOnline(otherIds);
@@ -180,8 +180,8 @@ public class FriendsController : ControllerBase
                 UserId: otherId,
                 Username: info?.Username ?? "(silinmiş)",
                 FriendsSince: f.RespondedAt ?? f.CreatedAt,
-                IsOnline: onlineMap.GetValueOrDefault(otherId, false),
-                LastSeenAt: info?.LastSeenAt
+                IsOnline: info?.ShareLastSeen == true && onlineMap.GetValueOrDefault(otherId, false),
+                LastSeenAt: info?.ShareLastSeen == true ? info.LastSeenAt : null
             );
         }).ToList();
 
@@ -199,9 +199,11 @@ public class FriendsController : ControllerBase
              (f.RequesterId == userId && f.AddresseeId == me)), ct);
         if (!isFriend) return Forbid();
 
-        var lastSeen = await _db.Users.AsNoTracking()
-            .Where(u => u.Id == userId).Select(u => u.LastSeenAt).FirstOrDefaultAsync(ct);
-        return Ok(new PresenceChangedEvent(userId, _presence.IsOnline(userId), lastSeen));
+        var target = await _db.Users.AsNoTracking()
+            .Where(u => u.Id == userId).Select(u => new { u.LastSeenAt, u.ShareLastSeen }).FirstOrDefaultAsync(ct);
+        if (target is null || !target.ShareLastSeen)
+            return Ok(new PresenceChangedEvent(userId, false, null));
+        return Ok(new PresenceChangedEvent(userId, _presence.IsOnline(userId), target.LastSeenAt));
     }
 
     // DELETE /api/friends/{userId} — arkadaşlığı sonlandır

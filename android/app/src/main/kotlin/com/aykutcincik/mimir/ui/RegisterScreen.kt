@@ -43,7 +43,6 @@ fun RegisterScreen(
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var passwordConfirm by remember { mutableStateOf("") }
-    var phone by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
 
@@ -98,13 +97,6 @@ fun RegisterScreen(
                 isPassword = true,
                 enabled = !loading,
             )
-            MimirTextField(
-                value = phone,
-                onValueChange = { phone = it.trim(); errorText = null },
-                label = "Telefon (opsiyonel)",
-                keyboardType = KeyboardType.Phone,
-                enabled = !loading,
-            )
 
             if (errorText != null) {
                 Text(
@@ -131,7 +123,6 @@ fun RegisterScreen(
                             email = email,
                             username = username,
                             password = password,
-                            phone = phone.ifBlank { null },
                         )
                         when (val r = api.register(req)) {
                             is ApiResult.Success -> onRegistered(email)
