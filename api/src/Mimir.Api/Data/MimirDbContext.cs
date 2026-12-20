@@ -14,6 +14,7 @@ public class MimirDbContext : DbContext
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<Message> Messages => Set<Message>();
     public DbSet<Friendship> Friendships => Set<Friendship>();
+    public DbSet<FriendCode> FriendCodes => Set<FriendCode>();
     public DbSet<UserDeviceToken> UserDeviceTokens => Set<UserDeviceToken>();
     public DbSet<Conversation> Conversations => Set<Conversation>();
     public DbSet<ConversationMember> ConversationMembers => Set<ConversationMember>();
@@ -154,6 +155,20 @@ public class MimirDbContext : DbContext
             e.HasIndex(x => new { x.RequesterId, x.AddresseeId });
             e.HasIndex(x => new { x.AddresseeId, x.RequesterId });
             e.HasIndex(x => x.Status);
+        });
+
+        mb.Entity<FriendCode>(e =>
+        {
+            e.ToTable("friend_codes");
+            e.HasKey(x => x.Id);
+
+            e.Property(x => x.CodeHash).HasMaxLength(64).IsRequired();
+            e.Property(x => x.Kind).HasConversion<string>().HasMaxLength(10).IsRequired();
+            e.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
+
+            e.HasIndex(x => x.CodeHash).IsUnique();
+            e.HasIndex(x => new { x.IssuerId, x.Kind });
+            e.HasIndex(x => x.ExpiresAt);
         });
 
         mb.Entity<UserDeviceToken>(e =>

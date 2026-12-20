@@ -41,6 +41,33 @@ public record FriendDto(
     DateTime? LastSeenAt
 );
 
+// ─────────────────────── friend codes (QR / bağlantı) ─────────
+
+public record CreateFriendCodeRequest(
+    [Required, StringLength(10, MinimumLength = 2)] string Kind   // "Qr" | "Link"
+);
+
+public record FriendCodeDto(string Code, string Url, string Kind, DateTime ExpiresAt);
+
+public record RedeemFriendCodeRequest(
+    [Required, StringLength(64, MinimumLength = 20)] string Code
+);
+
+public record RedeemFriendCodeResponse(
+    string Status,           // "Friends" | "Pending"
+    Guid UserId,
+    string Username,
+    Guid FriendshipId
+);
+
+public record FriendCodeRedeemedEvent(
+    Guid FriendshipId,
+    Guid UserId,
+    string Username,
+    string Kind,
+    string Status
+);
+
 // ─────────────────────── /me/devices (push, ADR-017) ─────────
 
 public record RegisterDeviceRequest(
