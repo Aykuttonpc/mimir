@@ -432,9 +432,6 @@ private fun PendingUserRow(
         Column(modifier = Modifier.padding(12.dp)) {
             Text("@${user.username}", style = MaterialTheme.typography.titleSmall)
             Text(user.email, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            user.phone?.let {
-                Text("📞 $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
             Text(
                 text = "Kayıt: ${user.createdAt.take(19).replace('T', ' ')}",
                 style = MaterialTheme.typography.bodySmall,

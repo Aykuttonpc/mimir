@@ -48,6 +48,8 @@ import androidx.compose.ui.unit.dp
 import com.aykutcincik.mimir.Apis
 import com.aykutcincik.mimir.data.ApiResult
 import com.aykutcincik.mimir.data.MeDto
+import com.aykutcincik.mimir.data.UpdatePrivacyRequest
+import androidx.compose.material3.Switch
 import com.aykutcincik.mimir.ui.components.MimirAvatar
 import com.aykutcincik.mimir.ui.components.MimirCard
 import com.aykutcincik.mimir.ui.components.MimirGradientPanel
@@ -141,6 +143,43 @@ fun ProfileTab(
                             }
                         }
                     }
+                }
+            }
+
+            // Gizlilik: son görülme ve okundu bilgisi
+            MimirCard {
+                Column {
+                    Text("Gizlilik", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(8.dp))
+                    PrivacySwitch(
+                        title = "Son görülme ve çevrimiçi",
+                        description = "Kapalıyken arkadaşların ne zaman çevrimiçi olduğunu görmez; sunucu da saklamaz.",
+                        checked = u.shareLastSeen,
+                        onChange = { on ->
+                            me = u.copy(shareLastSeen = on)
+                            scope.launch {
+                                if (api.updatePrivacy(UpdatePrivacyRequest(shareLastSeen = on)) !is ApiResult.Success) {
+                                    me = u
+                                    Toast.makeText(ctx, "Ayar kaydedilemedi", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        },
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    PrivacySwitch(
+                        title = "Okundu bilgisi",
+                        description = "Kapalıyken mesajları okuduğun karşı tarafa bildirilmez.",
+                        checked = u.shareReadReceipts,
+                        onChange = { on ->
+                            me = u.copy(shareReadReceipts = on)
+                            scope.launch {
+                                if (api.updatePrivacy(UpdatePrivacyRequest(shareReadReceipts = on)) !is ApiResult.Success) {
+                                    me = u
+                                    Toast.makeText(ctx, "Ayar kaydedilemedi", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        },
+                    )
                 }
             }
 
@@ -302,5 +341,21 @@ private fun ActionRow(
             Spacer(Modifier.size(14.dp))
             Text(label, style = MaterialTheme.typography.bodyLarge, color = tint)
         }
+    }
+}
+
+@Composable
+private fun PrivacySwitch(title: String, description: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.size(12.dp))
+        Switch(checked = checked, onCheckedChange = onChange)
     }
 }

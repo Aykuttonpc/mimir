@@ -31,8 +31,28 @@ public class MeController : ControllerBase
         var u = await _db.Users.FirstOrDefaultAsync(x => x.Id == CurrentUserId, ct);
         if (u is null) return Unauthorized();
         return Ok(new MeDto(
-            u.Id, u.Username, u.Email, u.Phone,
-            u.Status.ToString(), u.IsAdmin, u.FriendKey, u.CreatedAt));
+            u.Id, u.Username, u.Email,
+            u.Status.ToString(), u.IsAdmin, u.FriendKey, u.CreatedAt,
+            u.ShareLastSeen, u.ShareReadReceipts));
+    }
+
+    // PATCH /api/me/privacy — son görülme ve okundu bilgisini paylaşma tercihi
+    [HttpPatch("privacy")]
+    public async Task<IActionResult> UpdatePrivacy([FromBody] UpdatePrivacyRequest req, CancellationToken ct)
+    {
+        var u = await _db.Users.FirstOrDefaultAsync(x => x.Id == CurrentUserId, ct);
+        if (u is null) return Unauthorized();
+
+        if (req.ShareLastSeen is { } lastSeen)
+        {
+            u.ShareLastSeen = lastSeen;
+            // Kapatınca eski kayıt da silinir; yalnızca yeni yazımı durdurmak yetmez.
+            if (!lastSeen) u.LastSeenAt = null;
+        }
+        if (req.ShareReadReceipts is { } receipts) u.ShareReadReceipts = receipts;
+        u.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync(ct);
+        return NoContent();
     }
 
     // POST /api/me/regenerate-friend-key

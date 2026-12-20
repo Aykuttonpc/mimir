@@ -41,7 +41,7 @@ public class SmtpEmailSender : IEmailSender
             if (!string.IsNullOrEmpty(user) && !string.IsNullOrEmpty(pass))
                 await client.AuthenticateAsync(user, pass, ct);
             await client.SendAsync(msg, ct);
-            _logger.LogInformation("📧 Email gönderildi: To={To} Subject={Subject}", toEmail, subject);
+            _logger.LogInformation("📧 Email gönderildi: Subject={Subject}", subject);
         }
         finally
         {

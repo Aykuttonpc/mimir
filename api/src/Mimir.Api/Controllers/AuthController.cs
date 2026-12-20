@@ -65,7 +65,6 @@ public class AuthController : ControllerBase
         {
             Username = usernameNormalized,
             Email = emailNormalized,
-            Phone = string.IsNullOrWhiteSpace(req.Phone) ? null : req.Phone.Trim(),
             PasswordHash = _hasher.Hash(req.Password),
             Status = UserStatus.PendingEmail,
             IsAdmin = false,

@@ -110,7 +110,7 @@ public class AdminController : ControllerBase
         var users = await _db.Users
             .Where(u => u.Status == UserStatus.PendingAdmin)
             .OrderBy(u => u.CreatedAt)
-            .Select(u => new PendingUserDto(u.Id, u.Username, u.Email, u.Phone, u.CreatedAt))
+            .Select(u => new PendingUserDto(u.Id, u.Username, u.Email, u.CreatedAt))
             .ToListAsync(ct);
         return Ok(users);
     }

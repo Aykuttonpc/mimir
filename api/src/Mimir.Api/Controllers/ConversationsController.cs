@@ -168,16 +168,18 @@ public class ConversationsController : ControllerBase
         var usernames = await _db.Users
             .AsNoTracking()
             .Where(u => memberIds.Contains(u.Id))
-            .Select(u => new { u.Id, u.Username })
-            .ToDictionaryAsync(u => u.Id, u => u.Username, ct);
+            .Select(u => new { u.Id, u.Username, u.ShareReadReceipts })
+            .ToDictionaryAsync(u => u.Id, u => u, ct);
 
         var memberDtos = members
             .Select(m => new ConversationMemberDto(
                 UserId: m.UserId,
-                Username: usernames.GetValueOrDefault(m.UserId, "(silinmiş)"),
+                Username: usernames.GetValueOrDefault(m.UserId)?.Username ?? "(silinmiş)",
                 Role: m.Role.ToString(),
                 JoinedAt: m.JoinedAt,
-                LastReadAt: m.LastReadAt
+                // Okundu bilgisini paylaşmayan üyenin zamanı başkasına verilmez.
+                LastReadAt: m.UserId == me || usernames.GetValueOrDefault(m.UserId)?.ShareReadReceipts == true
+                    ? m.LastReadAt : null
             ))
             .ToList();
 
@@ -257,7 +259,7 @@ public class ConversationsController : ControllerBase
         }
         await _db.SaveChangesAsync(ct);
 
-        _logger.LogInformation("Conversation created: {ConvId} type={Type} byUser={UserId}",
+        _logger.LogDebug("Conversation created: {ConvId} type={Type} byUser={UserId}",
             conv.Id, conv.Type, me);
 
         return CreatedAtAction(nameof(Detail), new { id = conv.Id },
@@ -403,6 +405,10 @@ public class ConversationsController : ControllerBase
         var now = DateTime.UtcNow;
         member.LastReadAt = now;
         await _db.SaveChangesAsync(ct);
+
+        var shares = await _db.Users.AsNoTracking()
+            .Where(u => u.Id == me).Select(u => u.ShareReadReceipts).FirstOrDefaultAsync(ct);
+        if (!shares) return NoContent();
 
         // DM'de okunma karşı tarafa relevant (group'ta da broadcast — UI dilerse gösterir)
         await _hub.Clients.Group($"conv-{id}")

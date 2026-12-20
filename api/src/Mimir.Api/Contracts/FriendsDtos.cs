@@ -8,12 +8,15 @@ public record MeDto(
     Guid Id,
     string Username,
     string Email,
-    string? Phone,
     string Status,
     bool IsAdmin,
     string? FriendKey,
-    DateTime CreatedAt
+    DateTime CreatedAt,
+    bool ShareLastSeen,
+    bool ShareReadReceipts
 );
+
+public record UpdatePrivacyRequest(bool? ShareLastSeen, bool? ShareReadReceipts);
 
 public record FriendKeyDto(string FriendKey);
 

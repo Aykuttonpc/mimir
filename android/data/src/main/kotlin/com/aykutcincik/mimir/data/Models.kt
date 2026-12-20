@@ -27,7 +27,6 @@ data class RegisterRequest(
     @SerialName("email") val email: String,
     @SerialName("username") val username: String,
     @SerialName("password") val password: String,
-    @SerialName("phone") val phone: String? = null,
 )
 
 @Serializable
@@ -74,7 +73,6 @@ data class PendingUserDto(
     @SerialName("id") val id: String,
     @SerialName("username") val username: String,
     @SerialName("email") val email: String,
-    @SerialName("phone") val phone: String? = null,
     @SerialName("createdAt") val createdAt: String,
 )
 
@@ -214,11 +212,19 @@ data class MeDto(
     @SerialName("id") val id: String,
     @SerialName("username") val username: String,
     @SerialName("email") val email: String,
-    @SerialName("phone") val phone: String? = null,
     @SerialName("status") val status: String,
     @SerialName("isAdmin") val isAdmin: Boolean,
     @SerialName("friendKey") val friendKey: String? = null,
     @SerialName("createdAt") val createdAt: String,
+    @SerialName("shareLastSeen") val shareLastSeen: Boolean = true,
+    @SerialName("shareReadReceipts") val shareReadReceipts: Boolean = true,
+)
+
+/** Yalnızca gönderilen alan değişir; `null` olan olduğu gibi kalır. */
+@Serializable
+data class UpdatePrivacyRequest(
+    @SerialName("shareLastSeen") val shareLastSeen: Boolean? = null,
+    @SerialName("shareReadReceipts") val shareReadReceipts: Boolean? = null,
 )
 
 @Serializable
