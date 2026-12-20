@@ -41,7 +41,7 @@ services:
     container_name: mimir-web
     restart: unless-stopped
     build:
-      context: ./repo                        # VPS'te /opt/mimir/repo (git clone target)
+      context: ./repo/api                        # VPS'te /opt/mimir/repo (git clone) içindeki api/
       dockerfile: Dockerfile
     depends_on:
       db:
@@ -103,7 +103,6 @@ services:
       - "--static-auth-secret=${TURN_SECRET}"
       - "--realm=${TURN_REALM:-mimir}"
       - "--listening-port=3478"
-      - "--tls-listening-port=5349"
       - "--external-ip=${TURN_EXTERNAL_IP}"
       - "--min-port=49152"
       - "--max-port=49200"

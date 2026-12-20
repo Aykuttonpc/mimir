@@ -55,7 +55,6 @@ public class CallController : ControllerBase
                 $"stun:{host}:3478",
                 $"turn:{host}:3478?transport=udp",
                 $"turn:{host}:3478?transport=tcp",
-                $"turns:{host}:5349?transport=tcp",
             },
             Username: username,
             Credential: credential,
