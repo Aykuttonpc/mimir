@@ -45,6 +45,7 @@ class StreamPeerConnection(
     private val onNegotiationNeeded: ((StreamPeerConnection, StreamPeerType) -> Unit)? = null,
     private val onIceCandidate: ((IceCandidate, StreamPeerType) -> Unit)? = null,
     private val onAudioTrack: (() -> Unit)? = null,
+    private val onIceConnectionState: ((PeerConnection.IceConnectionState) -> Unit)? = null,
 ) : PeerConnection.Observer {
 
     private val typeTag = type.stringify()
@@ -140,6 +141,7 @@ class StreamPeerConnection(
             PeerConnection.IceConnectionState.CONNECTED -> statsJob = observeStats()
             else -> Unit
         }
+        if (newState != null) onIceConnectionState?.invoke(newState)
     }
 
     override fun onRemoveStream(stream: MediaStream?) = Unit

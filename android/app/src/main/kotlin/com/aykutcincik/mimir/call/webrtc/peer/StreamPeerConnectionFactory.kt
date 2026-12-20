@@ -84,6 +84,7 @@ class StreamPeerConnectionFactory(private val context: Context) {
         onNegotiationNeeded: ((StreamPeerConnection, StreamPeerType) -> Unit)? = null,
         onIceCandidateRequest: ((IceCandidate, StreamPeerType) -> Unit)? = null,
         onAudioTrack: (() -> Unit)? = null,
+        onIceConnectionState: ((PeerConnection.IceConnectionState) -> Unit)? = null,
     ): StreamPeerConnection {
         val wrapper = StreamPeerConnection(
             coroutineScope = coroutineScope,
@@ -93,6 +94,7 @@ class StreamPeerConnectionFactory(private val context: Context) {
             onNegotiationNeeded = onNegotiationNeeded,
             onIceCandidate = onIceCandidateRequest,
             onAudioTrack = onAudioTrack,
+            onIceConnectionState = onIceConnectionState,
         )
         val pc = requireNotNull(factory.createPeerConnection(configuration, wrapper)) {
             "createPeerConnection returned null"

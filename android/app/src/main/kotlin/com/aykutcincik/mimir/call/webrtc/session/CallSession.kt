@@ -41,6 +41,9 @@ import org.webrtc.SessionDescription
 import java.util.UUID
 
 private const val ICE_SEPARATOR = '|'
+private const val MAX_EARLY_ICE = 64
+private const val CONNECT_TIMEOUT_MS = 25_000L
+private const val DISCONNECT_GRACE_MS = 10_000L
 
 /**
  * Tek bir 1-1 sesli arama oturumu. CallManager bunu wrap eder + lifecycle yönetir.
@@ -75,6 +78,15 @@ class CallSession(
     private var pendingPeerId: String? = null
     private var iceServersLoaded = false
     private var outgoingTimeoutJob: Job? = null
+    private var connectTimeoutJob: Job? = null
+    private var disconnectGraceJob: Job? = null
+
+    // Karşı tarafın adayları, bizde PeerConnection kurulmadan (telefon çalarken) gelebilir.
+    private val iceLock = Any()
+    private val earlyRemoteIce = mutableListOf<Pair<String, IceCandidate>>()
+
+    // Aranan taraf adaylarımızı kaçırmış olabilir (uygulaması kapalıydı); cevap gelince yeniden yollanır.
+    private val localIce = mutableListOf<String>()
 
     // Audio-only constraints — OfferToReceiveAudio true, video false
     private val mediaConstraints = MediaConstraints().apply {
@@ -106,6 +118,7 @@ class CallSession(
             logger.w { "startOutgoing skip — state=${_state.value::class.simpleName}" }
             return
         }
+        resetIceBuffers()
         _state.value = State.Outgoing(peerId, peerUsername)
         scope.launch { doOutgoing(peerId) }
     }
@@ -154,6 +167,7 @@ class CallSession(
             logger.w { "inject skip — busy" }
             return
         }
+        resetIceBuffers()
         _state.value = State.Incoming(callerId, callerUsername, sdpOffer)
     }
 
@@ -168,7 +182,7 @@ class CallSession(
         try {
             val iceServers = ensureIceServers()
             val pc = createPeer(iceServers, peerId, StreamPeerType.PUBLISHER)
-            peerConnection = pc
+            adoptPeer(pc, peerId)
 
             // Audio focus + MODE_IN_COMMUNICATION track eklemeden ÖNCE (GetStream sırası).
             audioManager.start()
@@ -190,7 +204,8 @@ class CallSession(
         try {
             val iceServers = ensureIceServers()
             val pc = createPeer(iceServers, peerId, StreamPeerType.SUBSCRIBER)
-            peerConnection = pc
+            adoptPeer(pc, peerId)
+            startConnectTimeout()
 
             // Audio focus + MODE_IN_COMMUNICATION track eklemeden ÖNCE (GetStream sırası).
             audioManager.start()
@@ -238,9 +253,16 @@ class CallSession(
     }
 
     private fun handleRemoteOffer(callerId: String, callerUsername: String, sdpOffer: String) {
+        // Aynı teklif hem SignalR'dan hem FCM'den gelir; ikinci kopya ret sayılmamalı.
+        if (callerId == currentPeerId() && _state.value !is State.Outgoing) {
+            logger.i { "duplicate offer ignored" }
+            return
+        }
         when (val s = _state.value) {
-            is State.Idle, is State.Ended ->
+            is State.Idle, is State.Ended -> {
+                resetIceBuffers()
                 _state.value = State.Incoming(callerId, callerUsername, sdpOffer)
+            }
             is State.Outgoing -> {
                 // Glare resolution — küçük ID kazanır
                 if (callerId < myUserId) {
@@ -248,6 +270,7 @@ class CallSession(
                     scope.launch {
                         runCatching { signalingClient.send(SignalingCommand.END, s.peerId, "") }
                         cleanup()
+                        resetIceBuffers()
                         _state.value = State.Incoming(callerId, callerUsername, sdpOffer)
                     }
                 } else {
@@ -265,13 +288,46 @@ class CallSession(
         outgoingTimeoutJob?.cancel()
         _state.value = State.Connecting(outgoing.peerId, outgoing.peerUsername)
         peerConnection?.setRemoteDescription(SessionDescription(SessionDescription.Type.ANSWER, sdpAnswer))
+        startConnectTimeout()
+
+        val resend = synchronized(iceLock) { localIce.toList() }
+        // Gelen sinyal akışını bekletmemek için ayrı coroutine.
+        scope.launch {
+            resend.forEach { payload ->
+                runCatching { signalingClient.send(SignalingCommand.ICE, answererId, payload) }
+            }
+        }
     }
 
     private suspend fun handleRemoteIce(fromUserId: String, candidatePayload: String) {
         val parts = candidatePayload.split(ICE_SEPARATOR)
         if (parts.size != 3) return
         val candidate = IceCandidate(parts[0], parts[1].toIntOrNull() ?: 0, parts[2])
-        peerConnection?.addIceCandidate(candidate)
+        val pc = synchronized(iceLock) {
+            val current = peerConnection
+            if (current == null && earlyRemoteIce.size < MAX_EARLY_ICE) {
+                earlyRemoteIce.add(fromUserId to candidate)
+            }
+            current
+        }
+        pc?.addIceCandidate(candidate)
+    }
+
+    /** PeerConnection'ı sahiplen ve o ana kadar biriken adayları ona aktar. */
+    private suspend fun adoptPeer(pc: StreamPeerConnection, peerId: String) {
+        val early = synchronized(iceLock) {
+            peerConnection = pc
+            val mine = earlyRemoteIce.filter { it.first == peerId }.map { it.second }
+            earlyRemoteIce.clear()
+            mine
+        }
+        // Remote description henüz yoksa StreamPeerConnection kendi kuyruğunda bekletir.
+        early.forEach { pc.addIceCandidate(it) }
+    }
+
+    private fun resetIceBuffers() = synchronized(iceLock) {
+        earlyRemoteIce.clear()
+        localIce.clear()
     }
 
     // ──────────────────── WebRTC plumbing ────────────────────
@@ -300,6 +356,8 @@ class CallSession(
         val cfg = PeerConnection.RTCConfiguration(iceServers).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
         }
+        // Geri çağrı, olayın hangi bağlantıdan geldiğini bilmeli; nesne oluşmadan referans verilemiyor.
+        var created: StreamPeerConnection? = null
         return peerConnectionFactory.makePeerConnection(
             coroutineScope = scope,
             configuration = cfg,
@@ -307,13 +365,12 @@ class CallSession(
             mediaConstraints = mediaConstraints,
             onIceCandidateRequest = { iceCandidate, _ ->
                 val payload = "${iceCandidate.sdpMid}$ICE_SEPARATOR${iceCandidate.sdpMLineIndex}$ICE_SEPARATOR${iceCandidate.sdp}"
+                synchronized(iceLock) { localIce.add(payload) }
                 scope.launch { runCatching { signalingClient.send(SignalingCommand.ICE, peerId, payload) } }
             },
-            onAudioTrack = {
-                logger.i { "remote audio track attached" }
-                onIceCallbackConnected()
-            },
-        )
+            onAudioTrack = { logger.i { "remote audio track attached" } },
+            onIceConnectionState = { state -> created?.let { onIceStateChanged(it, state) } },
+        ).also { created = it }
     }
 
     private fun attachLocalAudio(pc: StreamPeerConnection) {
@@ -325,18 +382,49 @@ class CallSession(
         pc.connection.addTrack(track, listOf("stream0"))
     }
 
-    /**
-     * StreamPeerConnection ICE state CONNECTED olunca tetiklensin diye buraya hook.
-     * Şu an audio track add edilince çağrılıyor (proxy). State Connected'a geçer.
-     */
-    private fun onIceCallbackConnected() {
-        val cur = _state.value
-        val (pid, uname) = when (cur) {
-            is State.Connecting -> cur.peerId to cur.peerUsername
-            is State.Outgoing -> cur.peerId to cur.peerUsername
-            else -> return
+    /** "Bağlandı" yalnızca ses yolu gerçekten kurulunca gösterilir; kurulamaz ya da koparsa arama kapanır. */
+    private fun onIceStateChanged(source: StreamPeerConnection, state: PeerConnection.IceConnectionState) {
+        // Kapatılmış eski bağlantının geç gelen olayları yeni aramayı etkilemesin.
+        if (source !== peerConnection) return
+        when (state) {
+            PeerConnection.IceConnectionState.CONNECTED,
+            PeerConnection.IceConnectionState.COMPLETED -> {
+                connectTimeoutJob?.cancel()
+                disconnectGraceJob?.cancel()
+                val (pid, uname) = when (val cur = _state.value) {
+                    is State.Connecting -> cur.peerId to cur.peerUsername
+                    is State.Outgoing -> cur.peerId to cur.peerUsername
+                    else -> return
+                }
+                _state.value = State.Connected(pid, uname, System.currentTimeMillis())
+            }
+            PeerConnection.IceConnectionState.FAILED -> failCall(source, "Bağlantı kurulamadı")
+            PeerConnection.IceConnectionState.DISCONNECTED -> {
+                // Ağ değişiminde ICE kendiliğinden toparlanabilir; kısa bir süre tanı.
+                disconnectGraceJob?.cancel()
+                disconnectGraceJob = scope.launch {
+                    delay(DISCONNECT_GRACE_MS)
+                    failCall(source, "Bağlantı koptu")
+                }
+            }
+            else -> Unit
         }
-        _state.value = State.Connected(pid, uname, System.currentTimeMillis())
+    }
+
+    private fun startConnectTimeout() {
+        val pc = peerConnection ?: return
+        connectTimeoutJob?.cancel()
+        connectTimeoutJob = scope.launch {
+            delay(CONNECT_TIMEOUT_MS)
+            if (_state.value is State.Connecting) failCall(pc, "Bağlantı kurulamadı")
+        }
+    }
+
+    private fun failCall(source: StreamPeerConnection, reason: String) {
+        if (source !== peerConnection) return
+        val peerId = currentPeerId() ?: return
+        scope.launch { runCatching { signalingClient.send(SignalingCommand.END, peerId, "") } }
+        end(reason)
     }
 
     /**
@@ -368,12 +456,16 @@ class CallSession(
     private fun cleanup() {
         outgoingTimeoutJob?.cancel()
         outgoingTimeoutJob = null
+        connectTimeoutJob?.cancel()
+        connectTimeoutJob = null
+        disconnectGraceJob?.cancel()
+        disconnectGraceJob = null
         runCatching { localAudioTrack?.dispose() }
         runCatching { audioSource?.dispose() }
         localAudioTrack = null
         audioSource = null
-        runCatching { peerConnection?.connection?.close() }
-        peerConnection = null
+        val pc = synchronized(iceLock) { peerConnection.also { peerConnection = null } }
+        runCatching { pc?.connection?.close() }
         audioManager.stop()
     }
 
