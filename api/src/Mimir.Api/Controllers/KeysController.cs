@@ -1,0 +1,214 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
+using Mimir.Api.Contracts;
+using Mimir.Api.Data;
+using Mimir.Api.Domain;
+using Mimir.Api.Services.Security;
+
+namespace Mimir.Api.Controllers;
+
+/// <summary>
+/// Uçtan uca şifreleme anahtar dizini (ADR-024). Sunucu yalnızca açık anahtar dağıtır.
+/// </summary>
+[ApiController]
+[Route("api/keys")]
+[Authorize]
+public class KeysController : ControllerBase
+{
+    private const int MaxDevicesPerUser = 10;
+    private const int MaxOneTimeKeysPerDevice = 200;
+
+    private readonly MimirDbContext _db;
+    public KeysController(MimirDbContext db) { _db = db; }
+
+    private Guid CurrentUserId =>
+        Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub"), out var id)
+            ? id : throw new InvalidOperationException("user_id_missing");
+
+    // POST /api/keys/devices — bu cihazın kimlik anahtarlarını kaydet (tekrarı zararsız)
+    [HttpPost("devices")]
+    [EnableRateLimiting("keys-write")]
+    public async Task<IActionResult> RegisterDevice([FromBody] RegisterCryptoDeviceRequest req, CancellationToken ct)
+    {
+        var me = CurrentUserId;
+        var curve = req.Curve25519.TrimEnd('=');
+        var ed = req.Ed25519.TrimEnd('=');
+
+        if (!Ed25519Verifier.TryDecode(curve, 32, out _))
+            return BadRequest(new { error = "invalid_key" });
+        // Sahiplik kanıtı: başkasının açık anahtarı kendi cihazı gibi kaydedilemez.
+        if (!Ed25519Verifier.Verify(ed, $"mimir-device:{me}:{curve}", req.Signature))
+            return BadRequest(new { error = "invalid_signature" });
+
+        var label = (req.Label ?? "").Trim();
+        var now = DateTime.UtcNow;
+
+        var existing = await _db.CryptoDevices.FirstOrDefaultAsync(d => d.Curve25519Key == curve, ct);
+        if (existing is not null)
+        {
+            if (existing.UserId != me || existing.Ed25519Key != ed)
+                return Conflict(new { error = "key_in_use" });
+            existing.Label = label;
+            existing.LastSeenAt = now;
+            await _db.SaveChangesAsync(ct);
+            return Ok(await ToOwnDto(existing, ct));
+        }
+
+        if (await _db.CryptoDevices.CountAsync(d => d.UserId == me, ct) >= MaxDevicesPerUser)
+            return BadRequest(new { error = "too_many_devices" });
+
+        var device = new CryptoDevice
+        {
+            UserId = me, Curve25519Key = curve, Ed25519Key = ed, Label = label,
+            CreatedAt = now, LastSeenAt = now,
+        };
+        _db.CryptoDevices.Add(device);
+        await _db.SaveChangesAsync(ct);
+        return Ok(await ToOwnDto(device, ct));
+    }
+
+    // GET /api/keys/devices — kendi cihazlarım ve kalan anahtar sayıları
+    [HttpGet("devices")]
+    public async Task<IActionResult> MyDevices(CancellationToken ct)
+    {
+        var me = CurrentUserId;
+        var devices = await _db.CryptoDevices.AsNoTracking()
+            .Where(d => d.UserId == me)
+            .OrderBy(d => d.CreatedAt)
+            .Select(d => new OwnCryptoDeviceDto(
+                d.Id, d.Curve25519Key, d.Ed25519Key, d.Label, d.CreatedAt,
+                _db.OneTimeKeys.Count(k => k.DeviceId == d.Id)))
+            .ToListAsync(ct);
+        return Ok(devices);
+    }
+
+    // DELETE /api/keys/devices/{deviceId} — cihazı ve anahtarlarını kaldır
+    [HttpDelete("devices/{deviceId:guid}")]
+    public async Task<IActionResult> RemoveDevice(Guid deviceId, CancellationToken ct)
+    {
+        var me = CurrentUserId;
+        var removed = await _db.CryptoDevices
+            .Where(d => d.Id == deviceId && d.UserId == me)
+            .ExecuteDeleteAsync(ct);
+        return removed == 0 ? NotFound() : NoContent();
+    }
+
+    // POST /api/keys/devices/{deviceId}/one-time-keys — imzalı tek kullanımlık anahtar yükle
+    [HttpPost("devices/{deviceId:guid}/one-time-keys")]
+    [EnableRateLimiting("keys-write")]
+    public async Task<IActionResult> UploadOneTimeKeys(
+        Guid deviceId, [FromBody] UploadOneTimeKeysRequest req, CancellationToken ct)
+    {
+        var me = CurrentUserId;
+        var device = await _db.CryptoDevices.FirstOrDefaultAsync(d => d.Id == deviceId && d.UserId == me, ct);
+        if (device is null) return NotFound();
+
+        foreach (var k in req.Keys)
+        {
+            if (!Ed25519Verifier.TryDecode(k.Key, 32, out _))
+                return BadRequest(new { error = "invalid_key" });
+            if (!Ed25519Verifier.Verify(device.Ed25519Key, k.Key, k.Signature))
+                return BadRequest(new { error = "invalid_signature" });
+        }
+
+        var existingIds = await _db.OneTimeKeys
+            .Where(k => k.DeviceId == deviceId)
+            .Select(k => k.KeyId)
+            .ToListAsync(ct);
+        var known = existingIds.ToHashSet();
+
+        // Yarıda kalmış yükleme yeniden denenebilir: bilinen anahtarlar atlanır.
+        var fresh = req.Keys.Where(k => known.Add(k.KeyId)).ToList();
+        if (existingIds.Count + fresh.Count > MaxOneTimeKeysPerDevice)
+            return BadRequest(new { error = "too_many_keys" });
+
+        var now = DateTime.UtcNow;
+        _db.OneTimeKeys.AddRange(fresh.Select(k => new OneTimeKey
+        {
+            DeviceId = deviceId, KeyId = k.KeyId, Key = k.Key, Signature = k.Signature, CreatedAt = now,
+        }));
+        device.LastSeenAt = now;
+        await _db.SaveChangesAsync(ct);
+
+        return Ok(new OneTimeKeyCountResponse(existingIds.Count + fresh.Count));
+    }
+
+    // GET /api/keys/users/{userId}/devices — karşı tarafın cihazları (parmak izi doğrulaması için)
+    [HttpGet("users/{userId:guid}/devices")]
+    public async Task<IActionResult> UserDevices(Guid userId, CancellationToken ct)
+    {
+        if (!await CanSeeKeysOf(userId, ct)) return NotFound();
+
+        var devices = await _db.CryptoDevices.AsNoTracking()
+            .Where(d => d.UserId == userId)
+            .OrderBy(d => d.CreatedAt)
+            .Select(d => new CryptoDeviceDto(d.Id, d.UserId, d.Curve25519Key, d.Ed25519Key, d.Label, d.CreatedAt))
+            .ToListAsync(ct);
+        return Ok(devices);
+    }
+
+    // POST /api/keys/users/{userId}/claim — oturum kurmak için her cihazdan bir anahtar al
+    [HttpPost("users/{userId:guid}/claim")]
+    [EnableRateLimiting("keys-claim")]
+    public async Task<IActionResult> Claim(Guid userId, [FromQuery] Guid? deviceId, CancellationToken ct)
+    {
+        if (!await CanSeeKeysOf(userId, ct)) return NotFound();
+
+        var devices = await _db.CryptoDevices.AsNoTracking()
+            .Where(d => d.UserId == userId && (deviceId == null || d.Id == deviceId))
+            .OrderBy(d => d.CreatedAt)
+            .ToListAsync(ct);
+
+        var result = new List<ClaimedDeviceKeyDto>(devices.Count);
+        foreach (var d in devices)
+        {
+            var key = await TakeOneTimeKey(d.Id, ct);
+            result.Add(new ClaimedDeviceKeyDto(
+                d.Id, d.Curve25519Key, d.Ed25519Key,
+                key is null ? null : new OneTimeKeyDto(key.KeyId, key.Key, key.Signature)));
+        }
+        return Ok(result);
+    }
+
+    // Koşullu silme: aynı anahtar eşzamanlı iki isteğe verilemez.
+    private async Task<OneTimeKey?> TakeOneTimeKey(Guid deviceId, CancellationToken ct)
+    {
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            var key = await _db.OneTimeKeys.AsNoTracking()
+                .Where(k => k.DeviceId == deviceId)
+                .OrderBy(k => k.CreatedAt).ThenBy(k => k.Id)
+                .FirstOrDefaultAsync(ct);
+            if (key is null) return null;
+
+            var taken = await _db.OneTimeKeys.Where(k => k.Id == key.Id).ExecuteDeleteAsync(ct);
+            if (taken == 1) return key;
+        }
+        return null;
+    }
+
+    // Anahtarlar yalnızca kendime, arkadaşlarıma ve ortak sohbet üyelerine açık.
+    private async Task<bool> CanSeeKeysOf(Guid userId, CancellationToken ct)
+    {
+        var me = CurrentUserId;
+        if (userId == me) return true;
+
+        var friends = await _db.Friendships.AnyAsync(f =>
+            f.Status == FriendshipStatus.Accepted &&
+            ((f.RequesterId == me && f.AddresseeId == userId) ||
+             (f.RequesterId == userId && f.AddresseeId == me)), ct);
+        if (friends) return true;
+
+        return await _db.ConversationMembers.AnyAsync(m =>
+            m.UserId == me && m.LeftAt == null &&
+            _db.ConversationMembers.Any(o =>
+                o.ConversationId == m.ConversationId && o.UserId == userId && o.LeftAt == null), ct);
+    }
+
+    private async Task<OwnCryptoDeviceDto> ToOwnDto(CryptoDevice d, CancellationToken ct) =>
+        new(d.Id, d.Curve25519Key, d.Ed25519Key, d.Label, d.CreatedAt,
+            await _db.OneTimeKeys.CountAsync(k => k.DeviceId == d.Id, ct));
+}

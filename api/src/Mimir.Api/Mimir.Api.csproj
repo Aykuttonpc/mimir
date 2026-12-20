@@ -38,6 +38,7 @@
 
     <!-- SMTP (gerçek email — Sprint #2 sonu) -->
     <PackageReference Include="MailKit" Version="4.16.0" />
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.6.2" />
 
     <!-- Firebase Cloud Messaging (signal-only push, ADR-017) -->
     <PackageReference Include="FirebaseAdmin" Version="3.0.0" />

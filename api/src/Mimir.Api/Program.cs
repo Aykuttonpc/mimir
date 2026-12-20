@@ -141,6 +141,9 @@ builder.Services.AddRateLimiter(opts =>
     opts.AddPolicy("friend-request",       ctx => ByIp(ctx, 5,  TimeSpan.FromMinutes(1)));
     opts.AddPolicy("friend-code-create",   ctx => ByUser(ctx, 20, TimeSpan.FromMinutes(1)));
     opts.AddPolicy("friend-code-redeem",   ctx => ByUser(ctx, 10, TimeSpan.FromMinutes(1)));
+    opts.AddPolicy("keys-write",           ctx => ByUser(ctx, 20, TimeSpan.FromMinutes(1)));
+    // Sıkı tutulur: bir arkadaş karşı tarafın tek kullanımlık anahtarlarını tüketemesin.
+    opts.AddPolicy("keys-claim",           ctx => ByUser(ctx, 20, TimeSpan.FromMinutes(1)));
 });
 
 // ─────────────────────────── SignalR ───────────────────────────

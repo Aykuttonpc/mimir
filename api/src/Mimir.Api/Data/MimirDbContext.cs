@@ -16,6 +16,8 @@ public class MimirDbContext : DbContext
     public DbSet<Friendship> Friendships => Set<Friendship>();
     public DbSet<FriendCode> FriendCodes => Set<FriendCode>();
     public DbSet<UserDeviceToken> UserDeviceTokens => Set<UserDeviceToken>();
+    public DbSet<CryptoDevice> CryptoDevices => Set<CryptoDevice>();
+    public DbSet<OneTimeKey> OneTimeKeys => Set<OneTimeKey>();
     public DbSet<Conversation> Conversations => Set<Conversation>();
     public DbSet<ConversationMember> ConversationMembers => Set<ConversationMember>();
 
@@ -185,6 +187,37 @@ public class MimirDbContext : DbContext
             // Aynı token aynı user'da bir kez (FCM aynı cihaza aynı token verir,
             // app yeniden yüklendiğinde token rotate olur — eski silinir).
             e.HasIndex(x => x.FcmToken).IsUnique();
+        });
+
+        mb.Entity<CryptoDevice>(e =>
+        {
+            e.ToTable("crypto_devices");
+            e.HasKey(x => x.Id);
+
+            e.Property(x => x.Curve25519Key).HasMaxLength(44).IsRequired();
+            e.Property(x => x.Ed25519Key).HasMaxLength(44).IsRequired();
+            e.Property(x => x.Label).HasMaxLength(60).IsRequired();
+            e.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
+            e.Property(x => x.LastSeenAt).HasDefaultValueSql("now()");
+
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => x.UserId);
+            e.HasIndex(x => x.Curve25519Key).IsUnique();
+        });
+
+        mb.Entity<OneTimeKey>(e =>
+        {
+            e.ToTable("one_time_keys");
+            e.HasKey(x => x.Id);
+
+            e.Property(x => x.KeyId).HasMaxLength(32).IsRequired();
+            e.Property(x => x.Key).HasMaxLength(44).IsRequired();
+            e.Property(x => x.Signature).HasMaxLength(88).IsRequired();
+            e.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
+
+            e.HasOne<CryptoDevice>().WithMany().HasForeignKey(x => x.DeviceId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.DeviceId, x.KeyId }).IsUnique();
+            e.HasIndex(x => new { x.DeviceId, x.CreatedAt });
         });
     }
 }
