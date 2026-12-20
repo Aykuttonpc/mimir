@@ -3,6 +3,12 @@
 //! Kripto burada yazılmaz; `vodozemac` (Olm) sarılır. Arayüz bilerek dizge
 //! tabanlıdır: Kotlin, Swift ve Tauri aynı tipleri sorunsuz taşıyabilsin.
 
+mod machine;
+
+pub use machine::CryptoMachine;
+
+uniffi::setup_scaffolding!();
+
 use vodozemac::olm::{
     Account, AccountPickle, OlmMessage, Session as OlmSession, SessionConfig, SessionPickle,
 };
@@ -11,7 +17,8 @@ use vodozemac::{base64_decode, base64_encode, Curve25519PublicKey, Ed25519Public
 /// Saklama anahtarı uzunluğu; platformun güvenli deposunda tutulur.
 pub const PICKLE_KEY_LEN: usize = 32;
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, thiserror::Error, uniffi::Error)]
+#[uniffi(flat_error)]
 pub enum CryptoError {
     #[error("anahtar biçimi geçersiz")]
     InvalidKey,
@@ -29,17 +36,19 @@ pub enum CryptoError {
     InvalidPickle,
     #[error("saklama anahtarı 32 bayt olmalı")]
     InvalidPickleKey,
+    #[error("bu cihazla kurulmuş oturum yok")]
+    NoSession,
 }
 
 /// Cihazın sunucuya yüklediği açık kimlik anahtarları (base64).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct IdentityKeys {
     pub curve25519: String,
     pub ed25519: String,
 }
 
 /// Sunucuya yüklenecek tek kullanımlık anahtar; imza cihazın Ed25519 anahtarıyladır.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct SignedOneTimeKey {
     pub key_id: String,
     pub key: String,
@@ -47,7 +56,7 @@ pub struct SignedOneTimeKey {
 }
 
 /// Sunucunun taşıdığı şifreli zarf. `kind` 0 ise oturum açan ilk mesajdır.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct Envelope {
     pub kind: u8,
     pub body: String,
@@ -109,6 +118,20 @@ impl Device {
                 }
             })
             .collect()
+    }
+
+    /// Tek kullanımlık anahtarlar tükendiğinde verilen yedek anahtarı yeniler.
+    /// Eskisi, yoldaki mesajlar çözülebilsin diye bir sonraki yenilemeye kadar tutulur.
+    pub fn generate_fallback_key(&mut self) -> Option<SignedOneTimeKey> {
+        self.account.generate_fallback_key();
+        self.unpublished_fallback_key()
+    }
+
+    pub fn unpublished_fallback_key(&self) -> Option<SignedOneTimeKey> {
+        self.account.fallback_key().into_iter().next().map(|(id, key)| {
+            let key = key.to_base64();
+            SignedOneTimeKey { key_id: id.to_base64(), signature: self.sign(&key), key }
+        })
     }
 
     pub fn mark_keys_as_published(&mut self) {

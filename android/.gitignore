@@ -32,3 +32,5 @@ secrets/
 signing.properties
 # devs için override slot
 google-services.local.json
+app/src/main/jniLibs/
+app/src/uniffi/
