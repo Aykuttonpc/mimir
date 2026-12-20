@@ -15,6 +15,12 @@ public interface IConversationService
     Task<Conversation?> FindDmAsync(Guid userA, Guid userB, CancellationToken ct = default);
     Task<List<Guid>> GetMemberIdsAsync(Guid conversationId, CancellationToken ct = default);
     Task TouchActivityAsync(Guid conversationId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Mesajı etkin üyelerin teslim kuyruğuna koyar (kaydetmek çağırana kalır). Üyenin
+    /// eski kaydı varsa yenisiyle değişir; böylece düzenleme ve silme de yeniden teslim edilir.
+    /// </summary>
+    Task QueueDeliveryAsync(Guid messageId, Guid conversationId, Guid? exceptUserId, CancellationToken ct = default);
     string ResolveSignalRGroup(Guid conversationId) => $"conv-{conversationId}";
 }
 
@@ -56,6 +62,16 @@ public class ConversationService : IConversationService
             .Where(m => m.ConversationId == conversationId && m.LeftAt == null)
             .Select(m => m.UserId)
             .ToListAsync(ct);
+
+    public async Task QueueDeliveryAsync(Guid messageId, Guid conversationId, Guid? exceptUserId, CancellationToken ct = default)
+    {
+        var targets = (await GetMemberIdsAsync(conversationId, ct)).Where(id => id != exceptUserId).ToList();
+        await _db.MessageDeliveries
+            .Where(d => d.MessageId == messageId && targets.Contains(d.UserId))
+            .ExecuteDeleteAsync(ct);
+        foreach (var userId in targets)
+            _db.MessageDeliveries.Add(new MessageDelivery { MessageId = messageId, UserId = userId });
+    }
 
     public Task TouchActivityAsync(Guid conversationId, CancellationToken ct = default)
         => _db.Conversations

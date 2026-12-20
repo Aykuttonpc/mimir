@@ -348,6 +348,37 @@ namespace Mimir.Api.Migrations
                     b.ToTable("messages", (string)null);
                 });
 
+            modelBuilder.Entity("Mimir.Api.Domain.MessageDelivery", b =>
+                {
+                    b.Property<long>("Seq")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Seq"));
+
+                    b.Property<Guid>("MessageId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("QueuedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Seq");
+
+                    b.HasIndex("QueuedAt");
+
+                    b.HasIndex("MessageId", "UserId")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "Seq");
+
+                    b.ToTable("message_deliveries", (string)null);
+                });
+
             modelBuilder.Entity("Mimir.Api.Domain.OneTimeKey", b =>
                 {
                     b.Property<Guid>("Id")
@@ -584,6 +615,15 @@ namespace Mimir.Api.Migrations
                     b.HasOne("Mimir.Api.Domain.User", null)
                         .WithMany()
                         .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Mimir.Api.Domain.MessageDelivery", b =>
+                {
+                    b.HasOne("Mimir.Api.Domain.Message", null)
+                        .WithMany()
+                        .HasForeignKey("MessageId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

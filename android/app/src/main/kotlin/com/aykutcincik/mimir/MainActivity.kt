@@ -43,6 +43,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        com.aykutcincik.mimir.crypto.MessageBox.setForeground(true)
+    }
+
+    override fun onPause() {
+        com.aykutcincik.mimir.crypto.MessageBox.setForeground(false)
+        super.onPause()
+    }
+
     private fun requestCallPermissions() {
         val needed = mutableListOf<String>()
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {

@@ -87,6 +87,60 @@ public class MessagesController : ControllerBase
         return Ok(dtos);
     }
 
+    // GET /api/messages/pending — bu kullanıcıya teslim edilmeyi bekleyenler, kuyruk sırasıyla
+    [HttpGet("pending")]
+    public async Task<IActionResult> Pending([FromQuery] int limit = 200, CancellationToken ct = default)
+    {
+        var me = CurrentUserId;
+        var rows = await (
+            from d in _db.MessageDeliveries.AsNoTracking()
+            join m in _db.Messages.AsNoTracking() on d.MessageId equals m.Id
+            where d.UserId == me
+            orderby d.Seq
+            select new { d.Seq, Message = m }
+        ).Take(Math.Clamp(limit, 1, 500)).ToListAsync(ct);
+
+        var convIds = rows.Select(r => r.Message.ConversationId).Distinct().ToList();
+        var lastRead = await _db.ConversationMembers.AsNoTracking()
+            .Where(cm => cm.UserId == me && convIds.Contains(cm.ConversationId))
+            .GroupBy(cm => cm.ConversationId)
+            .Select(g => new { ConversationId = g.Key, LastReadAt = g.Max(x => x.LastReadAt) })
+            .ToDictionaryAsync(x => x.ConversationId, x => x.LastReadAt, ct);
+
+        var dtos = rows.Select(r =>
+        {
+            var m = r.Message;
+            var readAt = lastRead.GetValueOrDefault(m.ConversationId);
+            return new PendingMessageDto(
+                r.Seq, m.Id, m.ConversationId, m.SenderId,
+                m.DeletedAt is null ? _crypto.Decrypt(m.Iv, m.Ciphertext, m.Tag) : "",
+                m.CreatedAt, m.EditedAt, m.DeletedAt,
+                Unread: m.SenderId != me && (readAt is null || m.CreatedAt > readAt));
+        }).ToList();
+
+        return Ok(dtos);
+    }
+
+    // POST /api/messages/ack — cihaz mesajları kaydetti; herkes aldıysa mesaj sunucudan silinir
+    [HttpPost("ack")]
+    public async Task<IActionResult> Ack([FromBody] AckMessagesRequest req, CancellationToken ct)
+    {
+        var me = CurrentUserId;
+        var messageIds = await _db.MessageDeliveries
+            .Where(d => d.UserId == me && req.Seqs.Contains(d.Seq))
+            .Select(d => d.MessageId)
+            .ToListAsync(ct);
+        if (messageIds.Count == 0) return NoContent();
+
+        await _db.MessageDeliveries
+            .Where(d => d.UserId == me && req.Seqs.Contains(d.Seq))
+            .ExecuteDeleteAsync(ct);
+        await _db.Messages
+            .Where(m => messageIds.Contains(m.Id) && !_db.MessageDeliveries.Any(d => d.MessageId == m.Id))
+            .ExecuteDeleteAsync(ct);
+        return NoContent();
+    }
+
     // POST /api/messages/{conversationId}
     [HttpPost("{conversationId:guid}")]
     public async Task<IActionResult> Send(
@@ -108,6 +162,7 @@ public class MessagesController : ControllerBase
             Tag = cipher.Tag,
         };
         _db.Messages.Add(msg);
+        await _conversations.QueueDeliveryAsync(msg.Id, conversationId, exceptUserId: null, ct);
         await _db.SaveChangesAsync(ct);
         await _conversations.TouchActivityAsync(conversationId, ct);
 
@@ -132,36 +187,68 @@ public class MessagesController : ControllerBase
     public async Task<IActionResult> Edit(Guid id, [FromBody] EditMessageRequest req, CancellationToken ct)
     {
         var me = CurrentUserId;
-        var msg = await _db.Messages.FirstOrDefaultAsync(m => m.Id == id, ct);
-        if (msg is null || msg.DeletedAt is not null) return NotFound();
-        if (msg.SenderId != me) return Forbid();
-
+        var now = DateTime.UtcNow;
         var cipher = _crypto.Encrypt(req.Content);
+        var msg = await _db.Messages.FirstOrDefaultAsync(m => m.Id == id, ct);
+        if (msg is not null)
+        {
+            if (msg.DeletedAt is not null) return NotFound();
+            if (msg.SenderId != me) return Forbid();
+        }
+        else
+        {
+            // Mesaj teslim edilip silinmiş: düzenleme, aynı kimlikle yeni bir kayıt olarak iletilir.
+            // Sahipliği alıcı cihaz kendi kaydındaki gönderenle karşılaştırır.
+            if (req.ConversationId is not { } convId) return NotFound();
+            if (await _conversations.GetActiveMemberAsync(convId, me, ct) is null) return Forbid();
+            msg = new Message { Id = id, ConversationId = convId, SenderId = me, CreatedAt = now };
+            _db.Messages.Add(msg);
+        }
+
         msg.Iv = cipher.Iv;
         msg.Ciphertext = cipher.Ciphertext;
         msg.Tag = cipher.Tag;
-        msg.EditedAt = DateTime.UtcNow;
+        msg.EditedAt = now;
+        await _conversations.QueueDeliveryAsync(msg.Id, msg.ConversationId, exceptUserId: me, ct);
         await _db.SaveChangesAsync(ct);
 
-        var ev = new MessageEditedEvent(msg.Id, msg.ConversationId, req.Content, msg.EditedAt.Value);
+        var ev = new MessageEditedEvent(msg.Id, msg.ConversationId, req.Content, now, me);
         await _hub.Clients.Group($"conv-{msg.ConversationId}").SendAsync("MessageEdited", ev, ct);
 
         return NoContent();
     }
 
-    // DELETE /api/messages/{id} — soft delete
+    // DELETE /api/messages/{id}?conversationId=... — silme, bekleyen cihazlara da iletilir
     [HttpDelete("{id:guid}")]
-    public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
+    public async Task<IActionResult> Delete(Guid id, [FromQuery] Guid? conversationId, CancellationToken ct)
     {
         var me = CurrentUserId;
+        var now = DateTime.UtcNow;
         var msg = await _db.Messages.FirstOrDefaultAsync(m => m.Id == id, ct);
-        if (msg is null || msg.DeletedAt is not null) return NotFound();
-        if (msg.SenderId != me) return Forbid();
+        if (msg is not null)
+        {
+            if (msg.DeletedAt is not null) return NotFound();
+            if (msg.SenderId != me) return Forbid();
+        }
+        else
+        {
+            if (conversationId is not { } convId) return NotFound();
+            if (await _conversations.GetActiveMemberAsync(convId, me, ct) is null) return Forbid();
+            msg = new Message { Id = id, ConversationId = convId, SenderId = me, CreatedAt = now };
+            _db.Messages.Add(msg);
+        }
 
-        msg.DeletedAt = DateTime.UtcNow;
+        // Silinen mesajın içeriği beklerken de tutulmaz.
+        var empty = _crypto.Encrypt("");
+        msg.Iv = empty.Iv;
+        msg.Ciphertext = empty.Ciphertext;
+        msg.Tag = empty.Tag;
+        msg.DeletedAt = now;
+        await _db.MessageDeliveries.Where(d => d.MessageId == id && d.UserId == me).ExecuteDeleteAsync(ct);
+        await _conversations.QueueDeliveryAsync(msg.Id, msg.ConversationId, exceptUserId: me, ct);
         await _db.SaveChangesAsync(ct);
 
-        var ev = new MessageDeletedEvent(msg.Id, msg.ConversationId, msg.DeletedAt.Value);
+        var ev = new MessageDeletedEvent(msg.Id, msg.ConversationId, now, me);
         await _hub.Clients.Group($"conv-{msg.ConversationId}").SendAsync("MessageDeleted", ev, ct);
 
         return NoContent();

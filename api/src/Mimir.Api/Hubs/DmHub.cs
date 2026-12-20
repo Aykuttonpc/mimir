@@ -144,6 +144,7 @@ public class DmHub : Hub
             Tag = cipher.Tag,
         };
         _db.Messages.Add(msg);
+        await _convs.QueueDeliveryAsync(msg.Id, convId, exceptUserId: null);
         await _db.SaveChangesAsync();
         await _convs.TouchActivityAsync(convId);
 

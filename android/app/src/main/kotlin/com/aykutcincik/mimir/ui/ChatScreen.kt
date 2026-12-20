@@ -45,6 +45,7 @@ import com.aykutcincik.mimir.ui.components.MimirAvatar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -61,6 +62,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.aykutcincik.mimir.crypto.E2ee
 import com.aykutcincik.mimir.crypto.E2eeException
+import com.aykutcincik.mimir.crypto.MessageBox
 import com.aykutcincik.mimir.data.ApiResult
 import com.aykutcincik.mimir.data.MessageDto
 import com.aykutcincik.mimir.realtime.RealtimeClient
@@ -89,10 +91,33 @@ fun ChatScreen(
     onStartCall: ((peerUserId: String) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
+    val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val api = remember(accessToken) { com.aykutcincik.mimir.Apis.messaging(accessToken) }
 
     val messages = remember { mutableStateListOf<MessageDto>() }
     val seenIds = remember { mutableSetOf<String>() }
+    val foreground by MessageBox.foreground.collectAsState()
+
+    fun markRead() {
+        scope.launch {
+            MessageBox.markRead(currentUserId, conversationId)
+            api.markConversationRead(conversationId)
+        }
+    }
+
+    /**
+     * Bekleyenleri indirip sohbeti cihazdaki kayıttan yeniden yükler. Yerel depo
+     * kullanılamıyorsa `false` döner ve eski yol (sunucudan listeleme) kullanılır.
+     */
+    suspend fun refreshLocal(): Boolean {
+        if (!MessageBox.sync(appContext, accessToken, currentUserId)) return false
+        val local = MessageBox.page(currentUserId, conversationId) ?: return false
+        messages.clear()
+        seenIds.clear()
+        messages.addAll(local)
+        seenIds.addAll(local.map { it.id })
+        return true
+    }
     val memberUsernames = remember { mutableStateMapOf<String, String>() }
     var peerUserId by remember { mutableStateOf<String?>(null) }  // DM için
     var encrypted by remember { mutableStateOf(false) }
@@ -156,7 +181,9 @@ fun ChatScreen(
             }
         }
 
-        when (val r = api.listMessages(conversationId, limit = 50)) {
+        if (refreshLocal()) {
+            markRead()
+        } else when (val r = api.listMessages(conversationId, limit = 50)) {
             is ApiResult.Success -> {
                 // Olm sırayla çözer: çözülmemiş mesajlar sayfanın gerisine uzanıyorsa
                 // eskiler de çekilir, yoksa aradaki mesajlar bir daha açılamaz.
@@ -190,6 +217,11 @@ fun ChatScreen(
                 is RealtimeClient.RealtimeEvent.Disconnected -> connected = false
                 is RealtimeClient.RealtimeEvent.Received -> {
                     if (ev.msg.conversationId == conversationId && ev.msg.id !in seenIds) {
+                        if (refreshLocal()) {
+                            // Arka plandayken gelen mesaj okunmamış kalır ki bildirimi gösterilsin.
+                            if (ev.msg.senderId != currentUserId && MessageBox.foreground.value) markRead()
+                            return@collect
+                        }
                         val m = E2ee.reveal(ev.msg)
                         if (!seenIds.add(m.id)) return@collect
                         messages.add(m)
@@ -200,6 +232,7 @@ fun ChatScreen(
                 }
                 is RealtimeClient.RealtimeEvent.Edited -> {
                     if (ev.event.conversationId == conversationId) {
+                        if (refreshLocal()) return@collect
                         val idx = messages.indexOfFirst { it.id == ev.event.messageId }
                         if (idx >= 0) messages[idx] = messages[idx].copy(
                             content = E2ee.reveal(ev.event.content, messages[idx].senderId),
@@ -209,6 +242,7 @@ fun ChatScreen(
                 }
                 is RealtimeClient.RealtimeEvent.Deleted -> {
                     if (ev.event.conversationId == conversationId) {
+                        if (refreshLocal()) return@collect
                         val idx = messages.indexOfFirst { it.id == ev.event.messageId }
                         if (idx >= 0) messages.removeAt(idx)
                         seenIds.remove(ev.event.messageId)
@@ -247,6 +281,11 @@ fun ChatScreen(
                 is RealtimeClient.RealtimeEvent.CallEnded -> {}
             }
         }
+    }
+
+    // Ekrana dönüldüğünde arka planda birikenler okunmuş sayılır.
+    LaunchedEffect(foreground) {
+        if (foreground && !initialLoading) markRead()
     }
 
     DisposableEffect(realtime) {
@@ -435,7 +474,8 @@ fun ChatScreen(
                             }
                             when (val r = api.sendMessage(conversationId, wire)) {
                                 is ApiResult.Success -> {
-                                    if (seenIds.add(r.value.id)) {
+                                    // Gönderilen mesaj da cihaza kaydedilir; sunucudaki kopya alındıyla silinir.
+                                    if (!refreshLocal() && seenIds.add(r.value.id)) {
                                         messages.add(r.value.copy(content = content))
                                     }
                                     input = ""
@@ -492,8 +532,9 @@ fun ChatScreen(
                                 errorText = e.message
                                 return@launch
                             }
-                            when (val r = api.editMessage(editing.id, wire)) {
+                            when (val r = api.editMessage(editing.id, conversationId, wire)) {
                                 is ApiResult.Success -> {
+                                    MessageBox.editLocal(currentUserId, editing.id, content, java.time.Instant.now().toString())
                                     val idx = messages.indexOfFirst { it.id == editing.id }
                                     if (idx >= 0) messages[idx] = messages[idx].copy(
                                         content = content,
@@ -525,8 +566,9 @@ fun ChatScreen(
                 TextButton(
                     onClick = {
                         scope.launch {
-                            when (val r = api.deleteMessage(deleting.id)) {
+                            when (val r = api.deleteMessage(deleting.id, conversationId)) {
                                 is ApiResult.Success -> {
+                                    MessageBox.deleteLocal(currentUserId, deleting.id)
                                     messages.removeAll { it.id == deleting.id }
                                     seenIds.remove(deleting.id)
                                     deletingMessage = null

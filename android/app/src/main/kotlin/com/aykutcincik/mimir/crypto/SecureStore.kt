@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import com.aykutcincik.mimir.data.MessageDto
 import java.io.File
 import java.security.KeyStore
 import java.security.MessageDigest
@@ -28,6 +29,9 @@ internal class SecureStore(context: Context, userId: String) {
     private val keyFile = File(dir, "keys.bin")
     private val stateFile = File(dir, "state.json")
     private val db = PlaintextDb(context.applicationContext, "e2ee-$userId.db")
+
+    /** Bu cihazdaki mesaj geçmişi; gövdeler aynı anahtarla şifreli durur. */
+    val messages = MessageDb(context.applicationContext, "messages-$userId.db")
 
     /** vodozemac durumunu şifreleyen anahtar. */
     val pickleKey: ByteArray
@@ -60,10 +64,16 @@ internal class SecureStore(context: Context, userId: String) {
         db.put(hash(content), seal(cacheKey, plaintext.toByteArray(Charsets.UTF_8)))
     }
 
+    fun sealText(text: String): ByteArray = seal(cacheKey, text.toByteArray(Charsets.UTF_8))
+
+    fun openText(sealed: ByteArray): String? =
+        runCatching { String(open(cacheKey, sealed), Charsets.UTF_8) }.getOrNull()
+
     /** Anahtarlar kaybolduğunda eski kayıtlar bir daha açılamaz; temiz başlanır. */
     private fun createKeys(): ByteArray {
         stateFile.delete()
         db.clear()
+        messages.clear()
         val keys = ByteArray(64).also { SecureRandom().nextBytes(it) }
         keyFile.writeBytes(seal(wrappingKey(), keys))
         return keys
@@ -136,4 +146,94 @@ private class PlaintextDb(context: Context, name: String) : SQLiteOpenHelper(con
     }
 
     private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
+}
+
+/** Cihazdaki mesaj deposu. Kimlikler ve zamanlar açık, mesaj gövdesi şifrelidir. */
+internal class MessageDb(context: Context, name: String) : SQLiteOpenHelper(context, name, null, 1) {
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE messages (id TEXT PRIMARY KEY, conv TEXT NOT NULL, sender TEXT NOT NULL, " +
+                "created TEXT NOT NULL, ts INTEGER NOT NULL, edited TEXT, unread INTEGER NOT NULL DEFAULT 0, " +
+                "notified INTEGER NOT NULL DEFAULT 0, body BLOB NOT NULL)",
+        )
+        db.execSQL("CREATE INDEX messages_conv ON messages (conv, ts)")
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+
+    fun get(id: String, store: SecureStore): MessageDto? =
+        readableDatabase.rawQuery("SELECT $COLUMNS FROM messages WHERE id = ?", arrayOf(id)).use { c ->
+            if (c.moveToFirst()) read(c, store) else null
+        }
+
+    fun put(msg: MessageDto, unread: Boolean, store: SecureStore) {
+        val values = ContentValues().apply {
+            put("id", msg.id)
+            put("conv", msg.conversationId)
+            put("sender", msg.senderId)
+            put("created", msg.createdAt)
+            // Sunucu zamanı değişken uzunlukta yazar; metin sırası güvenilmez, sayıya çevrilir.
+            put("ts", runCatching { java.time.Instant.parse(msg.createdAt).toEpochMilli() }.getOrDefault(System.currentTimeMillis()))
+            put("edited", msg.editedAt)
+            put("unread", if (unread) 1 else 0)
+            put("notified", 0)
+            put("body", store.sealText(msg.content))
+        }
+        writableDatabase.insertWithOnConflict("messages", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun delete(id: String) {
+        writableDatabase.delete("messages", "id = ?", arrayOf(id))
+    }
+
+    /** Sohbetin son `limit` mesajı, eskiden yeniye. */
+    fun page(conversationId: String, limit: Int, store: SecureStore): List<MessageDto> =
+        readableDatabase.rawQuery(
+            "SELECT $COLUMNS FROM messages WHERE conv = ? ORDER BY ts DESC, rowid DESC LIMIT $limit",
+            arrayOf(conversationId),
+        ).use { c ->
+            val out = ArrayList<MessageDto>()
+            while (c.moveToNext()) out += read(c, store)
+            out.reversed()
+        }
+
+    fun unreadCount(conversationId: String): Int =
+        readableDatabase.rawQuery(
+            "SELECT COUNT(*) FROM messages WHERE conv = ? AND unread = 1", arrayOf(conversationId),
+        ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+
+    fun markRead(conversationId: String) {
+        val values = ContentValues().apply { put("unread", 0) }
+        writableDatabase.update("messages", values, "conv = ? AND unread = 1", arrayOf(conversationId))
+    }
+
+    fun takeUnnotified(store: SecureStore): List<MessageDto> {
+        val out = readableDatabase.rawQuery(
+            "SELECT $COLUMNS FROM messages WHERE unread = 1 AND notified = 0 ORDER BY ts, rowid", null,
+        ).use { c ->
+            val list = ArrayList<MessageDto>()
+            while (c.moveToNext()) list += read(c, store)
+            list
+        }
+        val values = ContentValues().apply { put("notified", 1) }
+        writableDatabase.update("messages", values, "unread = 1 AND notified = 0", null)
+        return out
+    }
+
+    fun clear() {
+        writableDatabase.delete("messages", null, null)
+    }
+
+    private fun read(c: android.database.Cursor, store: SecureStore) = MessageDto(
+        id = c.getString(0),
+        conversationId = c.getString(1),
+        senderId = c.getString(2),
+        content = store.openText(c.getBlob(5)) ?: E2ee.UNREADABLE,
+        createdAt = c.getString(3),
+        editedAt = if (c.isNull(4)) null else c.getString(4),
+    )
+
+    private companion object {
+        const val COLUMNS = "id, conv, sender, created, edited, body"
+    }
 }

@@ -116,17 +116,32 @@ object E2ee {
     }
 
     /** Şifreli içeriği okunur metne çevirir; şifreli değilse aynen döner. */
-    suspend fun reveal(content: String, senderId: String): String {
+    suspend fun reveal(content: String, senderId: String): String = open(content, senderId) ?: UNREADABLE
+
+    /**
+     * [reveal] gibi, ama geçici bir engelde (oturum yok, rehbere ulaşılamadı) `null` döner.
+     * Böylece çağıran mesajı "açılamıyor" diye kalıcı kaydetmek yerine sonra yeniden dener.
+     */
+    suspend fun open(content: String, senderId: String): String? {
         if (!EncryptedContent.isEncrypted(content)) return content
-        val s = session ?: return UNREADABLE
+        val s = session ?: return null
         return withContext(Dispatchers.IO) {
             mutex.withLock {
                 s.store.plaintextOf(content)?.let { return@withLock it }
                 val wire = EncryptedContent.decode(content) ?: return@withLock UNREADABLE
                 if (senderId == s.userId || wire.recipient != s.curve) return@withLock UNREADABLE
                 // Gönderen anahtar gerçekten o kullanıcının rehberdeki cihazı olmalı.
-                val known = devicesOf(s, senderId, refresh = false)?.any { it.curve25519 == wire.sender } == true ||
-                    devicesOf(s, senderId, refresh = true)?.any { it.curve25519 == wire.sender } == true
+                var known = devicesOf(s, senderId, refresh = false)?.any { it.curve25519 == wire.sender } == true
+                if (!known) {
+                    when (val r = s.api.userDevices(senderId)) {
+                        is ApiResult.Success -> {
+                            directory[senderId] = Directory(r.value, System.currentTimeMillis())
+                            known = r.value.any { it.curve25519 == wire.sender }
+                        }
+                        is ApiResult.Failure -> return@withLock null
+                        is ApiResult.Error -> Unit
+                    }
+                }
                 if (!known) return@withLock UNREADABLE
                 try {
                     val plaintext = s.machine.decrypt(wire.sender, Envelope(wire.kind.toUByte(), wire.body))
@@ -140,6 +155,9 @@ object E2ee {
             }
         }
     }
+
+    /** Bu kullanıcının açık deposu; şifreleme başlatılamadıysa `null`. */
+    internal fun storeOf(userId: String): SecureStore? = session?.takeIf { it.userId == userId }?.store
 
     /** Sohbet listesi önizlemesi: yalnızca daha önce çözülmüş metni gösterir, oturumu ilerletmez. */
     suspend fun preview(content: String?): String? {

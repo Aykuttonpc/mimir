@@ -219,6 +219,7 @@ private fun AuthedScaffold(
     // Şifreleme cihazını rehbere kaydet; sohbetler açılmadan anahtarlar hazır olsun.
     LaunchedEffect(state.accessToken) {
         com.aykutcincik.mimir.crypto.E2ee.sync(ctx.applicationContext, state.accessToken, state.userId)
+        com.aykutcincik.mimir.crypto.MessageBox.sync(ctx.applicationContext, state.accessToken, state.userId)
     }
     val callState by CallManager.state.collectAsState()
     LaunchedEffect(callState) {
@@ -321,6 +322,7 @@ private fun AuthedScaffold(
                         onUpdate(state.copy(detail = AuthDetail.Chat(convId, displayName, isGroup)))
                     },
                     onNewChat = { onUpdate(state.copy(tab = AuthTab.Friends)) },
+                    currentUserId = state.userId,
                 )
                 AuthTab.Friends -> FriendsScreen(
                     accessToken = state.accessToken,
