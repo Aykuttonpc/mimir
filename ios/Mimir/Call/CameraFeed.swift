@@ -28,7 +28,7 @@ final class CameraFeed: ObservableObject, VideoFeed {
         self.capturer = capturer
         guard await capture(with: capturer), self.capturer === capturer else {
             // Açılırken kapatıldıysa sahip çıkan kalmaz; kamera açık bırakılmaz.
-            capturer.stopCapture()
+            capturer.stopCapture(completionHandler: nil)
             if self.capturer === capturer { stop() }
             return false
         }
@@ -40,7 +40,7 @@ final class CameraFeed: ObservableObject, VideoFeed {
     func stop() {
         watching.forEach(NotificationCenter.default.removeObserver)
         watching = []
-        capturer?.stopCapture()
+        capturer?.stopCapture(completionHandler: nil)
         capturer = nil
         track = nil
         front = true

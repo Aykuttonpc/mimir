@@ -8,10 +8,13 @@ final class ScreenWireTests: XCTestCase {
         private let lock = NSLock()
         private var frames: [ScreenFrame] = []
         private var texts: [String] = []
+        private var opens: [Bool] = []
         var last: ScreenFrame? { lock.withLock { frames.last } }
         var reason: String? { lock.withLock { texts.last } }
+        var changes: [Bool] { lock.withLock { opens } }
         func add(_ frame: ScreenFrame) { lock.withLock { frames.append(frame) } }
         func add(_ text: String) { lock.withLock { texts.append(text) } }
+        func add(_ open: Bool) { lock.withLock { opens.append(open) } }
     }
 
     // Simülatörün geçici klasörü yerel soket adresine sığmayacak kadar uzundur.
@@ -35,13 +38,12 @@ final class ScreenWireTests: XCTestCase {
 
     func testKareUygulamayaGecerVeNedeniUzantiyaDoner() async throws {
         let receiver = ScreenReceiver(), inbox = Inbox()
-        var changes: [Bool] = []
-        receiver.onChange = { changes.append($0) }
+        receiver.onChange = { inbox.add($0) }
         XCTAssertTrue(receiver.listen(path))
         let sender = ScreenSender()
         sender.onClosed = { inbox.add($0) }
         XCTAssertTrue(sender.connect(path))
-        await until("yayın görülmedi") { changes == [true] }
+        await until("yayın görülmedi") { inbox.changes == [true] }
         receiver.setOnFrame { inbox.add($0) }
 
         sender.send(try picture(1180, 2556, luma: 90), orientation: 6, at: 1)
@@ -54,7 +56,7 @@ final class ScreenWireTests: XCTestCase {
 
         receiver.drop("neden")
         await until("neden ulaşmadı") { inbox.reason == "neden" }
-        await until("kapanış görülmedi") { changes == [true, false] }
+        await until("kapanış görülmedi") { inbox.changes == [true, false] }
         receiver.stop()
         XCTAssertFalse(ScreenSender().connect(path), "arama bitince yayın kabul edildi")
     }

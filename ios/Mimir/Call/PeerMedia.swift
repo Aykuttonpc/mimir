@@ -167,7 +167,9 @@ final class GroupLink: MediaLink {
             let wanted: Set<String> = audio ? ["opus"] : ["vp8", "rtx"]
             let codecs = factory.rtpReceiverCapabilities(forKind: audio ? "audio" : "video").codecs
                 .filter { wanted.contains($0.name.lowercased()) }
-            try line.setCodecPreferences(codecs)
+            // Başarısız atama sessiz kalır; liste boşsa kısıt uygulanmamıştır.
+            line.codecPreferences = codecs
+            guard !line.codecPreferences.isEmpty else { throw LinkError.failed }
         }
     }
 
