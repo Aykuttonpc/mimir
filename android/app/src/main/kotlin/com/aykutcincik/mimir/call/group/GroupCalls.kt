@@ -88,6 +88,8 @@ object GroupCalls {
     private var token = ""
     @Volatile private var api: RoomApi? = null
     @Volatile private var running: Running? = null
+    @Volatile private var onScreen = false
+    @Volatile private var roomOpen = false
     private var turn: Pair<Long, List<PeerConnection.IceServer>>? = null
 
     fun bind(ctx: Context, accessToken: String, userId: String) {
@@ -149,6 +151,7 @@ object GroupCalls {
             }
             notice(refusalText(source, code))
         }
+        engine.listening = onScreen || roomOpen
         running = mine
         // Ses odağı ve arama modu, mikrofon açılmadan önce alınmalı.
         audio.start(mine)
@@ -189,8 +192,15 @@ object GroupCalls {
 
     fun show(showing: Showing, pinned: String?) {
         val engine = running?.engine ?: return
-        engine.listening = showing != Showing.HIDDEN
+        onScreen = showing != Showing.HIDDEN
+        engine.listening = onScreen || roomOpen
         engine.show(showing, pinned)
+    }
+
+    /** Oda sayfası da konuşanı gösterir; arama ekranı kapalıyken ses düzeyi onun için ölçülür. */
+    fun listen(room: Boolean) {
+        roomOpen = room
+        running?.engine?.listening = onScreen || roomOpen
     }
 
     fun notice(text: String) { _notices.tryEmit(text) }

@@ -106,10 +106,10 @@ android {
     }
 }
 
-// Oda ve grup araması ekranı PC ile aynı dosyalardır; kopyası depoya girmez.
+// Oda ekranı PC ile aynı dosyalardır; kopyası depoya girmez.
 val copyRoomPages = tasks.register<Sync>("copyRoomPages") {
     from(rootProject.file("../desktop/app/ui")) {
-        include("room.html", "style.css", "room.css", "dom.js", "call.js", "room.js", "phone.js", "odul/*.webp")
+        include("room.html", "style.css", "room.css", "dom.js", "room.js", "phone.js", "odul/*.webp")
         into("room")
     }
     into(layout.buildDirectory.dir("room-assets"))
@@ -157,7 +157,7 @@ dependencies {
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.messaging.ktx)
 
-    // WebRTC voice call (Sprint #12)
+    // Birebir ve grup aramaları
     implementation(libs.webrtc.android)
 
     // Uçtan uca şifreleme çekirdeği (Rust) JNA üzerinden çağrılır
@@ -168,6 +168,8 @@ dependencies {
     implementation(libs.play.services.code.scanner)
 
     testImplementation(libs.junit)
+    testImplementation(libs.json)
+    testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
