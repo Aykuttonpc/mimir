@@ -55,7 +55,8 @@ public class GroupCallService(
 
     /// <summary>
     /// Süreyi yeniler; kamera ve ekran burada istenir. Yer yoksa ötekiler işlenir, Refused dolar.
-    /// Oturum artık aramada değilse State null; istemci yeniden katılmalıdır.
+    /// Oturum artık aramada değilse State null; istemci yeniden katılmalıdır. Refused "replaced" ise katılmamalıdır:
+    /// aynı kişi başka cihazdan girmiştir, cihazlar birbirini düşürüp dururdu.
     /// `Note` odadaki koltuğun da yenileneceğini söyler: her yenilemede yazmak katılmalarla veritabanı için yarışır.
     /// </summary>
     public (GroupCallStateDto? State, string? Refused, bool Note) Beat(Guid conversation, Guid user, Guid session, GroupCallBeatRequest req)
@@ -65,7 +66,7 @@ public class GroupCallService(
         {
             if (!_calls.TryGetValue(conversation, out var list)) return (null, null, false);
             var i = list.FindIndex(e => e.Info.UserId == user && e.Info.SessionId == session);
-            if (i < 0) return (null, null, false);
+            if (i < 0) return (null, list.Exists(e => e.Info.UserId == user) ? "replaced" : null, false);
             var old = list[i].Info;
             var next = old with { Muted = req.Muted, Camera = req.Camera, Screen = req.Screen };
             if (next.Screen && !old.Screen && list.Exists(e => e.Info.Screen))

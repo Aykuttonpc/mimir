@@ -96,13 +96,18 @@ public sealed class CallTests(TestServer server)
         for (var round = 0; round < 2; round++)
         {
             room[0].Session = old;
-            Check((await room[0].BeatAsync()).Status == HttpStatusCode.NotFound, "eski oturum hâlâ aramada sayılıyor");
+            var beat = await room[0].BeatAsync();
+            Check(beat.Status == HttpStatusCode.NotFound, "eski oturum hâlâ aramada sayılıyor");
+            Check((string?)beat.Body?["error"] == "replaced", "yerini öteki cihazın aldığı söylenmedi");
             room[0].Session = current;
             Check((await room[0].BeatAsync()).Ok, "yeni oturum düştü");
             if (round > 0) break;
             await server.StopAsync();
             await server.StartAsync();
         }
+        await room[0].LeaveAsync();
+        var left = await room[0].BeatAsync();
+        Check(left.Status == HttpStatusCode.NotFound && left.Body?["error"] is null, "aramadan çıkana yerinin alındığı söylendi");
     }
 
     // ───── Kamera ve ekran ─────
@@ -132,6 +137,8 @@ public sealed class CallTests(TestServer server)
             await Task.Delay(1000);
         }
         Note($"ekran yeri {clock.Elapsed.TotalSeconds:0} sn sonra boşaldı");
+        var late = await room[0].BeatAsync();
+        Check(late.Status == HttpStatusCode.NotFound && late.Body?["error"] is null, "süresi dolan yeniden katılamayacağını sanır");
     }
 
     // ───── Yavaş ya da erişilemeyen parçalar ─────

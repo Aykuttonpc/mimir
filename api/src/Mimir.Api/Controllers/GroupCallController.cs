@@ -55,7 +55,7 @@ public class GroupCallController(
     {
         var me = Me;
         var (state, refused, note) = calls.Beat(id, me, session, req);
-        if (state is null) return NotFound();
+        if (state is null) return refused is null ? NotFound() : NotFound(new { error = refused });
         if (note) Later(s => s.GetRequiredService<PomodoroService>().SeenAsync(id, me));
         return refused switch
         {

@@ -73,7 +73,9 @@ Sunucu DTLS parmak izini göremez, değiştiremez. Medya DTLS-SRTP'dir.
 ## Sunucu
 
 `PUT api/groups/{id}/call/{session}` gövdesi `{muted, camera, screen}`. Yer yoksa
-409 `camera_full` ya da `screen_busy`; süre yine yenilenir. Katılımcı kaydına
+409 `camera_full` ya da `screen_busy`; süre yine yenilenir. Oturum aramada değilse 404; gövdede
+`{"error":"replaced"}` varsa aynı kişi başka cihazdan girmiştir ve istemci yeniden
+katılmaz, yoksa cihazlar birbirini düşürüp durur. Katılımcı kaydına
 `camera` ve `screen` eklendi. Durum bellektedir, veritabanı değişmez, kayıt tutulmaz.
 
 - **Yeniden başlatma.** Liste kaybolursa istemciler bütün bağlantılarını kapatıp baştan
