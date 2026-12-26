@@ -8,12 +8,13 @@ var failed = 0;
 try
 {
     await server.StartAsync();
-    var tests = typeof(LevelTests).GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+    var tests = new[] { typeof(LevelTests), typeof(AccountTests) }
+        .SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
         .Where(m => m.ReturnType == typeof(Task) && (args.Length == 0 || args.Any(a => m.Name.Contains(a, StringComparison.OrdinalIgnoreCase))));
     foreach (var test in tests)
     {
         string? error = null;
-        try { await (Task)test.Invoke(new LevelTests(server), null)!; }
+        try { await (Task)test.Invoke(Activator.CreateInstance(test.DeclaringType!, server), null)!; }
         catch (Exception e) { error = e is CheckFailed ? e.Message : e.ToString(); }
         if (error is not null) failed++;
         Console.WriteLine($"{(error is null ? "GEÇTİ" : "KALDI")} {test.Name}{(error is null ? "" : "\n      " + error)}");

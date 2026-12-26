@@ -4,7 +4,9 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -24,6 +26,7 @@ public sealed class TestServer : IObserver<DiagnosticListener>, IObserver<KeyVal
     private readonly HttpClient _http;
     private readonly string _url;
     private Task _running = Task.CompletedTask;
+    private readonly MailLog _log = new(Console.Out);
     private IHost? _host;
 
     public TestServer()
@@ -34,6 +37,7 @@ public sealed class TestServer : IObserver<DiagnosticListener>, IObserver<KeyVal
         _http = new HttpClient { BaseAddress = new Uri(_url) };
         _http.DefaultRequestHeaders.Add("X-App-Version", "99.0.0");
         _http.DefaultRequestHeaders.Add("X-App-Platform", "desktop");
+        Console.SetOut(_log);
         DiagnosticListener.AllListeners.Subscribe(this);
     }
 
@@ -67,6 +71,8 @@ public sealed class TestServer : IObserver<DiagnosticListener>, IObserver<KeyVal
             $"--Redis:ConnectionString=127.0.0.1:6380,defaultDatabase={Environment.GetEnvironmentVariable("MIMIR_TEST_REDIS_DB") ?? "6"}",
             $"--Jwt:Key={Secret()}", $"--Crypto:MessageKey={Secret()}",
             "--Serilog:MinimumLevel:Default=Error",
+            // SMTP ayarı yokken posta günlüğe yazılır; sınama kodu oradan okur.
+            "--Serilog:MinimumLevel:Override:Mimir.Api.Services.Email=Information",
             "--Serilog:MinimumLevel:Override:Microsoft.AspNetCore=Fatal",
             "--Serilog:MinimumLevel:Override:Microsoft.EntityFrameworkCore=Error",
         ];
@@ -95,6 +101,17 @@ public sealed class TestServer : IObserver<DiagnosticListener>, IObserver<KeyVal
     {
         using var scope = _host!.Services.CreateScope();
         return await work(scope.ServiceProvider);
+    }
+
+    public Task<HttpResponseMessage> PostAsync(string path, object body) => _http.PostAsJsonAsync(path, body);
+    public Task<HttpResponseMessage> GetAsync(string path) => _http.GetAsync(path);
+
+    /// <summary> Kişiye giden son şifre yenileme kodu. </summary>
+    public string? LastCode(string username)
+    {
+        var mails = _log.Text;
+        var match = Regex.Match(mails, $@"Merhaba {username},\s+Şifre yenileme kodun: (\d{{8}})", RegexOptions.RightToLeft);
+        return match.Success ? match.Groups[1].Value : null;
     }
 
     public async Task<User> UserAsync()
@@ -159,3 +176,14 @@ public sealed class TestServer : IObserver<DiagnosticListener>, IObserver<KeyVal
 }
 
 public sealed class CheckFailed(string message) : Exception(message);
+
+/// <summary> Sunucunun günlüğe yazdığı postaları tutar, sınama satırlarını ekrana geçirir. </summary>
+internal sealed class MailLog(TextWriter screen) : TextWriter
+{
+    private readonly StringBuilder _text = new();
+    public override Encoding Encoding => screen.Encoding;
+    public string Text { get { lock (_text) return _text.ToString(); } }
+    public override void Write(char value) { lock (_text) _text.Append(value); }
+    public override void Write(string? value) { lock (_text) _text.Append(value); }
+    public override void WriteLine(string? value) => screen.WriteLine(value);
+}

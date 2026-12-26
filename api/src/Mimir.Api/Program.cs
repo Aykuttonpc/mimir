@@ -80,6 +80,7 @@ builder.Services.AddAuthorization(opts =>
 builder.Services.AddSingleton<TokenGenerator>();
 builder.Services.AddSingleton<IPasswordHasher, BCryptPasswordHasher>();
 builder.Services.AddSingleton<IJwtService, JwtService>();
+builder.Services.AddSingleton<PasswordReset>();
 
 // Email: Smtp:Host varsa gerçek SMTP, yoksa console fallback (mock)
 var smtpHost = builder.Configuration["Smtp:Host"];
@@ -148,6 +149,8 @@ builder.Services.AddRateLimiter(opts =>
     opts.AddPolicy("auth-login",           ctx => ByIp(ctx, 10, TimeSpan.FromMinutes(1)));
     opts.AddPolicy("auth-verify",          ctx => ByIp(ctx, 30, TimeSpan.FromMinutes(1)));
     opts.AddPolicy("auth-change-password", ctx => ByIp(ctx, 5,  TimeSpan.FromMinutes(1)));
+    opts.AddPolicy("auth-forgot",          ctx => ByIp(ctx, 5,  TimeSpan.FromMinutes(1)));
+    opts.AddPolicy("auth-reset",           ctx => ByIp(ctx, 10, TimeSpan.FromMinutes(1)));
     opts.AddPolicy("admin-invite",         ctx => ByIp(ctx, 20, TimeSpan.FromMinutes(1)));
     opts.AddPolicy("friend-request",       ctx => ByIp(ctx, 5,  TimeSpan.FromMinutes(1)));
     opts.AddPolicy("friend-code-create",   ctx => ByUser(ctx, 20, TimeSpan.FromMinutes(1)));

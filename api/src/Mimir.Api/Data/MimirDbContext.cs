@@ -79,6 +79,7 @@ public class MimirDbContext : DbContext
 
             e.Property(x => x.CodeHash).HasMaxLength(64).IsRequired();
             e.Property(x => x.AttemptCount).HasDefaultValue(0);
+            e.Property(x => x.Purpose).HasDefaultValue(OtpPurpose.VerifyEmail);
             e.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
 
             e.HasIndex(x => x.UserId);
