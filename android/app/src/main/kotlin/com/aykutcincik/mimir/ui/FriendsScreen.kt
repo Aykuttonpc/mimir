@@ -10,12 +10,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GroupAdd
-import androidx.compose.material.icons.filled.PeopleOutline
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -25,7 +25,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -47,7 +46,9 @@ import com.aykutcincik.mimir.data.FriendDto
 import com.aykutcincik.mimir.realtime.RealtimeClient
 import com.aykutcincik.mimir.ui.components.AnimatedListItem
 import com.aykutcincik.mimir.ui.components.MimirAvatar
+import com.aykutcincik.mimir.ui.components.MimirEmpty
 import com.aykutcincik.mimir.ui.components.MimirTopBar
+import com.aykutcincik.mimir.ui.components.mimirFieldColors
 import com.aykutcincik.mimir.ui.components.rememberMountedState
 import com.aykutcincik.mimir.util.PresenceFormat
 import kotlinx.coroutines.launch
@@ -118,9 +119,9 @@ fun FriendsScreen(
                             singleLine = true,
                             modifier = Modifier
                                 .padding(end = 4.dp)
-                                .size(width = 240.dp, height = 50.dp),
-                            shape = MaterialTheme.shapes.large,
-                            colors = OutlinedTextFieldDefaults.colors(),
+                                .width(240.dp),
+                            shape = MaterialTheme.shapes.medium,
+                            colors = mimirFieldColors(),
                         )
                         IconButton(onClick = {
                             searchQuery = ""; searchOpen = false
@@ -156,10 +157,14 @@ fun FriendsScreen(
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             if (errorText != null) {
-                Text(errorText!!, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(20.dp))
+                Text(errorText!!, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp))
             }
             if (items.isEmpty() && !loading && errorText == null) {
-                EmptyFriends()
+                MimirEmpty(
+                    title = "Henüz arkadaşın yok",
+                    text = "Anahtar paylaşıp birini ekle",
+                    modifier = Modifier.fillMaxSize(),
+                )
                 return@Column
             }
             if (filtered.isEmpty() && searchQuery.isNotBlank()) {
@@ -193,47 +198,23 @@ private fun FriendCard(f: FriendDto, onClick: () -> Unit) {
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
-        shadowElevation = 1.dp,
         onClick = onClick,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            MimirAvatar(username = f.username, size = 48.dp, online = f.isOnline)
-            Spacer(Modifier.size(14.dp))
+            MimirAvatar(username = f.username, online = f.isOnline)
+            Spacer(Modifier.size(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text("@${f.username}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text("@${f.username}", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                 Text(
                     text = PresenceFormat.statusLabel(f.isOnline, f.lastSeenAt),
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (f.isOnline) MaterialTheme.colorScheme.primary
+                    color = if (f.isOnline) MaterialTheme.colorScheme.tertiary
                     else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun EmptyFriends() {
-    Box(modifier = Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(
-                Icons.Default.PeopleOutline,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(72.dp),
-            )
-            Spacer(Modifier.size(16.dp))
-            Text("Henüz arkadaşın yok", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.size(4.dp))
-            Text(
-                text = "Anahtar paylaşıp birini ekle",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }

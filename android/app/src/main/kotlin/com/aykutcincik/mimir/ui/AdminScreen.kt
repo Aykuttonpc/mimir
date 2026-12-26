@@ -59,6 +59,7 @@ import com.aykutcincik.mimir.data.InvitationCreateRequest
 import com.aykutcincik.mimir.data.InvitationCreateResponse
 import com.aykutcincik.mimir.data.InvitationSummaryDto
 import com.aykutcincik.mimir.data.PendingUserDto
+import com.aykutcincik.mimir.ui.components.mimirFieldColors
 import kotlinx.coroutines.launch
 
 @Composable
@@ -123,7 +124,7 @@ fun AdminScreen(
 
         // ── Davet üret ──
         Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
@@ -139,6 +140,7 @@ fun AdminScreen(
                     label = { Text("Not (kim için, opsiyonel)") },
                     singleLine = true,
                     enabled = !inviteLoading,
+                    colors = mimirFieldColors(),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(8.dp))
@@ -148,6 +150,7 @@ fun AdminScreen(
                     label = { Text("Geçerlilik (gün, 1-30)") },
                     singleLine = true,
                     enabled = !inviteLoading,
+                    colors = mimirFieldColors(),
                     keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -180,6 +183,7 @@ fun AdminScreen(
                         }
                     },
                     enabled = !inviteLoading,
+                    shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     if (inviteLoading) CircularProgressIndicator(modifier = Modifier.height(20.dp))
@@ -211,6 +215,7 @@ fun AdminScreen(
                                 clipboard.setText(AnnotatedString(lastInvite!!.token))
                                 Toast.makeText(ctx, "Token kopyalandı", Toast.LENGTH_SHORT).show()
                             },
+                            shape = MaterialTheme.shapes.medium,
                         ) {
                             Icon(Icons.Default.ContentCopy, contentDescription = null)
                             Text("  Kopyala")
@@ -225,6 +230,7 @@ fun AdminScreen(
                                 }
                                 ctx.startActivity(Intent.createChooser(sendIntent, "Daveti paylaş"))
                             },
+                            shape = MaterialTheme.shapes.medium,
                             modifier = Modifier.padding(start = 8.dp),
                         ) {
                             Icon(Icons.Default.Share, contentDescription = null)
@@ -235,7 +241,7 @@ fun AdminScreen(
             }
         }
 
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(24.dp))
 
         // ── Bekleyen Kullanıcılar ──
         Row(
@@ -293,7 +299,7 @@ fun AdminScreen(
             }
         }
 
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(24.dp))
 
         // ── Davetlerim ──
         Row(
@@ -359,8 +365,7 @@ private fun InvitationRow(
     onRevoke: () -> Unit,
 ) {
     val statusColor = when (inv.status) {
-        "Active" -> MaterialTheme.colorScheme.primary
-        "Used"   -> MaterialTheme.colorScheme.tertiary
+        "Active" -> MaterialTheme.colorScheme.tertiary
         else     -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     val statusLabel = when (inv.status) {
@@ -381,7 +386,6 @@ private fun InvitationRow(
                 Text(
                     text = inv.note?.takeIf { it.isNotBlank() } ?: "(notsuz)",
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
                 )
                 Text(
                     text = "Üretildi: ${inv.createdAt.take(19).replace('T', ' ')}",
@@ -397,7 +401,7 @@ private fun InvitationRow(
                     Text(
                         text = "Kullanan: @${inv.redeemedByUsername} (${inv.redeemedAt?.take(10) ?: ""})",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.tertiary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 Text(
@@ -442,6 +446,7 @@ private fun PendingUserRow(
                 Button(
                     onClick = onApprove,
                     enabled = !isProcessing,
+                    shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.fillMaxWidth(0.5f),
                 ) {
                     if (isProcessing) CircularProgressIndicator(modifier = Modifier.height(16.dp))
@@ -451,6 +456,7 @@ private fun PendingUserRow(
                 OutlinedButton(
                     onClick = onReject,
                     enabled = !isProcessing,
+                    shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.padding(start = 8.dp).fillMaxWidth(),
                 ) {
                     Text("Reddet")

@@ -35,7 +35,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.aykutcincik.mimir.Apis
 import com.aykutcincik.mimir.data.ApiResult
@@ -44,6 +43,7 @@ import com.aykutcincik.mimir.data.FriendsApi
 import com.aykutcincik.mimir.ui.components.MimirPrimaryButton
 import com.aykutcincik.mimir.ui.components.MimirSecondaryButton
 import com.aykutcincik.mimir.ui.components.MimirTopBar
+import com.aykutcincik.mimir.ui.components.mimirFieldColors
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
@@ -108,7 +108,7 @@ fun AddFriendScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(24.dp),
+                .padding(16.dp),
             verticalArrangement = Arrangement.Top,
         ) {
             SectionTitle(
@@ -117,7 +117,7 @@ fun AddFriendScreen(
             )
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                MimirPrimaryButton(
+                MimirSecondaryButton(
                     text = "QR göster",
                     modifier = Modifier.weight(1f),
                     enabled = !loading,
@@ -151,7 +151,7 @@ fun AddFriendScreen(
                         contentDescription = "Arkadaş kodu QR",
                         modifier = Modifier
                             .size(240.dp)
-                            .background(Color.White, RoundedCornerShape(16.dp))
+                            .background(Color.White, RoundedCornerShape(14.dp))
                             .padding(12.dp),
                     )
                 }
@@ -187,6 +187,7 @@ fun AddFriendScreen(
                 label = { Text("Bağlantı ya da kod") },
                 singleLine = true,
                 enabled = !loading,
+                colors = mimirFieldColors(),
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(12.dp))
@@ -203,7 +204,7 @@ fun AddFriendScreen(
             }
             if (successText != null) {
                 Spacer(Modifier.height(12.dp))
-                Text(successText!!, color = MaterialTheme.colorScheme.primary)
+                Text(successText!!, color = MaterialTheme.colorScheme.tertiary)
             }
 
             SectionDivider()
@@ -218,8 +219,9 @@ fun AddFriendScreen(
                 label = { Text("Arkadaşlık anahtarı") },
                 singleLine = true,
                 enabled = !loading,
+                colors = mimirFieldColors(),
                 modifier = Modifier.fillMaxWidth(),
-                textStyle = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace),
+                textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace),
             )
             Spacer(Modifier.height(12.dp))
             MimirSecondaryButton(
@@ -259,7 +261,7 @@ fun AddFriendScreen(
 
 @Composable
 private fun SectionTitle(title: String, body: String) {
-    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+    Text(title, style = MaterialTheme.typography.titleMedium)
     Spacer(Modifier.height(4.dp))
     Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

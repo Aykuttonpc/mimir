@@ -6,19 +6,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
@@ -27,7 +27,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -50,8 +49,10 @@ import com.aykutcincik.mimir.data.ApiResult
 import com.aykutcincik.mimir.data.ConversationDto
 import com.aykutcincik.mimir.ui.components.AnimatedListItem
 import com.aykutcincik.mimir.ui.components.MimirAvatar
+import com.aykutcincik.mimir.ui.components.MimirEmpty
 import com.aykutcincik.mimir.ui.components.MimirTopBar
 import com.aykutcincik.mimir.ui.components.ShimmerConversationCard
+import com.aykutcincik.mimir.ui.components.mimirFieldColors
 import com.aykutcincik.mimir.ui.components.rememberMountedState
 import kotlinx.coroutines.launch
 
@@ -132,9 +133,9 @@ fun ChatListScreen(
                             singleLine = true,
                             modifier = Modifier
                                 .padding(end = 4.dp)
-                                .size(width = 240.dp, height = 50.dp),
-                            shape = MaterialTheme.shapes.large,
-                            colors = OutlinedTextFieldDefaults.colors(),
+                                .width(240.dp),
+                            shape = MaterialTheme.shapes.medium,
+                            colors = mimirFieldColors(),
                         )
                         IconButton(onClick = { searchQuery = ""; searchOpen = false }) {
                             Icon(Icons.Default.Close, contentDescription = "Kapat")
@@ -168,7 +169,7 @@ fun ChatListScreen(
                 Text(
                     text = errorText!!,
                     color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(20.dp),
+                    modifier = Modifier.padding(16.dp),
                 )
             }
             if (items.isEmpty() && loading) {
@@ -182,7 +183,11 @@ fun ChatListScreen(
                 return@Column
             }
             if (items.isEmpty() && !loading && errorText == null) {
-                EmptyState()
+                MimirEmpty(
+                    title = "Henüz sohbet yok",
+                    text = "Yeni sohbet başlatmak için + butonu",
+                    modifier = Modifier.fillMaxSize(),
+                )
                 return@Column
             }
             if (filtered.isEmpty() && searchQuery.isNotBlank()) {
@@ -219,37 +224,22 @@ private fun ConversationCard(c: ConversationDto, onClick: () -> Unit) {
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
-        shadowElevation = 1.dp,
         onClick = onClick,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (c.isGroup) {
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.secondaryContainer),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Default.Group,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.size(28.dp),
-                    )
-                }
+            if (c.isGroup && c.pomodoro) {
+                WellIcon(size = 40.dp)
             } else {
-                MimirAvatar(username = c.displayName, size = 48.dp)
+                MimirAvatar(username = c.displayName)
             }
-            Spacer(Modifier.size(14.dp))
+            Spacer(Modifier.size(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = if (c.isGroup) c.displayName else "@${c.displayName}",
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -257,7 +247,7 @@ private fun ConversationCard(c: ConversationDto, onClick: () -> Unit) {
                 val preview = c.lastMessageContent ?: "(mesaj yok)"
                 Text(
                     text = if (c.lastMessageFromMe) "Sen: $preview" else preview,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -274,45 +264,20 @@ private fun ConversationCard(c: ConversationDto, onClick: () -> Unit) {
                 Spacer(Modifier.size(8.dp))
                 Box(
                     modifier = Modifier
-                        .size(28.dp)
+                        .defaultMinSize(minWidth = 24.dp, minHeight = 24.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary),
+                        .background(MaterialTheme.colorScheme.secondary)
+                        .padding(horizontal = 6.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = if (c.unreadCount > 99) "99+" else c.unreadCount.toString(),
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimary,
+                        color = MaterialTheme.colorScheme.onSecondary,
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun EmptyState() {
-    Box(modifier = Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(
-                Icons.Default.ChatBubbleOutline,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(72.dp),
-            )
-            Spacer(Modifier.size(16.dp))
-            Text(
-                text = "Henüz sohbet yok",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Spacer(Modifier.size(4.dp))
-            Text(
-                text = "Yeni sohbet başlatmak için + butonu",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }

@@ -1,7 +1,5 @@
 package com.aykutcincik.mimir.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
@@ -35,12 +32,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.aykutcincik.mimir.Apis
 import com.aykutcincik.mimir.data.ApiResult
 import com.aykutcincik.mimir.data.FriendRequestDto
+import com.aykutcincik.mimir.ui.components.WellPicture
 import kotlinx.coroutines.launch
 
 @Composable
@@ -88,10 +84,14 @@ fun FriendRequestsScreen(
             }
             if (requests.isEmpty() && !loading) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(
-                        text = "Bekleyen istek yok.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        WellPicture(size = 144.dp)
+                        Spacer(Modifier.height(16.dp))
+                        Text(
+                            text = "Bekleyen istek yok.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             } else {
                 requests.forEach { req ->
@@ -134,19 +134,17 @@ private fun RequestRow(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
-        shadowElevation = 1.dp,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp).fillMaxWidth(),
+            modifier = Modifier.padding(12.dp).fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            MimirAvatar(username = req.otherUsername, size = 44.dp)
-            Spacer(Modifier.size(14.dp))
+            MimirAvatar(username = req.otherUsername)
+            Spacer(Modifier.size(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "@${req.otherUsername}",
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
@@ -160,7 +158,7 @@ private fun RequestRow(
                     if (isProcessing) CircularProgressIndicator(modifier = Modifier.size(16.dp))
                     else Text("Kabul")
                 }
-                Spacer(Modifier.size(4.dp))
+                Spacer(Modifier.size(8.dp))
                 OutlinedButton(onClick = onReject, enabled = !isProcessing, shape = MaterialTheme.shapes.medium) { Text("Reddet") }
             }
         }
