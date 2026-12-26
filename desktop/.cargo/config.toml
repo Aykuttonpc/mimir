@@ -1,0 +1,6 @@
+# Hazır libwebrtc'yi webrtc.sh indirir; Windows sürümü C çalışma kitaplığını içine alarak derlenmiş.
+[env]
+LK_CUSTOM_WEBRTC = { value = "webrtc", relative = true }
+
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
