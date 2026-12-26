@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use libwebrtc::audio_track::RtcAudioTrack;
 use libwebrtc::peer_connection_factory::PeerConnectionFactory;
+use serde::Serialize;
 
 use crate::fanout::Fanout;
 use crate::frame::Frame;
@@ -50,4 +51,53 @@ pub trait Devices: Send + Sync + 'static {
     fn open_audio(&self, factory: &PeerConnectionFactory) -> Result<Audio, String>;
     fn start_camera(&self, device: Option<String>, sink: Sink) -> Result<Guard, String>;
     fn start_screen(&self, source: Option<String>, sink: Sink) -> Result<Guard, String>;
+
+    /// Hiçbir aygıtı çalıştırmaz, yalnızca adlarını sorar.
+    fn list(&self) -> DeviceList {
+        DeviceList::default()
+    }
+
+    /// Yalnızca adlar; görüntü alınmaz.
+    fn sources(&self) -> Sources {
+        Sources::default()
+    }
+
+    /// `None` sistemin varsayılanıdır. Süren aramada hemen geçerli olur.
+    fn choose(&self, _: Choice, _: Option<String>) -> bool {
+        false
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Choice {
+    Microphone,
+    Speaker,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Device {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct DeviceList {
+    pub microphones: Vec<Device>,
+    pub speakers: Vec<Device>,
+    pub cameras: Vec<Device>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Shareable {
+    pub id: String,
+    pub title: String,
+    /// "screen" ya da "window".
+    pub kind: &'static str,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Sources {
+    /// Wayland'de listeyi uygulama göremez; seçimi sistemin penceresi yaptırır.
+    pub system: bool,
+    pub sources: Vec<Shareable>,
 }

@@ -47,7 +47,9 @@ sql "INSERT INTO users SELECT (jsonb_populate_record(u, jsonb_build_object(
      WHERE a.\"Username\" < b.\"Username\" AND NOT a.\"IsAdmin\" AND NOT b.\"IsAdmin\";"
 
 if [ "${1:-}" = "--serve" ]; then
-  cargo build --manifest-path desktop/Cargo.toml -p mimir-client --example preview
+  # Arama motoru indirildiyse kamera ve ekran da, üretilmiş görüntüyle, denenir.
+  crate=mimir-client; [ -d desktop/webrtc ] && crate=mimir-call
+  cargo build --manifest-path desktop/Cargo.toml -p $crate --example preview
   preview="${CARGO_TARGET_DIR:-desktop/target}/debug/examples/preview"
   MIMIR_PREVIEW_USER="${MIMIR_PREVIEW_USER:-ayse}" "$preview" "$preview_port" & ayse=$!
   MIMIR_PREVIEW_USER=burak "$preview" $((preview_port + 1)) & burak=$!

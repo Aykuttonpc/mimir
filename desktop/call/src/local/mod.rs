@@ -7,45 +7,12 @@ mod screen;
 use std::thread::JoinHandle;
 
 use libwebrtc::peer_connection_factory::PeerConnectionFactory;
-use serde::Serialize;
 
-use crate::media::{Audio, Devices, Guard, Sink};
-
-pub use screen::{sources, Sources};
-
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Device {
-    pub id: String,
-    pub name: String,
-}
-
-#[derive(Debug, Clone, Default, Serialize)]
-pub struct DeviceList {
-    pub microphones: Vec<Device>,
-    pub speakers: Vec<Device>,
-    pub cameras: Vec<Device>,
-}
+use crate::media::{Audio, Choice, Device, DeviceList, Devices, Guard, Sink, Sources};
 
 #[derive(Default)]
 pub struct Local {
     audio: audio::Selection,
-}
-
-impl Local {
-    /// Hiçbir aygıtı çalıştırmaz, yalnızca adlarını sorar.
-    pub fn list(&self) -> DeviceList {
-        let (microphones, speakers) = self.audio.list();
-        DeviceList { microphones, speakers, cameras: camera::list() }
-    }
-
-    /// `None` sistemin varsayılanıdır. Süren aramada hemen geçerli olur.
-    pub fn choose_microphone(&self, id: Option<String>) -> bool {
-        self.audio.choose_microphone(id)
-    }
-
-    pub fn choose_speaker(&self, id: Option<String>) -> bool {
-        self.audio.choose_speaker(id)
-    }
 }
 
 impl Devices for Local {
@@ -59,6 +26,26 @@ impl Devices for Local {
 
     fn start_screen(&self, source: Option<String>, sink: Sink) -> Result<Guard, String> {
         screen::start(source, sink)
+    }
+
+    fn list(&self) -> DeviceList {
+        let (microphones, speakers) = self.audio.list();
+        DeviceList {
+            microphones,
+            speakers,
+            cameras: camera::list(),
+        }
+    }
+
+    fn sources(&self) -> Sources {
+        screen::sources()
+    }
+
+    fn choose(&self, choice: Choice, id: Option<String>) -> bool {
+        match choice {
+            Choice::Microphone => self.audio.choose_microphone(id),
+            Choice::Speaker => self.audio.choose_speaker(id),
+        }
     }
 }
 
@@ -101,8 +88,13 @@ fn spawn(
             }
         })
         .map_err(|e| e.to_string())?;
-    let running = Running { stop, thread: Some(thread) };
+    let running = Running {
+        stop,
+        thread: Some(thread),
+    };
     // Kanal habersiz kapandıysa iş parçacığı açmadan bitmiştir.
-    opened.recv().unwrap_or_else(|_| Err(crate::engine::CANCELLED.to_owned()))?;
+    opened
+        .recv()
+        .unwrap_or_else(|_| Err(crate::engine::CANCELLED.to_owned()))?;
     Ok(Box::new(running))
 }

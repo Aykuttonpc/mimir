@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 mimir-client = { path = "../core" }
+mimir-call = { path = "../call" }
 tauri = { version = "2.13", features = [] }
 tauri-plugin-notification = "2.8"
 tauri-plugin-single-instance = "2.5"

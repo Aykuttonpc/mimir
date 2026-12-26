@@ -12,7 +12,9 @@ use libwebrtc::audio_source::AudioSourceOptions;
 use libwebrtc::peer_connection_factory::native::PeerConnectionFactoryExt;
 use libwebrtc::peer_connection_factory::PeerConnectionFactory;
 use mimir_call::frame::{Frame, Raw};
-use mimir_call::media::{Audio, Devices, Guard, Sink};
+use mimir_call::media::{
+    Audio, Choice, Device, DeviceList, Devices, Guard, Shareable, Sink, Sources,
+};
 use mimir_call::{Engine, Kind, LinkReport};
 use serde_json::Value;
 
@@ -56,7 +58,11 @@ impl Drop for Running {
     }
 }
 
-fn run(open: &Arc<AtomicUsize>, period: Duration, mut step: impl FnMut(u64) -> bool + Send + 'static) -> Guard {
+fn run(
+    open: &Arc<AtomicUsize>,
+    period: Duration,
+    mut step: impl FnMut(u64) -> bool + Send + 'static,
+) -> Guard {
     let stop = Arc::new(AtomicBool::new(false));
     open.fetch_add(1, Ordering::AcqRel);
     let flag = stop.clone();
@@ -65,10 +71,16 @@ fn run(open: &Arc<AtomicUsize>, period: Duration, mut step: impl FnMut(u64) -> b
         let mut count = 0;
         while !flag.load(Ordering::Acquire) && step(count) {
             count += 1;
-            std::thread::sleep((begun + period * count as u32).saturating_duration_since(Instant::now()));
+            std::thread::sleep(
+                (begun + period * count as u32).saturating_duration_since(Instant::now()),
+            );
         }
     });
-    Box::new(Running { stop, open: open.clone(), thread: Some(thread) })
+    Box::new(Running {
+        stop,
+        open: open.clone(),
+        thread: Some(thread),
+    })
 }
 
 /// Düz zemin üzerinde kayan parlak şerit.
@@ -82,7 +94,12 @@ pub fn picture(width: u32, height: u32, shade: u8, step: u64) -> Frame {
 }
 
 impl Synthetic {
-    fn video(&self, open: &Arc<AtomicUsize>, (width, height, fps): (u32, u32, u32), sink: Sink) -> Guard {
+    fn video(
+        &self,
+        open: &Arc<AtomicUsize>,
+        (width, height, fps): (u32, u32, u32),
+        sink: Sink,
+    ) -> Guard {
         let (shade, broken) = (self.shade.load(Ordering::Acquire), self.broken.clone());
         run(open, Duration::from_secs(1) / fps, move |step| {
             if broken.load(Ordering::Acquire) {
@@ -102,14 +119,26 @@ impl Devices for Synthetic {
         let handle = tokio::runtime::Handle::current();
         let guard = run(&self.microphones, Duration::from_millis(10), move |step| {
             let data: Vec<i16> = (0..480)
-                .map(|i| ((step * 480 + i) as f64 * 440.0 * std::f64::consts::TAU / 48_000.0).sin() * 9000.0)
+                .map(|i| {
+                    ((step * 480 + i) as f64 * 440.0 * std::f64::consts::TAU / 48_000.0).sin()
+                        * 9000.0
+                })
                 .map(|v| v as i16)
                 .collect();
-            let frame = AudioFrame { data: data.into(), sample_rate: 48_000, num_channels: 1, samples_per_channel: 480 };
+            let frame = AudioFrame {
+                data: data.into(),
+                sample_rate: 48_000,
+                num_channels: 1,
+                samples_per_channel: 480,
+            };
             let _ = handle.block_on(source.capture_frame(&frame));
             true
         });
-        Ok(Audio { track, microphone: true, guard })
+        Ok(Audio {
+            track,
+            microphone: true,
+            guard,
+        })
     }
 
     fn start_camera(&self, _: Option<String>, sink: Sink) -> Result<Guard, String> {
@@ -118,6 +147,41 @@ impl Devices for Synthetic {
 
     fn start_screen(&self, _: Option<String>, sink: Sink) -> Result<Guard, String> {
         Ok(self.video(&self.screens, self.screen, sink))
+    }
+
+    fn list(&self) -> DeviceList {
+        let named = |name: &str| {
+            (1..3)
+                .map(|i| Device {
+                    id: format!("{name}{i}"),
+                    name: format!("Sanal {name} {i}"),
+                })
+                .collect()
+        };
+        DeviceList {
+            microphones: named("mikrofon"),
+            speakers: named("hoparlör"),
+            cameras: named("kamera"),
+        }
+    }
+
+    fn sources(&self) -> Sources {
+        let one = |id: &str, title: &str, kind| Shareable {
+            id: id.into(),
+            title: title.into(),
+            kind,
+        };
+        Sources {
+            system: false,
+            sources: vec![
+                one("screen:1", "", "screen"),
+                one("window:7", "Belge", "window"),
+            ],
+        }
+    }
+
+    fn choose(&self, _: Choice, _: Option<String>) -> bool {
+        true
     }
 }
 
@@ -134,18 +198,28 @@ pub fn until<T>(what: &str, limit: Duration, mut check: impl FnMut() -> Option<T
 }
 
 pub fn peers(engine: &Engine) -> Vec<Value> {
-    engine.state()["peers"].as_array().cloned().unwrap_or_default()
+    engine.state()["peers"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
 }
 
 pub fn session(engine: &Engine) -> String {
-    engine.state()["session"].as_str().unwrap_or_default().to_owned()
+    engine.state()["session"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned()
 }
 
 /// Karşıdaki oturumdan gelen son karenin boyu ve zemin parlaklığı.
 pub fn seen(engine: &Engine, from: &str, kind: Kind) -> Option<(u32, u32, u8)> {
     let (_, frame) = engine.hub().latest(&(from.to_owned(), kind))?;
     let (luma, _, _) = frame.planes();
-    Some((frame.width(), frame.height(), luma[(frame.width() * 4 + 4) as usize]))
+    Some((
+        frame.width(),
+        frame.height(),
+        luma[(frame.width() * 4 + 4) as usize],
+    ))
 }
 
 pub fn link(engine: &Engine, to: &str) -> Option<LinkReport> {
