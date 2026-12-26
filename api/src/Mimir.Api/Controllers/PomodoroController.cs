@@ -25,7 +25,7 @@ public class PomodoroController(
     IHubContext<DmHub> hub) : ControllerBase
 {
     // Serbest metin kabul edilmez: tezahürat herkesin ekranında uçuşur.
-    private static readonly string[] Cheers = ["🔥", "💪", "👏", "🍅", "☕", "🚀"];
+    private static readonly string[] Cheers = ["ates", "cekic", "kuzgun", "boynuz", "kuyu", "gemi"];
 
     private Guid Me => Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub")!);
 

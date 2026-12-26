@@ -31,8 +31,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.aykutcincik.mimir.R
 import com.aykutcincik.mimir.room.RoomHost
 
 /** Pomodoro odası ya da yalnızca grup araması; içeriği PC ile ortak sayfa çizer. */
@@ -57,7 +59,7 @@ fun RoomScreen(conversationId: String, title: String, pomodoro: Boolean, onBack:
     Scaffold(
         topBar = {
             CenterAlignedTopAppBar(
-                title = { Text(if (pomodoro) "🍅 $title" else title, style = MaterialTheme.typography.titleMedium, maxLines = 1) },
+                title = { Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Geri")
@@ -96,4 +98,14 @@ fun ActiveCallBanner(voice: RoomHost.Voice, onOpen: () -> Unit) {
             TextButton(onClick = { RoomHost.leaveCall() }) { Text("Ayrıl") }
         }
     }
+}
+
+/** Pomodoro odasının işareti: Mimir'in bilgelik kuyusu. */
+@Composable
+fun WellIcon(description: String? = null) {
+    Icon(
+        painterResource(R.drawable.ic_kuyu),
+        contentDescription = description,
+        tint = MaterialTheme.colorScheme.primary,
+    )
 }

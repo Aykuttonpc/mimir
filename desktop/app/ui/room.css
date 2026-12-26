@@ -19,7 +19,7 @@
 .seat strong, .seat small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .seat small { color: var(--quiet); }
 .avatar { --hue: 0; position: relative; width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; font: 600 24px Georgia, "Noto Serif", serif; color: #fff; background: hsl(var(--hue) 45% 42%); border: 3px solid var(--bg); outline: 2px solid var(--glow); }
-.avatar span { position: absolute; right: -8px; bottom: -6px; font-size: 19px; }
+.avatar span { position: absolute; right: -9px; bottom: -7px; display: grid; place-items: center; width: 25px; height: 25px; border-radius: 50%; background: var(--bg); color: var(--glow); font-size: 18px; }
 .seat.speaking .avatar { animation: speak .7s ease-in-out infinite alternate; }
 .bubble { font-size: 13px; background: var(--raised); border: 1px solid var(--line); border-radius: 10px; padding: 3px 8px; overflow-wrap: anywhere; max-width: 100%; }
 .goal { display: flex; gap: 8px; width: min(440px, 100%); }
@@ -38,11 +38,16 @@
 .racer strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .race .me strong { font-weight: 700; }
 .rank { min-width: 1.5em; }
+.rank .glyph { font-size: 23px; }
+.rank1 { color: #d9b34a; }
+.rank2 { color: #a9b7c0; }
+.rank3 { color: #c08457; }
+.icon-ates { color: #e8833a; }
 .streak { font-size: 13px; white-space: nowrap; }
 .total { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .lane { --at: 0; position: relative; height: 24px; border-bottom: 2px dashed var(--line); }
-.runner { position: absolute; bottom: -1px; left: calc(var(--at) * (100% - 24px)); font-size: 18px; line-height: 1; transition: left 1.2s ease-out; }
-.runner { transform: scaleX(-1); }
+.runner { position: absolute; bottom: -1px; left: calc(var(--at) * (100% - 24px)); font-size: 21px; line-height: 1; color: var(--quiet); transition: left 1.2s ease-out; }
+.runner.sailing { color: var(--glow); }
 .groupgoal { display: grid; gap: 6px; }
 .bar { --at: 0; height: 10px; border-radius: 99px; background: linear-gradient(var(--ok), var(--ok)) no-repeat 0 / calc(var(--at) * 100%) 100% var(--line); }
 .plan { display: grid; gap: 6px; }

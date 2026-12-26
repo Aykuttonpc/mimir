@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -199,8 +200,10 @@ fun CreateGroupScreen(
                         modifier = Modifier.fillMaxWidth().clickable { pomodoro = !pomodoro }.padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        WellIcon()
+                        Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("🍅 Pomodoro grubu", style = MaterialTheme.typography.titleMedium)
+                            Text("Pomodoro grubu", style = MaterialTheme.typography.titleMedium)
                             Text(
                                 text = "Hep açık çalışma odası, ortak sayaç ve haftalık yarış. Sonradan değiştirilemez.",
                                 style = MaterialTheme.typography.bodySmall,

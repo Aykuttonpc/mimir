@@ -59,7 +59,10 @@ private struct ConversationRow: View {
     var body: some View {
         HStack {
             VStack(alignment: .leading, spacing: 4) {
-                Text(conversation.pomodoro ? "🍅 \(conversation.title)" : conversation.title).font(.headline)
+                HStack(spacing: 6) {
+                    if conversation.pomodoro { Image("Kuyu").foregroundStyle(.tint) }
+                    Text(conversation.title).font(.headline)
+                }
                 if let last = conversation.lastText {
                     Text(last)
                         .font(.subheadline)

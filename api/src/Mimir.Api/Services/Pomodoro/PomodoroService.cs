@@ -390,7 +390,7 @@ public class PomodoroService(
         {
             foreach (var seat in seats) Count(room, seat, now, natural && Uncounted(room, seat, now) >= Length(room, PomodoroPhase.Focus) * 30);
             var users = seats.ConvertAll(s => s.UserId);
-            if (natural) pulse.Say(id, $"{room.Round}. tur bitti, {seats.Count} kişi çalıştı 🍅");
+            if (natural) pulse.Say(id, $"{room.Round}. tur bitti, {seats.Count} kişi çalıştı");
             if (room.StopAfterRound > 0 && room.Round >= room.StopAfterRound)
             {
                 Stop(room, now);

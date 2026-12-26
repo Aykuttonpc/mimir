@@ -126,7 +126,7 @@ function renderList() {
 
 function chatRow(c) {
   const row = el('button', { className: 'row', on: { click: () => openChat(c.id) } },
-    el('strong', { textContent: c.pomodoro ? `🍅 ${c.title}` : c.title }),
+    el('strong', {}, c.pomodoro ? icon('kuyu') : null, c.title),
     el('time', { textContent: c.lastAtMs ? (day(c.lastAtMs) === 'Bugün' ? time(c.lastAtMs) : day(c.lastAtMs)) : '' }),
     el('span', { className: 'last', textContent: state.calls.get(c.id)?.length ? `🎙 ${state.calls.get(c.id).length} kişi aramada` : c.lastText ?? 'Henüz mesaj yok' }),
     c.unread ? el('span', { className: 'count', textContent: c.unread, ariaLabel: `${c.unread} okunmamış` }) : null);
@@ -529,7 +529,7 @@ $('add-group').addEventListener('click', () => {
         } catch (e) { error.textContent = message(e); }
       },
     },
-  }, name, el('label', { className: 'pick' }, pomodoro, el('span', { textContent: '🍅 Pomodoro grubu' },
+  }, name, el('label', { className: 'pick' }, pomodoro, el('span', {}, icon('kuyu'), 'Pomodoro grubu',
     el('small', { textContent: 'Ortak sayaç, hep açık çalışma odası ve haftalık yarış' }))),
   el('div', { className: 'picks' }, ...people.map((p) => el('label', { className: 'pick' }, p.box, p.name))), error);
   const go = el('button', { className: 'primary', textContent: 'Kur' });

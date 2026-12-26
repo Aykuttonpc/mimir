@@ -345,7 +345,7 @@ fn pomodoro_odasi() {
     assert!(s["plan"].is_null());
     assert_eq!(act(&burak, "skip", Value::Null).unwrap()["phase"], "Idle");
 
-    assert!(act(&burak, "cheer", json!({ "emoji": "🔥" })).is_ok());
+    assert!(act(&burak, "cheer", json!({ "emoji": "ates" })).is_ok());
     assert!(act(&burak, "cheer", json!({ "emoji": "istenmeyen metin" })).is_err());
 
     // Gruptan çıkarılan odadan da kalkar

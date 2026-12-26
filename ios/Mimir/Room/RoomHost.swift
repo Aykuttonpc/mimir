@@ -242,7 +242,7 @@ struct RoomView: View {
         RoomPage(target: target)
             .id(target)
             .ignoresSafeArea(.container, edges: .bottom)
-            .navigationTitle(target.pomodoro ? "🍅 \(target.title)" : target.title)
+            .navigationTitle(target.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .tabBar)
     }

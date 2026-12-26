@@ -264,7 +264,7 @@ private fun ConversationCard(c: ConversationDto, onClick: () -> Unit) {
                 )
                 if (c.isGroup) {
                     Text(
-                        text = if (c.pomodoro) "🍅 Pomodoro odası · ${c.memberCount} üye" else "${c.memberCount} üye",
+                        text = if (c.pomodoro) "Pomodoro odası · ${c.memberCount} üye" else "${c.memberCount} üye",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

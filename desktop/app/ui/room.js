@@ -2,7 +2,7 @@
 
 /* Pomodoro odası. PC penceresi, Android ve iPhone aynı dosyayı kullanır. */
 class PomodoroRoom {
-  static CHEERS = ['🔥', '💪', '👏', '🍅', '☕', '🚀'];
+  static CHEERS = { ates: 'Ateş', cekic: 'Mjölnir', kuzgun: 'Kuzgun', boynuz: 'Gjallarhorn', kuyu: 'Bilgelik kuyusu', gemi: 'Drakkar' };
   static PHASES = { Idle: 'Hazır', Focus: 'Odak', ShortBreak: 'Mola', LongBreak: 'Uzun mola' };
 
   constructor(root, host, call) {
@@ -96,8 +96,8 @@ class PomodoroRoom {
     this.goalForm = el('form', { className: 'goal', on: { submit: (e) => { e.preventDefault(); this.goal.blur(); this.#act('goal', { goal: this.goal.value }); } } },
       this.goal, el('button', { textContent: 'Yaz' }));
     this.goalAsk = el('div', { className: 'goal ask' });
-    this.cheers = el('div', { className: 'cheers' }, ...PomodoroRoom.CHEERS.map((emoji) =>
-      el('button', { textContent: emoji, ariaLabel: `${emoji} gönder`, on: { click: () => this.#act('cheer', { emoji }) } })));
+    this.cheers = el('div', { className: 'cheers' }, ...Object.entries(PomodoroRoom.CHEERS).map(([emoji, name]) =>
+      el('button', { title: name, ariaLabel: `${name} gönder`, on: { click: () => this.#act('cheer', { emoji }) } }, icon(emoji))));
     this.callSlot = el('div');
     this.race = el('ol', { className: 'race' });
     this.goalBar = el('div', { className: 'groupgoal' });
@@ -179,7 +179,7 @@ class PomodoroRoom {
     this.goalAsk.replaceChildren(el('span', { textContent: `Hedefin: ${mine?.goal ?? ''}` }),
       ...(mine?.goalDone == null
         ? [button('Bitti ✅', () => this.#act('goalResult', { done: true }), 'primary'), button('Bitmedi', () => this.#act('goalResult', { done: false }))]
-        : [el('strong', { textContent: mine.goalDone ? 'Bitirdin 👏' : 'Sonraki tura kaldı' })]));
+        : [el('strong', { textContent: mine.goalDone ? 'Bitirdin. Kuyudan bir yudum hak ettin.' : 'Sonraki tura kaldı' })]));
     this.cheers.hidden = !s.seated;
     this.tools.hidden = !s.canManage;
     this.tools.lastChild.hidden = !s.isAdmin;
@@ -204,7 +204,7 @@ class PomodoroRoom {
       const voice = voices.get(p.userId);
       const speaking = voice && this.call.speaking(p.userId);
       return el('div', { className: `seat${speaking ? ' speaking' : ''}${known && !known.has(p.userId) ? ' new' : ''}` },
-        avatar(p.username, s.phase === 'Focus' ? '📖' : s.phase === 'Idle' ? '' : '☕'),
+        avatar(p.username, s.phase === 'Focus' ? 'goz' : s.phase === 'Idle' ? null : 'boynuz'),
         el('strong', { textContent: p.username + (voice ? (voice.muted ? ' 🔇' : ' 🎙') : '') }),
         el('small', { textContent: `bugün ${duration(p.todaySeconds)}` }),
         p.goal ? el('span', { className: 'bubble', textContent: (p.goalDone ? '✅ ' : p.goalDone === false ? '⏳ ' : '') + p.goal }) : null);
@@ -220,12 +220,12 @@ class PomodoroRoom {
     const rows = s.race.map((r) => ({ ...r, seconds: r.seconds + (r.seated ? extra : 0) })).sort((a, b) => b.seconds - a.seconds);
     const top = Math.max(1, rows[0]?.seconds ?? 1);
     this.race.replaceChildren(...rows.map((r, i) => {
-      const lane = el('div', { className: 'lane' }, el('span', { className: 'runner', textContent: r.seated && s.phase === 'Focus' ? '🏃' : '🍅' }));
+      const lane = el('div', { className: 'lane' }, el('span', { className: r.seated && s.phase === 'Focus' ? 'runner sailing' : 'runner' }, icon('gemi')));
       lane.style.setProperty('--at', r.seconds / top);
       return el('li', { className: r.userId === this.host.me.id ? 'me' : '' },
-        el('div', { className: 'racer' }, el('span', { className: 'rank', textContent: r.seconds ? ['🥇', '🥈', '🥉'][i] ?? `${i + 1}.` : '–' }),
+        el('div', { className: 'racer' }, el('span', { className: `rank rank${i + 1}` }, r.seconds ? ['goz', 'kuzgun', 'boynuz'].map(icon)[i] ?? `${i + 1}.` : '–'),
           el('strong', { textContent: r.username }),
-          r.streakDays > 1 ? el('span', { className: 'streak', textContent: `🔥 ${r.streakDays} gün` }) : null,
+          r.streakDays > 1 ? el('span', { className: 'streak' }, icon('ates'), `${r.streakDays} gün`) : null,
           el('span', { className: 'total', textContent: duration(r.seconds) })), lane);
     }));
     const total = rows.reduce((sum, r) => sum + r.seconds, 0);
@@ -233,10 +233,10 @@ class PomodoroRoom {
     const bar = el('div', { className: 'bar' });
     bar.style.setProperty('--at', goal ? Math.min(1, total / goal) : 0);
     this.goalBar.replaceChildren(...[
-      goal ? el('p', { textContent: total >= goal ? `Haftalık hedef tamam: ${duration(total)} 🎉` : `Grup hedefi: ${duration(total)} / ${duration(goal)}` })
+      goal ? el('p', { textContent: total >= goal ? `Haftalık hedef tamam: ${duration(total)}` : `Grup hedefi: ${duration(total)} / ${duration(goal)}` })
         : el('p', { textContent: `Bu hafta birlikte ${duration(total)}` }),
       goal ? bar : null,
-      s.champion ? el('p', { className: 'quiet', textContent: `👑 Geçen haftanın birincisi ${s.champion.username}, ${duration(s.champion.seconds)}` }) : null].filter(Boolean));
+      s.champion ? el('p', { className: 'quiet' }, icon('goz'), `Geçen haftanın birincisi ${s.champion.username}, ${duration(s.champion.seconds)}`) : null].filter(Boolean));
   }
 
   #renderPlan() {
@@ -254,14 +254,15 @@ class PomodoroRoom {
   // ───── Canlılık ─────
 
   #float(emoji, name) {
-    const node = el('span', { className: 'floating', textContent: emoji }, el('small', { textContent: name }));
+    if (!Object.hasOwn(ICONS, emoji)) return;
+    const node = el('span', { className: 'floating' }, icon(emoji), el('small', { textContent: name }));
     node.style.left = `${10 + Math.random() * 75}%`;
     node.addEventListener('animationend', () => node.remove());
     this.sky.append(node);
   }
 
   #celebrate(before) {
-    if (before.phase === 'Focus') for (let i = 0; i < 14; i++) setTimeout(() => this.#float(['🍅', '🎉', '✨'][i % 3], ''), i * 90);
+    if (before.phase === 'Focus') for (let i = 0; i < 14; i++) setTimeout(() => this.#float(['kuyu', 'kuzgun', 'ates'][i % 3], ''), i * 90);
   }
 
   static get silent() { return localStorage.getItem('oda-sessiz') === '1'; }
@@ -347,7 +348,7 @@ function duration(seconds) {
 function avatar(name, badge) {
   let hue = 0;
   for (const c of name) hue = (hue * 31 + c.codePointAt(0)) % 360;
-  const node = el('div', { className: 'avatar', textContent: name.slice(0, 1).toLocaleUpperCase('tr') }, el('span', { textContent: badge }));
+  const node = el('div', { className: 'avatar', textContent: name.slice(0, 1).toLocaleUpperCase('tr') }, badge && el('span', {}, icon(badge)));
   node.style.setProperty('--hue', hue);
   return node;
 }

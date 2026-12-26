@@ -370,7 +370,7 @@ fun ChatScreen(
                     val isRoom = pomodoro
                     if (isGroup && isRoom != null && onOpenRoom != null) {
                         IconButton(onClick = { onOpenRoom(groupName, isRoom) }) {
-                            if (isRoom) Text("🍅", style = MaterialTheme.typography.titleLarge)
+                            if (isRoom) WellIcon("Pomodoro odası")
                             else Icon(Icons.Filled.Call, contentDescription = "Grup araması", tint = MaterialTheme.colorScheme.primary)
                         }
                     }

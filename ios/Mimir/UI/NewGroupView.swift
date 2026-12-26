@@ -20,7 +20,7 @@ struct NewGroupView: View {
                 ErrorText(message: error)
                 Section {
                     TextField("Grup adı", text: $name)
-                    Toggle("🍅 Pomodoro grubu", isOn: $pomodoro)
+                    Toggle(isOn: $pomodoro) { Label("Pomodoro grubu", image: "Kuyu") }
                 } footer: {
                     Text("Pomodoro grubunda hep açık çalışma odası, ortak sayaç ve haftalık yarış olur. Sonradan değiştirilemez.")
                 }

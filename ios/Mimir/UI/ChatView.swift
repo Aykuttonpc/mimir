@@ -50,7 +50,7 @@ struct ChatView: View {
                 .accessibilityLabel("Güvenlik")
             } else {
                 NavigationLink(value: RoomTarget(id: conversationId, title: title, pomodoro: pomodoro)) {
-                    if pomodoro { Text("🍅") } else { Image(systemName: "phone") }
+                    if pomodoro { Image("Kuyu") } else { Image(systemName: "phone") }
                 }
                 .accessibilityLabel(pomodoro ? "Pomodoro odası" : "Grup araması")
             }
