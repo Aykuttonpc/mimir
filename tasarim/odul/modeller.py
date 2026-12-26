@@ -32,20 +32,16 @@ def goz():
     halka(.50, .80, .025, .02, .16, 'altin_koyu', 72)
     halka(.755, .83, .022, -.04, .18, 'altin', 72)
     halka(.50, .56, .022, -.03, .16, 'altin', 72)
-    for i, h in enumerate('MIMIRODNM'):
-        a = math.radians(90 + (i - 4) * 15)
-        yer = Vector((math.cos(a) * .655, .015, math.sin(a) * .655))
-        run(h, .125, .012, 'altin', Matrix.Translation(yer) @ Matrix.Rotation(math.pi / 2 - a, 4, 'Y'), .022)
-    for i, h in enumerate('DNATRZF'):
+    for i, h in enumerate('DNMTRZO'):
         a = math.radians(-90 + (i - 3) * 16)
         yer = Vector((math.cos(a) * .655, .015, math.sin(a) * .655))
-        run(h, .125, .012, 'altin', Matrix.Translation(yer) @ Matrix.Rotation(-math.pi / 2 - a, 4, 'Y'), .022)
+        run(h, .135, .014, 'altin', Matrix.Translation(yer) @ Matrix.Rotation(-math.pi / 2 - a, 4, 'Y'), .022)
     for i in range(12):
         a = math.radians(i * 30)
         if i % 6 == 0:
             continue
-        L = 1.06 if i % 3 == 0 else .98
-        g = .085 if i % 3 == 0 else .065
+        L = 1.16 if i % 3 == 0 else 1.04
+        g = .115 if i % 3 == 0 else .085
         yol = [(.80, g * .45), (.85, g), (L, .003)]
         d = [(r, w) for r, w in yol] + [(r, -w) for r, w in yol[::-1]]
         bm = bmesh.new()
@@ -60,14 +56,14 @@ def goz():
     bm = bmesh.new()
     r = []
     for x in xs:
-        u, a = ust(x, .47), alt(x, .37)
-        r.append([Vector((x, -.02 - .20 * math.sqrt(max(0, 1 - v * v)) * (1 - x * x) ** .5, (u + a) / 2 + v * (u - a) / 2))
+        u, a = ust(x, .50), alt(x, .41)
+        r.append([Vector((x, -.04 - (.13 + .075 * math.sqrt(max(0, 1 - v * v))) * (1 - x * x) ** .5, (u + a) / 2 + v * (u - a) / 2))
                   for v in np.linspace(-1, 1, 11)] + [Vector((x, .12, a)), Vector((x, .12, u))][::-1])
     halkalar(bm, r)
     bitir(bm, 'mine', 60)
 
     # İris: ışıyan kubbe, altın teller, koyu gözbebeği.
-    m = Matrix.Translation((0, -.17, .045)) @ ONE
+    m = Matrix.Translation((0, -.185, .050)) @ ONE
     kubbe = [(R, .10 * (1 - (R / .335) ** 2) + .02) for R in np.linspace(0, .335, 9)]
     torna(kubbe + [(.335, -.06), (0, -.06)], 'iris', 48, uv=lambda c: (math.hypot(c.x, c.y) / .335 - .30) / .7, donusum=m)
     torna([(.325, -.05), (.325, .035), (.34, .055), (.365, .055), (.385, .03), (.385, -.05)], 'altin', 56, donusum=m)
@@ -78,7 +74,15 @@ def goz():
         R = np.array([.145, .21, .27 if i % 2 else .325])
         yol = [Vector((math.cos(a) * q, math.sin(a) * q, .10 * (1 - (q / .335) ** 2) + .022)) for q in R]
         supur(yol, [.013, .009, .003], .010, 'altin', on=(0, 0, 1), sec=[(1, -1), (0, 1), (-1, -1)], aci=20, donusum=m)
-    kure(.036, 'gumus', (-.10, -.335, .15), 12, (1, .4, 1))
+    kure(.040, 'parilti', (-.095, -.325, .165), 12, (1, .35, 1))
+
+    # Arka yüz de dönerken görünür: üçlü düğüm.
+    torna([(0, -.155), (.56, -.155), (.56, -.17), (.53, -.185), (0, -.185)], 'mine', 48, donusum=ONE)
+
+    def uclu(t):
+        a = 2 * math.pi * t
+        return .155 * (math.sin(a) + 2 * math.sin(2 * a)), .155 * (math.cos(a) - 2 * math.cos(2 * a))
+    dugum(uclu, 72, .038, .018, 'altin', .016, donusum=Matrix.Rotation(math.pi, 4, 'Z') @ Matrix.Translation((0, -.205, 0)))
 
     # Göz kapakları: üst kapak ağır, uçları dışa kıvrılır.
     n = 41
@@ -104,8 +108,8 @@ def goz():
 def tuy(kok, yon, yuz, boy, en, mat, kalin=.022, egim=.0, n=6):
     """Ortası sırtlı, ucu sivri tek tüy."""
     yon, yuz = Vector(yon).normalized(), Vector(yuz).normalized()
-    s = np.linspace(0, 1, n)
-    g = np.interp(s, [0, .2, .6, .85, 1], [.45, .85, 1, .72, .06]) * en
+    s = np.linspace(0, 1, n) ** .8
+    g = np.interp(s, [0, .2, .55, .8, .92, 1], [.5, .85, 1, .82, .52, .08]) * en
     yol = [Vector(kok) + yon * float(boy * a) - yuz * float(egim * boy * a * a) for a in s]
     supur(yol, g, kalin, mat, on=yuz, sec=[(1, -.2), (0, 1), (-1, -.2), (0, -.8)], aci=28)
 
@@ -114,9 +118,9 @@ def kuzgun():
     # Kaide
     kz = -1.02
     torna([(0, kz), (.47, kz), (.50, kz + .03), (.50, kz + .07), (.46, kz + .10), (0, kz + .10)], 'gumus', 48)
-    torna([(0, kz + .09), (.42, kz + .09), (.42, kz + .24), (.40, kz + .26), (0, kz + .26)], 'celik_koyu', 48)
+    torna([(0, kz + .09), (.42, kz + .09), (.42, kz + .24), (.40, kz + .26), (0, kz + .26)], 'gaga', 48)
     torna([(0, kz + .25), (.43, kz + .25), (.45, kz + .27), (.45, kz + .30), (.42, kz + .33), (0, kz + .345)], 'gumus', 48)
-    for i, h in enumerate('HUGINNMUNINN'.replace('U', 'T').replace('G', 'Z')):
+    for i, h in enumerate('HTMRNDHTMRND'):
         a = math.radians(i * 30 + 15)
         on = Vector((math.cos(a), math.sin(a), 0))
         run(h, .105, .011, 'gumus', bak(on * .42 + Vector((0, 0, kz + .175)), on), .014)
@@ -125,86 +129,89 @@ def kuzgun():
     g = egri([(-.52, 0, -.36, .07, .08), (-.38, 0, -.24, .17, .17), (-.16, 0, -.04, .29, .26), (.08, 0, .18, .335, .29),
               (.24, 0, .40, .285, .245), (.33, 0, .58, .235, .205), (.42, 0, .715, .215, .188), (.54, 0, .765, .185, .165),
               (.64, 0, .755, .135, .125), (.71, 0, .74, .10, .092)], 30)
-    supur(g, g[:, 3], g[:, 4], 'celik', m=20, aci=60)
+    supur(g, g[:, 3], g[:, 4], 'cik', m=20, aci=60)
 
     # Gaga: kalın, sırtı kemerli, ucu kancalı; altı hafif aralık.
     u = egri([(.60, 0, .775, .105, .095), (.74, 0, .785, .088, .070), (.88, 0, .765, .068, .046), (1.00, 0, .715, .044, .026),
               (1.07, 0, .650, .014, .010)], 14)
-    supur(u, u[:, 3], u[:, 4], 'celik_koyu', sec=[(1, -.55), (.35, -1), (-.55, -.75), (-1, 0), (-.55, .75), (.35, 1), (1, .55)], aci=45)
+    supur(u, u[:, 3], u[:, 4], 'gaga', sec=[(1, -.55), (.35, -1), (-.55, -.75), (-1, 0), (-.55, .75), (.35, 1), (1, .55)], aci=45)
     u = egri([(.60, 0, .69, .06, .080), (.74, 0, .672, .048, .058), (.88, 0, .652, .032, .036), (.98, 0, .632, .010, .010)], 10)
-    supur(u, u[:, 3], u[:, 4], 'celik_koyu', m=8, aci=50)
+    supur(u, u[:, 3], u[:, 4], 'gaga', m=8, aci=50)
 
     for s in (-1, 1):
         kure(.040, 'isik', (.565, s * .150, .795), 14)
         yol = egri([(.45, s * .165, .80, .012), (.53, s * .172, .856, .024), (.62, s * .145, .835, .020), (.69, s * .10, .79, .008)], 10)
         supur(yol, yol[:, 3], yol[:, 3] * 1.2, 'gumus', m=6, on=(0, s, 0), aci=60)
         halk = [Vector((.565 + .048 * math.cos(a), s * .147, .795 + .048 * math.sin(a))) for a in np.linspace(0, 2 * math.pi, 16, endpoint=False)]
-        supur(halk, .010, .014, 'celik_koyu', m=6, on=(0, s, 0), kapali=True)
+        supur(halk, .010, .014, 'gaga', m=6, on=(0, s, 0), kapali=True)
 
         # Gaga dibi kılları
         for i in range(3):
-            tuy((.60, s * (.085 + .01 * i), .80 - i * .035), (1, s * .05, .02 - i * .1), (0, s, .3), .20 - .02 * i, .022, 'celik', .012, n=4)
+            tuy((.60, s * (.085 + .01 * i), .80 - i * .035), (1, s * .05, .02 - i * .1), (0, s, .3), .20 - .02 * i, .022, 'cik', .012, n=4)
 
-        # Kanat: üst üste binen dört sıra tüy.
-        omuz = Vector((.12, s * .27, .28))
-        govde = Matrix.Translation((-.10, s * .235, .06)) @ Matrix.Rotation(math.radians(-42), 4, 'Y') @ Matrix.Diagonal((.40, .085, .24, 1))
+        # Kanat: omuzdan uca, kiremit gibi üst üste binen sıralar.
+        omuz, uc = Vector((.20, 0, .30)), Vector((-.60, 0, -.42))
+        eks = (uc - omuz).normalized()
+        dik = Vector((-eks.z, 0, eks.x))
+        boy = (uc - omuz).length
+
+        def kanat(t, l):
+            """t omuzdan uca, l enine -1..1; yüzeydeki nokta."""
+            w = float(np.interp(t, [-.1, 0, .2, .45, .75, 1], [.06, .15, .245, .235, .17, .08]))
+            y = float(np.interp(t, [-.1, 0, .3, .7, 1], [.20, .27, .315, .27, .19])) - .10 * l * l
+            return omuz + eks * boy * t + dik * w * l + Vector((0, s * y, 0)), w
+
         bm = bmesh.new()
-        bmesh.ops.create_uvsphere(bm, u_segments=20, v_segments=10, radius=1)
-        bitir(bm, 'celik_koyu', 60, donusum=govde)
-        for i in range(7):      # el uçma tüyleri
-            f = i / 6
-            a = math.radians(222 + f * 22)
-            kok = omuz + Vector((-.20 - .10 * f, s * .015, -.10 - .22 * f + .10))
-            tuy(kok, (math.cos(a), -s * .16, math.sin(a)), (0, s, .12), .98 - .30 * f, .060, 'celik_koyu' if i % 2 else 'celik', .026, .03, 8)
-        for i in range(7):      # kol uçma tüyleri
-            f = i / 6
-            a = math.radians(218 + f * 38)
-            kok = omuz + Vector((-.10 - .02 * f, s * (.045 + .004 * i), .02 - .20 * f))
-            tuy(kok, (math.cos(a), -s * .10, math.sin(a)), (0, s, .12), .62 - .16 * f, .062, 'celik', .026, .05, 7)
-        for i in range(7):      # örtü tüyleri
-            f = i / 6
-            a = math.radians(214 + f * 50)
-            kok = omuz + Vector((-.02, s * (.072 + .003 * i), .06 - .19 * f))
-            tuy(kok, (math.cos(a), -s * .05, math.sin(a)), (0, s, .15), .37 - .06 * f, .056, 'gumus', .024, .06)
-        for i in range(6):
-            f = i / 5
-            a = math.radians(210 + f * 62)
-            kok = omuz + Vector((.05, s * (.085 + .003 * i), .07 - .17 * f))
-            tuy(kok, (math.cos(a), s * .02, math.sin(a)), (0, s, .2), .22, .050, 'gumus', .022, .10, 5)
+        halkalar(bm, [[kanat(t, l)[0] - Vector((0, s * d, 0)) for l, d in
+                       [(q, .012) for q in np.linspace(-1, 1, 7)] + [(1, .10), (-1, .10)]] for t in np.linspace(-.1, 1, 9)])
+        bitir(bm, 'cik', 70)
+        for t, k, L, mat in ((.66, 4, .60, 'cik_koyu'), (.46, 5, .46, 'cik'), (.31, 5, .34, 'gumus'), (.18, 5, .27, 'cik'),
+                             (.06, 4, .23, 'gumus'), (-.05, 3, .20, 'cik')):
+            for i in range(k):
+                l = (i - (k - 1) / 2) / (k / 2)
+                c, w = kanat(t, l)
+                yuz = Vector((0, s, 0)) + dik * l * .42
+                uzun = L * (1 - .16 * abs(l))
+                son = kanat(t + uzun / boy, l * .92)[0] + yuz * (.030 if t < .6 else 0)
+                tuy(c + yuz * .004, son - c, yuz, uzun, w / k * 1.36, mat, .020, -.035, 7)
 
         # Bacak: tüylü baldır, pullu ayak
         yol = egri([(-.02, s * .13, -.12, .15), (.02, s * .15, -.30, .115), (.06, s * .155, -.46, .05)], 9)
-        supur(yol, yol[:, 3], yol[:, 3] * .95, 'celik', m=10, aci=60)
+        supur(yol, yol[:, 3], yol[:, 3] * .95, 'cik', m=10, aci=60)
         for i in range(5):
             a = i * 2 * math.pi / 5
             yon = Vector((math.cos(a), math.sin(a), 0))
-            tuy(Vector((.02, s * .15, -.28)) + yon * .075, yon * .10 + Vector((.12, 0, -1)), yon, .25, .055, 'celik', .02, .05, 5)
+            tuy(Vector((.02, s * .15, -.28)) + yon * .075, yon * .10 + Vector((.12, 0, -1)), yon, .25, .055, 'cik', .02, .05, 5)
         yol = [(.05, s * .155, -.44), (.07, s * .155, -.55), (.04, s * .155, kz + .37)]
-        supur(yol, [.032, .027, .034], [.032, .027, .034], 'celik_koyu', m=8, aci=60)
+        supur(yol, [.032, .027, .034], [.032, .027, .034], 'gaga', m=8, aci=60)
         for a in (-32, 0, 32, 180):
             d = Vector((math.cos(math.radians(a)), math.sin(math.radians(a)), 0))
             b = Vector((.04, s * .155, kz + .365))
             L = .20 if a != 180 else .14
             yol = egri([(*b, .030), (*(b + d * L * .5 + Vector((0, 0, .022))), .026), (*(b + d * L * .9), .022),
                         (*(b + d * L * 1.22 + Vector((0, 0, -.02))), .003)], 8)
-            supur(yol, yol[:, 3], yol[:, 3], 'celik_koyu', m=6, on=(0, 0, 1), aci=60)
+            supur(yol, yol[:, 3], yol[:, 3], 'gaga', m=6, on=(0, 0, 1), aci=60)
 
     # Kama kuyruk
     for i in (-2, 2, -1, 1, 0):
-        a = math.radians(i * 9)
-        yon = Vector((-.80 * math.cos(a), math.sin(a) * .8, -.52))
-        tuy((-.40, i * .035, -.24 + .012 * (2 - abs(i))), yon, (-.52, 0, .80), .66 - .055 * abs(i), .068,
-            'celik_koyu' if i % 2 else 'celik', .022, -.04, 7)
+        a = math.radians(i * 10)
+        yon = Vector((-.80 * math.cos(a), math.sin(a) * .8, -.56))
+        tuy((-.36, i * .040, -.22 + .012 * (2 - abs(i))), yon, (-.56, 0, .80), .74 - .055 * abs(i), .080,
+            'cik_koyu' if i % 2 else 'cik', .024, -.02, 7)
 
-    # Göğüs ve boğaz tüyleri: kuzgunun kabarık sakalı.
-    rng = random.Random(7)
-    for sira, (x, z, r, L) in enumerate([(.16, .08, .30, .20), (.27, .24, .29, .20), (.36, .40, .245, .20), (.43, .54, .20, .20)]):
-        k = 7
-        for i in range(k):
-            a = math.radians((i - (k - 1) / 2) * 25 + (6 if sira % 2 else -6))
-            yon = Vector((math.cos(a) * .85, math.sin(a), -.32 * math.cos(a))).normalized()
-            p = Vector((x - .15, 0, z + .06)) + Vector((yon.x * r * .98, yon.y * r * .88, yon.z * r))
-            tuy(p, Vector((.10, yon.y * .12, -1)), yon, L * rng.uniform(.9, 1.15), .052, 'celik' if (i + sira) % 2 else 'celik_koyu', .02, -.10, 5)
+    # Göğüs ve boyun tüyleri gövde yüzeyine kiremit gibi dizilir; boğazda kabarır.
+    for sira, i in enumerate((9, 12, 15, 18, 20)):
+        c, t = Vector(g[i][:3]), Vector(g[i + 1][:3]) - Vector(g[i - 1][:3])
+        t.normalize()
+        on = Vector((t.z, 0, -t.x))
+        k = 9 if sira < 4 else 6
+        for q in range(k):
+            a = math.radians((q - (k - 1) / 2) * 27 + (13 if sira % 2 else 0) * (sira < 4))
+            yon = on * math.cos(a) + Vector((0, 1, 0)) * math.sin(a)
+            kok, son = [Vector(g[j][:3]) + on * math.cos(a) * float(g[j, 3]) + Vector((0, math.sin(a) * float(g[j, 4]), 0))
+                        for j in (i, i - 5)]
+            boyu = son + yon * .035 - kok
+            tuy(kok, boyu, yon, min(boyu.length * 1.1, .30), .072, 'cik' if sira % 2 else 'cik_koyu', .020, -.05 if sira < 4 else -.10, 6)
 
 
 # ───── Gjallarhorn ─────
@@ -216,7 +223,7 @@ def boynuz():
     # Yüzeyde boyuna hafif burgu yivler.
     P = [Vector(q[:3]) for q in p]
     r = []
-    m = 28
+    m = 24
     for i in range(n):
         t = (P[min(i + 1, n - 1)] - P[max(i - 1, 0)]).normalized()
         y = t.cross(ON).normalized()
@@ -244,8 +251,8 @@ def boynuz():
         y = t.cross(ON).normalized()
         o = y.cross(t)
         R = p[i, 3] + pay
-        yol = [q + (y * math.cos(a) + o * math.sin(a)) * R for a in np.linspace(0, 2 * math.pi, 36, endpoint=False)]
-        supur(yol, kal, kal, mat, m=8, on=t, kapali=True, aci=70)
+        yol = [q + (y * math.cos(a) + o * math.sin(a)) * R for a in np.linspace(0, 2 * math.pi, 32, endpoint=False)]
+        supur(yol, kal, kal, mat, m=7, on=t, kapali=True, aci=70)
         return q, t, y, o, R
 
     # Ağız bileziği: içi boş kaldığı için iki çember arası duvar.
@@ -293,17 +300,17 @@ def boynuz():
     kure(.030, 'bronz', uc + Vector((.02, 0, .135)), 10)
 
     # Askı zinciri, iki bilezik arasında sarkar.
-    a0 = P[22] + Vector((.16, -.02, .20))
-    a1 = P[37] + Vector((-.10, -.02, .125))
-    N = 13
-    pts = [a0.lerp(a1, u) + Vector((0, 0, -.16 * 4 * u * (1 - u))) for u in np.linspace(0, 1, N)]
+    a0 = P[22] + Vector((-.10, 0, -p[22, 3] - .015))
+    a1 = P[37] + Vector((.09, 0, -p[37, 3] - .015))
+    N = 15
+    pts = [a0.lerp(a1, u) + Vector((0, 0, -.20 * 4 * u * (1 - u))) for u in np.linspace(0, 1, N)]
     for i in range(N - 1):
         c, d = (pts[i] + pts[i + 1]) / 2, (pts[i + 1] - pts[i])
         L = d.length * .74
         t = d.normalized()
         yan = Vector((0, 1, 0)) if i % 2 else t.cross(Vector((0, 1, 0)))
         yol = [c + t * L * math.cos(a) + yan * L * .55 * math.sin(a) for a in np.linspace(0, 2 * math.pi, 12, endpoint=False)]
-        supur(yol, .0105, .0105, 'bronz', m=6, on=t.cross(yan), kapali=True, aci=80)
+        supur(yol, .013, .013, 'bronz', m=6, on=t.cross(yan), kapali=True, aci=80)
 
 
 # ───── Drakkar ─────
@@ -414,8 +421,7 @@ def gemi():
         kose = yelken(s, 0)
         v = nokta((kose.x - .05) / .84, 1)
         supur([kose, Vector((kose.x - .06, math.copysign(v.y, kose.y), v.z))], .006, .006, 'yelken', m=5)
-    for x in (.80, -.84):
-        supur([(dx, 0, 1.10), (x, 0, .40)], .006, .006, 'yelken', m=5)
+    supur([(dx, 0, 1.10), (-.84, 0, .40)], .006, .006, 'yelken', m=5)
     # Rüzgâr gülü bayrak
     levha([(dx + .02, 1.23), (dx + .02, 1.12), (dx + .30, 1.165)], .014, .003, 'altin', -.007)
 
@@ -451,12 +457,12 @@ def cekic():
 
         def orgu(t):
             a = 2 * math.pi * t
-            return .435 * math.sin(3 * a + math.pi / 6), z + .185 * math.sin(4 * a)
+            return .435 * math.sin(2 * a + math.pi / 20), z + .185 * math.sin(5 * a)
         dugum(orgu, 150, .021, .014, 'altin', .013, donusum=M @ Matrix.Translation((0, -.296, 0)))
 
     # Tepe ve boyun bilezikleri
     torna([(0, .02), (.215, .02), (.215, .055), (.19, .075), (.16, .085), (0, .085)], 'altin', 32, donusum=Matrix.Translation((0, 0, z + .29)))
-    kure(.075, 'altin', (0, 0, z + .385), 18, (1, 1, .75))
+    kure(.085, 'altin', (0, 0, z + .37), 18, (1, 1, .55))
     torna([(0, 0), (.175, 0), (.205, .03), (.205, .06), (.18, .085), (0, .09)], 'altin', 32, donusum=Matrix.Translation((0, 0, z - .40)))
 
     # Deri sargılı sap
@@ -497,8 +503,8 @@ def ates():
     # İç alev: önde ve arkada, dıştakinin içinden parlayan açık diller.
     for s in (-1, 1):
         B = (-.62, .42)
-        dil([(.02 * s, s * .26, -.60, .20), (.02 * s, s * .36, -.36, .285), (.04 * s, s * .38, -.10, .215), (-.02 * s, s * .35, .14, .115), (.05 * s, s * .30, .38, .0)], 'alev_ic', *B)
-        dil([(.18 * s, s * .30, -.52, .12), (.28 * s, s * .36, -.30, .125), (.30 * s, s * .34, -.10, .070), (.25 * s, s * .30, .10, .0)], 'alev_ic', *B, 14, 12)
+        dil([(0, s * .18, -.60, .24), (0, s * .245, -.36, .315), (.02 * s, s * .28, -.10, .235), (-.03 * s, s * .27, .16, .12), (.04 * s, s * .24, .42, .0)], 'alev_ic', *B)
+        dil([(.20 * s, s * .24, -.52, .13), (.31 * s, s * .28, -.30, .135), (.34 * s, s * .27, -.08, .075), (.29 * s, s * .24, .14, .0)], 'alev_ic', *B, 14, 12)
 
     # Mangal: dövme çanak, rünlü kuşak, ayaklar.
     torna([(0, -.90), (.16, -.90), (.34, -.84), (.47, -.72), (.53, -.58), (.50, -.56), (.44, -.68), (.30, -.76), (0, -.80)], 'celik_koyu', 40)
@@ -518,18 +524,20 @@ def ates():
 
 # ───── Mimir'in kuyusu ─────
 
-def tas_blok(a0, a1, r0, r1, z0, z1, mat, rng, pah=.022, oyn=.012):
+def tas_blok(a0, a1, r0, r1, z0, z1, mat, rng, pah=.022, oyn=.012, n=4):
     """Halkanın bir dilimi; köşeleri hafif oynatılmış, kenarı kırık taş."""
     bm = bmesh.new()
     r = []
     dr, dz = rng.uniform(-oyn, oyn), rng.uniform(-oyn, oyn) * .5
-    for a in np.linspace(a0, a1, 4):
+    for a in np.linspace(a0, a1, n):
         c, s = math.cos(a), math.sin(a)
         r.append([Vector(((R + dr) * c, (R + dr) * s, z + dz)) for R, z in ((r0, z0), (r1, z0), (r1, z1), (r0, z1))])
     halkalar(bm, r)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     k = [e for e in bm.edges if len(e.link_faces) == 2 and e.calc_face_angle() > .5]
     bmesh.ops.bevel(bm, geom=k, offset=pah, segments=2, affect='EDGES', profile=.6)
+    for v in bm.verts:
+        v.co += Vector((rng.uniform(-1, 1), rng.uniform(-1, 1), rng.uniform(-1, 1))) * .0045
     bitir(bm, mat, 50)
 
 
@@ -541,25 +549,22 @@ def kuyu():
         a = [i * 2 * math.pi / k + kay + rng.uniform(-.05, .05) for i in range(k)]
         a.append(a[0] + 2 * math.pi)
         for i in range(k):
-            tas_blok(a[i] + .016, a[i + 1] - .016, .60, r1, z0, z1, rng.choice(['tas', 'tas', 'tas_acik', 'tas']), rng)
-    torna([(.58, -.60), (.80, -.60), (.77, .16), (.58, .16)], 'tas_koyu', 40)
+            tas_blok(a[i] + .016, a[i + 1] - .016, .60, r1, z0, z1, rng.choice(['tas', 'tas', 'tas_acik', 'tas_orta']), rng)
+    torna([(.605, -.60), (.80, -.60), (.77, .16), (.93, .19), (.93, .37), (.605, .37)], 'tas_koyu', 40)
     k = 8
     harf = 'MIMIRODN'
     for i in range(k):
         a0, a1 = i * 2 * math.pi / k - math.pi / 2 - math.pi / k, (i + 1) * 2 * math.pi / k - math.pi / 2 - math.pi / k
-        tas_blok(a0 + .014, a1 - .014, .585, .95, .16, .33, 'tas_acik', rng, .03, .005)
+        tas_blok(a0 + .014, a1 - .014, .585, .97, .16, .40, 'tas_acik', rng, .03, .005, 7)
         a = (a0 + a1) / 2
         d = Vector((math.cos(a), math.sin(a), 0))
-        run(harf[i], .19, .017, 'isik', bak(d * .77 + Vector((0, 0, .335)), (0, 0, 1), d * -1), .012)
-        for j in (-.19, .19):
-            e = Vector((math.cos(a + j), math.sin(a + j), 0))
-            run('I', .10, .012, 'altin', bak(e * .944 + Vector((0, 0, .245)), e), .012)
+        run(harf[i], .165, .017, 'isik', bak(d * .972 + Vector((0, 0, .28)), d), .014)
 
     # Su: ortadan yükselen kabarma ve halkalar.
     def su_z(R):
-        return .20 + .10 * math.exp(-(R / .11) ** 2) + .022 * math.cos(R * 30) * math.exp(-R * 2.2) * (R > .02)
+        return .25 + .07 * math.exp(-(R / .17) ** 2) + .018 * math.cos(R * 30) * math.exp(-R * 2.2) * (R > .02)
     pr = [(R, su_z(R)) for R in np.linspace(0, .60, 26)]
-    torna(pr + [(.60, .05), (0, .05)], 'su', 48, aci=60, uv=lambda c: math.hypot(c.x, c.y) / .60)
+    torna(pr + [(.60, .10), (0, .10)], 'su', 48, aci=60, uv=lambda c: math.hypot(c.x, c.y) / .60)
     # Bilgelik damlası
     dam = [(0, .50), (.055, .515), (.105, .56), (.125, .62), (.110, .69), (.075, .76), (.040, .83), (.014, .90), (0, .95)]
     q = egri([(a, b) for a, b in dam], 20)
@@ -571,7 +576,7 @@ def kuyu():
     for a, b, s in ((-152, 42, 1), (-28, -34, .85), (75, 40, 1), (165, -30, .9)):
         nok = []
         for f, R, z, r in ((0, 1.16, -.60, .030), (.10, 1.03, -.56, .075), (.30, .975, -.30, .080), (.55, .93, .02, .068),
-                           (.78, 1.0, .25, .056), (.92, .88, .385, .046), (1.0, .70, .36, .032), (1.05, .60, .26, .006)):
+                           (.78, 1.03, .27, .056), (.92, .88, .45, .046), (1.0, .70, .43, .032), (1.05, .60, .33, .006)):
             w = math.radians(a + b * f)
             nok.append((R * math.cos(w), R * math.sin(w), z, r * s))
         q = egri(nok, 30)

@@ -18,7 +18,7 @@ MALZEME = {
     'celik': ((0.30, 0.35, 0.44), 1, 0.34, None, 0),
     'celik_koyu': ((0.085, 0.10, 0.14), 0.9, 0.36, None, 0),
     'bronz': ((0.86, 0.43, 0.17), 1, 0.27, None, 0),
-    'bronz_koyu': ((0.32, 0.14, 0.055), 1, 0.45, None, 0),
+    'bronz_koyu': ((0.17, 0.070, 0.028), 1, 0.42, None, 0),
     'mine': ((0.012, 0.035, 0.085), 0.2, 0.10, None, 0),
     'siyah': ((0.006, 0.007, 0.010), 0.0, 0.08, None, 0),
     'deri': ((0.20, 0.070, 0.028), 0, 0.58, None, 0),
@@ -27,19 +27,25 @@ MALZEME = {
     'yelken': ((0.90, 0.80, 0.62), 0, 0.75, None, 0),
     'kirmizi': ((0.60, 0.030, 0.022), 0, 0.50, None, 0),
     'mavi': ((0.02, 0.17, 0.28), 0.1, 0.40, None, 0),
-    'tas': ((0.27, 0.31, 0.36), 0, 0.80, None, 0),
-    'tas_acik': ((0.42, 0.46, 0.51), 0, 0.74, None, 0),
+    'cik': ((0.52, 0.59, 0.70), 1, 0.33, None, 0),
+    'cik_koyu': ((0.27, 0.32, 0.41), 1, 0.34, None, 0),
+    'gaga': ((0.095, 0.11, 0.15), 0.9, 0.30, None, 0),
+    'parilti': ((1, 1, 1), 0, 0.2, (1, 1, 1), 1.0),
+    'tas': ((0.20, 0.235, 0.28), 0, 0.80, None, 0),
+    'tas_orta': ((0.145, 0.175, 0.215), 0, 0.82, None, 0),
+    'tas_acik': ((0.33, 0.37, 0.42), 0, 0.74, None, 0),
     'tas_koyu': ((0.10, 0.12, 0.15), 0, 0.88, None, 0),
     'kok': ((0.25, 0.115, 0.045), 0, 0.66, None, 0),
     'isik': ((0.02, 0.30, 0.42), 0, 0.2, (0.06, 0.78, 1.0), 1.6),
 }
-# Renk geçişleri GLB'nin içine gömülen dar şeritlerdir: ad: (duraklar, metallik, pürüz, ışıma gücü)
+# Renk geçişleri GLB'nin içine gömülen dar şeritlerdir: ad: (duraklar, metallik, pürüz, ışıma gücü, taban rengi)
+# Işıyanlarda şerit yalnızca ışımadadır; taban koyu kalmazsa ışık altında renk beyaza kaçar.
 GECIS = {
-    'iris': ([(0, (0.75, 1, 1)), (.35, (0.10, .85, 1)), (.75, (0.0, .30, .75)), (1, (0.0, .06, .25))], 0, .12, 1.1),
-    'su': ([(0, (0.80, 1, 1)), (.30, (0.12, .88, 1)), (.75, (0.0, .45, .72)), (1, (0.0, .16, .34))], 0, .10, 1.0),
-    'boynuz': ([(0, (.80, .55, .28)), (.30, (.62, .33, .12)), (.65, (.30, .115, .035)), (1, (.055, .022, .012))], 0, .30, 0),
-    'alev': ([(0, (1, .80, .22)), (.22, (1, .50, .05)), (.55, (.95, .17, .012)), (1, (.50, .018, .010))], 0, .42, .75),
-    'alev_ic': ([(0, (1, .97, .70)), (.45, (1, .80, .20)), (1, (1, .42, .03))], 0, .40, 1.0),
+    'iris': ([(0, (.55, 1, 1)), (.30, (.06, .72, 1)), (.72, (0, .22, .70)), (1, (0, .04, .20))], 0, .10, 1.0, (.01, .10, .20)),
+    'su': ([(0, (.62, 1, 1)), (.28, (.07, .78, .95)), (.75, (0, .34, .58)), (1, (0, .12, .28))], 0, .08, .95, (.01, .12, .18)),
+    'boynuz': ([(0, (.84, .62, .36)), (.35, (.70, .40, .16)), (.62, (.36, .14, .040)), (1, (.06, .022, .012))], 0, .28, 0, None),
+    'alev': ([(0, (1, .62, .07)), (.25, (1, .36, .02)), (.58, (.92, .10, .008)), (1, (.55, .015, .010))], 0, .45, 1.0, (.16, .012, .002)),
+    'alev_ic': ([(0, (1, .95, .55)), (.45, (1, .78, .14)), (1, (1, .40, .02))], 0, .45, 1.0, (.20, .07, .005)),
 }
 
 parcalar = []
@@ -57,7 +63,7 @@ def malzeme(ad):
     m.use_nodes = True
     d, b = m.node_tree, m.node_tree.nodes['Principled BSDF']
     if ad in GECIS:
-        durak, metal, puruz, guc = GECIS[ad]
+        durak, metal, puruz, guc, taban = GECIS[ad]
         t = np.linspace(0, 1, 64)
         yer = [x for x, _ in durak]
         rgb = np.stack([np.interp(t, yer, [c[k] for _, c in durak]) for k in range(3)], 1)
@@ -67,9 +73,9 @@ def malzeme(ad):
         img.pack()
         n = d.nodes.new('ShaderNodeTexImage')
         n.image, n.extension = img, 'EXTEND'
-        d.links.new(n.outputs[0], b.inputs['Base Color'])
+        d.links.new(n.outputs[0], b.inputs['Emission Color' if guc else 'Base Color'])
         if guc:
-            d.links.new(n.outputs[0], b.inputs['Emission Color'])
+            b.inputs['Base Color'].default_value = (*taban, 1)
         b.inputs['Emission Strength'].default_value = guc
     else:
         renk, metal, puruz, isima, guc = MALZEME[ad]
@@ -439,14 +445,23 @@ def sahne(boy, ornek, cekirdek=6):
     return o
 
 
-def kamera(o, yan=20, yukari=17):
+def su_isigi():
+    """Kuyunun iç duvarına vuran mavi; suyun kendi ışıması düşük örnekte kumlu çıkıyor."""
+    l = bpy.data.lights.new('su', 'POINT')
+    l.energy, l.color, l.shadow_soft_size = 16, (.08, .62, 1), .12
+    o = bpy.data.objects.new('su', l)
+    o.location = (0, 0, .34)
+    bpy.context.scene.collection.objects.link(o)
+
+
+def kamera(o, yan=20, yukari=17, dolu=.95):
     """Bütün modellerde aynı bakış; uzaklık, model kareye tam sığacak kadar ayarlanır."""
     a, b = math.radians(yan), math.radians(yukari)
     yon = Vector((math.sin(a) * math.cos(b), -math.cos(a) * math.cos(b), math.sin(b)))
     o.rotation_euler = yon.to_track_quat('Z', 'Y').to_euler()
     R = o.rotation_euler.to_matrix().transposed()
     K = np.array([R @ v.co for p in parcalar for v in p.data.vertices])
-    yari = o.data.sensor_width / 2 / o.data.lens * .95
+    yari = o.data.sensor_width / 2 / o.data.lens * dolu
     # Perspektifte ortalamak için merkez ve uzaklık birkaç adımda bulunur.
     m = np.array([(K[:, 0].max() + K[:, 0].min()) / 2, (K[:, 1].max() + K[:, 1].min()) / 2])
     for _ in range(12):

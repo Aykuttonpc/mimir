@@ -17,6 +17,7 @@ p.add_argument('--boy', type=int, default=512)
 p.add_argument('--ornek', type=int, default=48)
 p.add_argument('--yan', type=float, default=20)
 p.add_argument('--yukari', type=float, default=17)
+p.add_argument('--dolu', type=float, default=.95, help='modelin karede kapladığı oran')
 p.add_argument('ad', nargs='*')
 a = p.parse_args(sys.argv[sys.argv.index('--') + 1:])
 
@@ -28,6 +29,9 @@ for ad in a.ad or modeller.HEPSI:
     ortak.glb_yaz(yol)
     print('BOYUT', ad, os.path.getsize(yol), sum(len(o.data.vertices) for o in ortak.parcalar))
     if a.png:
-        ortak.kamera(ortak.sahne(a.boy, a.ornek), a.yan, a.yukari)
+        k = ortak.sahne(a.boy, a.ornek)
+        if ad == 'kuyu':
+            ortak.su_isigi()
+        ortak.kamera(k, a.yan, a.yukari, a.dolu)
         bpy.context.scene.render.filepath = os.path.join(a.png, ad + '.png')
         bpy.ops.render.render(write_still=True)
