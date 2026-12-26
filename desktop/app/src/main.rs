@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(target_os = "linux")]
+mod chime;
 mod storage;
 
 use std::sync::atomic::AtomicBool;
@@ -51,6 +53,25 @@ fn open_store(app: &AppHandle) -> Result<Arc<Client>, String> {
     Client::new(&server, store).map(Arc::new).map_err(|e| e.to_string())
 }
 
+/// `false`: bu sistemde sesi pencere kendisi çalar.
+#[tauri::command]
+async fn chime(focus: bool) -> bool {
+    #[cfg(target_os = "linux")]
+    return match tauri::async_runtime::spawn_blocking(move || chime::play(focus)).await {
+        Ok(Ok(())) => true,
+        Ok(Err(e)) => {
+            eprintln!("{e}");
+            false
+        }
+        Err(_) => false,
+    };
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = focus;
+        false
+    }
+}
+
 fn on_update(app: &AppHandle, update: Update) {
     let received = matches!(update, Update::Changed { received, .. } if received > 0);
     let focused = app.get_webview_window("main").is_some_and(|w| w.is_focused().unwrap_or(false));
@@ -60,7 +81,10 @@ fn on_update(app: &AppHandle, update: Update) {
     }
     if let Update::Notice { title, text, held, .. } = &update {
         let body = if *held > 0 { format!("{text} Odaktayken {held} mesaj geldi.") } else { text.clone() };
-        let _ = app.notification().builder().title(title).body(body).show();
+        // Pencere öndeyken sayaç ve ses zaten haber verir; masaüstü bildirimi ekranı kapatmasın.
+        if !focused {
+            let _ = app.notification().builder().title(title).body(body).show();
+        }
     }
     let _ = app.emit("update", update);
 }
@@ -86,7 +110,7 @@ fn main() {
             app.manage(Core(core));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![call, reset, download])
+        .invoke_handler(tauri::generate_handler![call, reset, download, chime])
         .run(tauri::generate_context!())
         .expect("pencere açılamadı");
 }

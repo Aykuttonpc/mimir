@@ -46,7 +46,7 @@
 .solid .podium canvas, .solid .champion canvas { display: block; }
 .solid .podium .prize > *, .solid .champion .prize img { visibility: hidden; }
 .place { display: grid; min-width: 0; padding: 0 4px; }
-.place strong, .place small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.place strong, .place small { line-height: 1.5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .place small { color: var(--quiet); font-variant-numeric: tabular-nums; min-height: 1.45em; }
 .podium .prize { aspect-ratio: 1.9667 / 3; margin: 0 -4px 6px; display: grid; grid-template-rows: 1fr auto; justify-items: center; align-items: end; }
 .podium .prize .glyph { font-size: clamp(40px, 4.5vw, 54px); }

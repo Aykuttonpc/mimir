@@ -88,8 +88,13 @@ fun ChatListScreen(
     suspend fun reload() {
         loading = true
         errorText = null
+        // Listeden önce okunur: bu arada açılan yeni bir sohbet silinmiş sanılmasın.
+        val stored = currentUserId?.let { com.aykutcincik.mimir.crypto.MessageBox.conversations(it) } ?: emptySet()
         when (val r = api.listConversations()) {
             is ApiResult.Success -> {
+                if (currentUserId != null) {
+                    com.aykutcincik.mimir.crypto.MessageBox.forget(currentUserId, stored - r.value.map { it.id }.toSet())
+                }
                 // Son mesaj ve okunmamış sayısı cihazdaki kayıttan gelir; sunucu teslim ettiğini saklamaz.
                 if (currentUserId != null) {
                     com.aykutcincik.mimir.crypto.MessageBox.sync(appContext, accessToken, currentUserId)
