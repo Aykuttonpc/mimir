@@ -19,11 +19,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -306,10 +308,10 @@ class EkranResimleriTest {
         rule.onNodeWithText("@$UZUN_AD").performClick()
         bekle("Üye seç (2)")
         cek("31-grup-uye-secili", buyuk = true)
-        rule.onNodeWithText("İleri").performClick()
+        rule.onNodeWithContentDescription("İleri").performClick()
         bekle("Pomodoro grubu")
         rule.onNode(hasSetTextAction()).performTextInput("Tez gecesi")
-        bekle("Grubu oluştur")
+        bekle(hasContentDescription("Grubu oluştur"))
         rule.runOnUiThread {
             val pencere = rule.activity.window
             WindowCompat.getInsetsController(pencere, pencere.decorView).hide(WindowInsetsCompat.Type.ime())
@@ -444,8 +446,16 @@ class EkranResimleriTest {
 
     private fun bekle(metin: String) = bekle(hasText(metin, substring = true))
 
-    private fun bekle(aranan: SemanticsMatcher) = rule.waitUntil(BEKLEME_MS) {
+    private fun bekle(aranan: SemanticsMatcher) = sureyle(aranan.description) {
         rule.onAllNodes(aranan).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    /** Süre dolarsa o anki ekranı da kaydeder; nedeni yalnızca orada görülür. */
+    private fun sureyle(ne: String, kosul: () -> Boolean) = try {
+        rule.waitUntil(BEKLEME_MS, kosul)
+    } catch (e: ComposeTimeoutException) {
+        kabuk("screencap -p $KLASOR/hata-${System.currentTimeMillis()}.png")
+        throw AssertionError("Beklenen gelmedi: $ne", e)
     }
 
     /** Sistem penceresi ekranı örtüyorsa kapatmayı dener, kapanmıyorsa sınamayı düşürür. */
@@ -492,7 +502,7 @@ class EkranResimleriTest {
 
     private fun cekBir(ad: String) {
         // Dönen gösterge kaybolmadan çekilirse ekran yarım yüklenmiş görünür.
-        rule.waitUntil(BEKLEME_MS) {
+        sureyle("$ad: yükleme göstergesi kaybolmadı") {
             rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
                 .fetchSemanticsNodes().isEmpty()
         }

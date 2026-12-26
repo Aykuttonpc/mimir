@@ -156,7 +156,7 @@ fun ChatListScreen(
             if (!searchOpen) {
                 ExtendedFloatingActionButton(
                     onClick = onNewChat,
-                    icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                    icon = { Icon(Icons.Default.Add, contentDescription = "Yeni sohbet") },
                     text = { Text("Yeni sohbet") },
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,

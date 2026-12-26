@@ -147,7 +147,7 @@ fun FriendsScreen(
             if (!searchOpen) {
                 ExtendedFloatingActionButton(
                     onClick = onAddFriend,
-                    icon = { Icon(Icons.Default.PersonAdd, contentDescription = null) },
+                    icon = { Icon(Icons.Default.PersonAdd, contentDescription = "Arkadaş ekle") },
                     text = { Text("Ekle") },
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,

@@ -125,7 +125,8 @@ fun CreateGroupScreen(
                 Step.SelectFriends -> if (selectedIds.isNotEmpty()) {
                     ExtendedFloatingActionButton(
                         onClick = { step = Step.EnterName },
-                        icon = { Icon(Icons.Default.Check, contentDescription = null) },
+                        // Material bu düğmede yazıyı ekran okuyucudan gizler, adı simge taşır.
+                        icon = { Icon(Icons.Default.Check, contentDescription = "İleri") },
                         text = { Text("İleri") },
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -148,7 +149,7 @@ fun CreateGroupScreen(
                         },
                         icon = {
                             if (creating) CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary)
-                            else Icon(Icons.Default.Check, contentDescription = null)
+                            else Icon(Icons.Default.Check, contentDescription = "Grubu oluştur")
                         },
                         text = { Text("Grubu oluştur") },
                         containerColor = MaterialTheme.colorScheme.primary,
