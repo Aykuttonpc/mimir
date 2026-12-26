@@ -8,6 +8,7 @@ pub mod hub;
 mod link;
 pub mod local;
 pub mod media;
+mod route;
 pub mod server;
 
 pub use desk::Desk;

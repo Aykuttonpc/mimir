@@ -23,11 +23,13 @@ use crate::fanout::{Fanout, Quality};
 use crate::hub::{Hub, Kind};
 use crate::link::{ice_servers, Link};
 use crate::media::{Audio, Devices, Guard, Sink};
+use crate::route::Route;
 use crate::server::{participants, BeatReply, Server};
 
 /// Kendi görüntümüzün anahtarı.
 pub const SELF: &str = "self";
 
+const ROUTE: Duration = Duration::from_secs(1);
 const TICK: Duration = Duration::from_millis(100);
 const LEVELS: Duration = Duration::from_millis(300);
 const SPEAKING: f64 = 0.02;
@@ -724,6 +726,9 @@ async fn run(mut call: Call, mut rx: UnboundedReceiver<Msg>) {
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut listen = tokio::time::interval(LEVELS);
     listen.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut look = tokio::time::interval(ROUTE);
+    look.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut route = Route::new();
     loop {
         tokio::select! {
             msg = rx.recv() => match msg {
@@ -731,6 +736,9 @@ async fn run(mut call: Call, mut rx: UnboundedReceiver<Msg>) {
                 Some(msg) => take(&mut call, msg),
             },
             _ = tick.tick() => call.feed(CallEvent::Tick),
+            _ = look.tick() => if route.moved() {
+                call.feed(CallEvent::NetworkChanged);
+            },
             _ = listen.tick() => {
                 let links: Vec<_> = call.links.iter().filter(|(id, _)| call.up.contains(id)).map(|(_, l)| l.clone()).collect();
                 let levels = levels.clone();
