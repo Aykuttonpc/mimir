@@ -2,6 +2,7 @@ package com.aykutcincik.mimir.ui
 
 import androidx.compose.foundation.layout.Column
 import com.aykutcincik.mimir.crypto.E2ee
+import com.aykutcincik.mimir.crypto.E2eeException
 import com.aykutcincik.mimir.crypto.MessageBox
 import com.aykutcincik.mimir.data.SavedAuth
 import com.aykutcincik.mimir.data.TokenKeeper
@@ -419,9 +420,17 @@ private fun AuthedScaffold(
                         scope.launch {
                             val msgApi = Apis.messaging(state.accessToken)
                             when (val r = msgApi.createDm(peerId)) {
-                                is ApiResult.Success -> onUpdate(
-                                    state.copy(detail = AuthDetail.Chat(r.value.id, peerUsername, isGroup = false))
-                                )
+                                is ApiResult.Success -> {
+                                    // Türü ve karşı tarafı biz biliyoruz: sunucu grup gösterip düz metin gönderttiremesin.
+                                    try {
+                                        E2ee.rememberDirect(r.value.id, peerId)
+                                    } catch (_: E2eeException) {
+                                        // Şifreleme hazır değilse sohbet yine açılır; gönderme ayrıca denetlenir.
+                                    }
+                                    onUpdate(
+                                        state.copy(detail = AuthDetail.Chat(r.value.id, peerUsername, isGroup = false))
+                                    )
+                                }
                                 else -> {}
                             }
                         }

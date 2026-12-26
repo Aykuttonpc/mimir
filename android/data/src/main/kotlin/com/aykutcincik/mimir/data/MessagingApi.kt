@@ -148,8 +148,11 @@ class MessagingApi(
         emptyResult(resp)
     }.getOrElse { ApiResult.Failure(it) }
 
-    suspend fun pendingMessages(limit: Int = 200): ApiResult<List<PendingMessageDto>> = runCatching {
-        val resp: HttpResponse = client.get("api/messages/pending") { parameter("limit", limit) }
+    suspend fun pendingMessages(limit: Int = 200, after: Long = 0): ApiResult<List<PendingMessageDto>> = runCatching {
+        val resp: HttpResponse = client.get("api/messages/pending") {
+            parameter("limit", limit)
+            parameter("after", after)
+        }
         parseResult<List<PendingMessageDto>>(resp)
     }.getOrElse { ApiResult.Failure(it) }
 
