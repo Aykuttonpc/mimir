@@ -24,7 +24,7 @@ struct NewGroupView: View {
                 } footer: {
                     Text("Pomodoro grubunda hep açık çalışma odası, ortak sayaç ve haftalık yarış olur. Sonradan değiştirilemez.")
                 }
-                Section("Üyeler") {
+                Section {
                     if friends.isEmpty { Text("Önce arkadaş ekle").foregroundStyle(.secondary) }
                     ForEach(friends) { friend in
                         Button {
@@ -37,6 +37,10 @@ struct NewGroupView: View {
                             }
                         }
                     }
+                } header: {
+                    Text("Üyeler")
+                } footer: {
+                    Text("Grup uçtan uca şifreli başlamaz. Bütün üyeler hazır olunca şifrelemeyi sen açarsın.")
                 }
             }
             .navigationTitle("Yeni grup")
@@ -63,7 +67,7 @@ struct NewGroupView: View {
             session.changed()
             dismiss()
             onCreated(Conversation(id: id, title: trimmed, direct: false, pomodoro: pomodoro,
-                                   peer: nil, lastText: nil, lastAtMs: nil, unread: 0))
+                                   peer: nil, encrypted: false, lastText: nil, lastAtMs: nil, unread: 0))
         } catch {
             self.error = error.localizedDescription
         }

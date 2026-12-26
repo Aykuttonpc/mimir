@@ -11,8 +11,10 @@ struct GroupView: View {
     @State private var name = ""
     @State private var busy = false
     @State private var error: String?
+    @State private var approving: Friend?
     @State private var asksLeave = false
     @State private var asksDelete = false
+    @State private var showsSecurity = false
 
     private var members: [GroupMember] { group?.members ?? [] }
     private var role: String? { members.first { $0.userId == session.me?.id }?.role }
@@ -33,13 +35,16 @@ struct GroupView: View {
                         }
                     }
                 }
+                Section {
+                    Button("Şifreleme ve güvenlik", systemImage: "lock") { showsSecurity = true }
+                }
                 Section("Üyeler (\(members.count))") {
                     ForEach(members) { member in row(member) }
                 }
                 if manages && !addable.isEmpty {
                     Section("Üye ekle") {
                         ForEach(addable) { friend in
-                            Button(friend.username, systemImage: "plus") { perform("addMember", ["userId": friend.userId]) }
+                            Button(friend.username, systemImage: "plus") { add(friend) }
                         }
                     }
                 }
@@ -50,6 +55,8 @@ struct GroupView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Bitti") { dismiss() } } }
             .task { await load() }
+            .sheet(isPresented: $showsSecurity) { GroupSecurityView(conversationId: conversationId, title: title) }
+            .sheet(item: $approving) { friend in SecurityView(peer: friend.userId, title: friend.username) }
         }
     }
 
@@ -98,7 +105,30 @@ struct GroupView: View {
                 session.changed()
                 if closes { dismiss() } else { await load() }
             } catch {
-                self.error = error.localizedDescription
+                self.error = GroupProblem.text(error)
+            }
+        }
+    }
+
+    /// Eklenecek kişinin cihazı onay bekliyorsa önce o, yoksa gruptaki bekleyen gösterilir.
+    private func add(_ friend: Friend) {
+        Task {
+            busy = true
+            defer { busy = false }
+            do {
+                try await session.core.run("addMembers", ["conversationId": conversationId, "userIds": [friend.userId]])
+                session.changed()
+                await load()
+            } catch let problem as CoreError where problem.code == "needsApproval" {
+                error = GroupProblem.text(problem)
+                if let view: Security = try? await session.core.call("security", ["userId": friend.userId]),
+                   view.devices.contains(where: { !$0.trusted }) {
+                    approving = friend
+                } else {
+                    showsSecurity = true
+                }
+            } catch {
+                self.error = GroupProblem.text(error)
             }
         }
     }

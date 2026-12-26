@@ -50,6 +50,8 @@ struct Conversation: Decodable, Identifiable, Hashable {
     let direct: Bool
     let pomodoro: Bool
     let peer: String?
+    /// Birebir her zaman şifreli; grup, şifrelemesi açıldıysa.
+    let encrypted: Bool
     let lastText: String?
     let lastAtMs: Int64?
     let unread: Int
@@ -63,6 +65,33 @@ struct GroupMember: Decodable, Identifiable {
     var id: String { userId }
 }
 
+struct GroupBlocker: Decodable {
+    let username: String
+    /// Boşsa kişinin hiç cihazı yok.
+    let label: String?
+}
+
+struct SecuredMember: Decodable, Identifiable {
+    let userId: String
+    let username: String
+    /// Grubun mesajlarını okuyabilen cihaz sayısı
+    let devices: Int
+    let needsApproval: Bool
+    let left: Bool
+    var id: String { userId }
+}
+
+struct GroupSecurity: Decodable {
+    let encrypted: Bool
+    /// Bu cihaz grubun anahtarına sahip
+    let joined: Bool
+    let canEncrypt: Bool
+    let canReset: Bool
+    let blockers: [GroupBlocker]
+    let members: [SecuredMember]
+    let text: String
+}
+
 struct GroupDetail: Decodable {
     let name: String?
     let members: [GroupMember]
@@ -73,7 +102,7 @@ struct Message: Decodable, Identifiable, Equatable {
     let sender: String
     let mine: Bool
     let body: String
-    /// sending, sent, failed, received, unreadable
+    /// sending, sent, failed, received, unreadable, notice (üyelik bildirimi)
     let status: String
     let edited: Bool
     let createdAtMs: Int64
