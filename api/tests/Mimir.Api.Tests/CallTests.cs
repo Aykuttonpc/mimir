@@ -79,7 +79,11 @@ public sealed class CallTests(TestServer server)
         room[0].Session = Guid.NewGuid();
         await room[0].JoinAsync();
         await room[0].LeaveAsync(old);
-        Check((await room[1].StateAsync()).People.Count == 2, "geç gelen çıkış yeni oturumu düşürdü");
+        var people = (await room[1].StateAsync()).People;
+        Check(people.Count == 2, "geç gelen çıkış yeni oturumu düşürdü");
+        Check(people.Exists(p => (Guid)p["sessionId"]! == room[0].Session), "listede yeni oturum yok");
+        Check((await room[0].BeatAsync()).Ok, "yeni oturum yenilenemiyor");
+        Check((await room[1].SignalAsync(room[0].Session, Payload(500))).Ok, "yeni oturuma sinyal taşınmadı");
     }
 
     /// <summary> Öteki cihazda açılan aramanın yerini aldığını istemci 404'ten anlar; yeniden başlatma bunu değiştirmemeli. </summary>

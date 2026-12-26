@@ -135,7 +135,9 @@ public sealed class TestServer : IObserver<DiagnosticListener>, IObserver<KeyVal
     /// <summary> Dağıtımdaki gibi düzgün kapanış. </summary>
     public async Task StopAsync()
     {
-        Service<IHostApplicationLifetime>().StopApplication();
+        // SIGTERM sunucuyu bizden önce kapatmış olabilir; veritabanı yine de silinmelidir.
+        try { Service<IHostApplicationLifetime>().StopApplication(); }
+        catch (ObjectDisposedException) { }
         await _running;
     }
 

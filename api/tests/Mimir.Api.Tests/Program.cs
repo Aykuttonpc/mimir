@@ -32,6 +32,12 @@ try
     }
     Console.WriteLine(failed == 0 ? "Hepsi geçti." : $"{failed} sınama kaldı.");
 }
+catch (Exception e)
+{
+    // Zaman aşımının SIGTERM'i de buraya düşer; yakalanmazsa her seferinde çekirdek dökümü bırakır.
+    Console.WriteLine("Yarıda kesildi: " + e.GetType().Name + " " + e.Message);
+    failed++;
+}
 finally
 {
     server.Reset();
