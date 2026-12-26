@@ -3,7 +3,7 @@
  * Original: io.getstream.webrtc.sample.compose.webrtc.sessions.WebRtcSessionManagerImpl
  *
  * Mimir farkları:
- *  - Audio-only (video yok — Sprint #14'te eklenir)
+ *  - Görüntü hattı hep açık; kamera ve ekran aynı hattı sırayla kullanır
  *  - 1-1 peer-bound (room değil)
  *  - State machine (Idle/Outgoing/Incoming/Connecting/Connected/Ended)
  *  - Bizim TURN credentials API'sinden ICE servers fetch
@@ -12,7 +12,11 @@
 package com.aykutcincik.mimir.call.webrtc.session
 
 import android.content.Context
-import com.aykutcincik.mimir.Apis
+import android.content.Intent
+import com.aykutcincik.mimir.call.media.CameraFeed
+import com.aykutcincik.mimir.call.media.ScreenFeed
+import com.aykutcincik.mimir.call.media.retire
+import com.aykutcincik.mimir.call.turnServers
 import com.aykutcincik.mimir.call.webrtc.audio.CallAudioManager
 import com.aykutcincik.mimir.call.webrtc.peer.StreamPeerConnection
 import com.aykutcincik.mimir.call.webrtc.peer.StreamPeerConnectionFactory
@@ -22,26 +26,29 @@ import com.aykutcincik.mimir.call.webrtc.signaling.SignalingCommand
 import com.aykutcincik.mimir.call.webrtc.signaling.SignalingEvent
 import com.aykutcincik.mimir.call.webrtc.utils.taggedLogger
 import com.aykutcincik.mimir.crypto.E2eeException
-import com.aykutcincik.mimir.data.ApiResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.webrtc.AudioSource
 import org.webrtc.AudioTrack
-import org.webrtc.Camera2Enumerator
-import org.webrtc.CameraVideoCapturer
 import org.webrtc.IceCandidate
 import org.webrtc.MediaConstraints
 import org.webrtc.PeerConnection
+import org.webrtc.RtpParameters
+import org.webrtc.RtpSender
 import org.webrtc.SessionDescription
-import org.webrtc.SurfaceTextureHelper
 import org.webrtc.VideoSink
 import org.webrtc.VideoSource
 import org.webrtc.VideoTrack
@@ -63,7 +70,14 @@ class CallSession(
     private val peerConnectionFactory: StreamPeerConnectionFactory,
     private val myUserId: String,
     private val accessToken: String,
+    private val audioManager: CallAudioManager,
+    /** Bildirimli servisi ekran paylaşımı için öne alır; alınmadan sistem yakalamaya izin vermez. */
+    announceScreen: suspend () -> Boolean,
+    private val onNotice: (String) -> Unit,
 ) {
+
+    /** Karşıya giden görüntü. İkisi aynı hattı kullanır; ekran paylaşılırken kamera kapanır. */
+    enum class Shown { NOTHING, CAMERA, SCREEN }
 
     sealed interface State {
         data object Idle : State
@@ -76,23 +90,38 @@ class CallSession(
 
     private val logger by taggedLogger("Mimir.CallSession")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val audioManager = CallAudioManager(context)
 
     private val _state = MutableStateFlow<State>(State.Idle)
     val state: StateFlow<State> = _state.asStateFlow()
 
-    // Kamera açıkken dolu; önizleme bunu çizer.
-    private val _localVideo = MutableStateFlow<VideoTrack?>(null)
-    val localVideo: StateFlow<VideoTrack?> = _localVideo.asStateFlow()
+    private val camera = CameraFeed(context, peerConnectionFactory, 1280, 720, 30) {
+        show(Shown.NOTHING)
+        onNotice("Kamera kapandı: başka bir uygulama kullanıyor olabilir.")
+    }
+    private val screen = ScreenFeed(context, peerConnectionFactory, announceScreen) { show(Shown.NOTHING) }
+
+    /** Kamera açıkken dolu; önizleme bunu çizer. */
+    val localVideo: StateFlow<VideoTrack?> = camera.track
+    val frontCamera: StateFlow<Boolean> = camera.front
+
+    private val _shown = MutableStateFlow(Shown.NOTHING)
+    val shown: StateFlow<Shown> = _shown.asStateFlow()
+
+    private val _muted = MutableStateFlow(false)
+    val muted: StateFlow<Boolean> = _muted.asStateFlow()
+    @Volatile private var held = false
 
     // Karşı tarafın görüntü kanalı; yalnızca kare akarken dolu.
     private val _remoteVideo = MutableStateFlow<VideoTrack?>(null)
     val remoteVideo: StateFlow<VideoTrack?> = _remoteVideo.asStateFlow()
 
-    private var videoSource: VideoSource? = null
-    private var localVideoTrack: VideoTrack? = null
-    private var capturer: CameraVideoCapturer? = null
-    private var captureHelper: SurfaceTextureHelper? = null
+    // Kamera ve ekran kapalıyken hatta duran, hiç kare üretmeyen kanal.
+    private var idleSource: VideoSource? = null
+    private var idleTrack: VideoTrack? = null
+    private var videoSender: RtpSender? = null
+    private val showLock = Mutex()
+    private val setupLock = Mutex()
+    private var setupJob: Job? = null
     private var remoteVideoTrack: VideoTrack? = null
     private var remoteFrameWatch: Job? = null
     private val lastRemoteFrameAt = AtomicLong(0)
@@ -101,8 +130,6 @@ class CallSession(
     private var audioSource: AudioSource? = null
     private var localAudioTrack: AudioTrack? = null
     private var peerConnection: StreamPeerConnection? = null
-    private var pendingPeerId: String? = null
-    private var iceServersLoaded = false
     private var outgoingTimeoutJob: Job? = null
     private var connectTimeoutJob: Job? = null
     private var disconnectGraceJob: Job? = null
@@ -146,14 +173,14 @@ class CallSession(
         }
         resetIceBuffers()
         _state.value = State.Outgoing(peerId, peerUsername)
-        scope.launch { doOutgoing(peerId) }
+        setupJob = scope.launch { doOutgoing(peerId) }
     }
 
     fun acceptIncoming() {
         val incoming = _state.value as? State.Incoming ?: return
         signalingClient.accept(incoming.peerId)
         _state.value = State.Connecting(incoming.peerId, incoming.peerUsername)
-        scope.launch { doAnswer(incoming.peerId, incoming.sdpOffer) }
+        setupJob = scope.launch { doAnswer(incoming.peerId, incoming.sdpOffer) }
     }
 
     fun rejectIncoming() {
@@ -177,42 +204,66 @@ class CallSession(
     }
 
     fun setMuted(muted: Boolean) {
-        runCatching { localAudioTrack?.setEnabled(!muted) }
+        _muted.value = muted
+        applyMute()
     }
 
-    /** Kamerayı aç/kapat. Yeniden anlaşma gerekmez: kanal baştan kurulu, yalnızca yakalama başlar/durur. */
-    fun setCameraEnabled(on: Boolean) {
-        val source = videoSource ?: return
-        if (on) {
-            if (capturer == null) {
-                val enumerator = Camera2Enumerator(context)
-                val names = enumerator.deviceNames
-                val name = names.firstOrNull { enumerator.isFrontFacing(it) } ?: names.firstOrNull() ?: return
-                val helper = SurfaceTextureHelper.create("MimirCapture", peerConnectionFactory.eglBaseContext)
-                captureHelper = helper
-                capturer = enumerator.createCapturer(name, null).also {
-                    it.initialize(helper, context, source.capturerObserver)
+    /** Telefon görüşmesi araya girince ses iki yönde de durur; seçilen sessizlik durumu bozulmaz. */
+    fun setHeld(held: Boolean) {
+        if (this.held == held) return
+        this.held = held
+        applyMute()
+        if (localAudioTrack != null) peerConnectionFactory.setPlaybackMuted(held)
+    }
+
+    private fun applyMute() {
+        runCatching { localAudioTrack?.setEnabled(!_muted.value && !held) }
+    }
+
+    fun setCameraEnabled(on: Boolean) = show(if (on) Shown.CAMERA else Shown.NOTHING)
+    fun switchCamera() = camera.switch()
+    fun shareScreen(permission: Intent) = show(Shown.SCREEN, permission)
+
+    fun stopScreen() {
+        if (_shown.value == Shown.SCREEN) show(Shown.NOTHING)
+    }
+
+    /** Yeniden anlaşma gerekmez: hat baştan kurulu, yalnızca üzerindeki kanal değişir. */
+    private fun show(next: Shown, permission: Intent? = null) {
+        scope.launch {
+            showLock.withLock {
+                val pc = peerConnection
+                if (next == _shown.value || (pc == null && next != Shown.NOTHING)) return@withLock
+                put(null, null)
+                camera.stop()
+                screen.stop()
+                _shown.value = Shown.NOTHING
+                if (next == Shown.NOTHING) return@withLock
+                val feed = if (next == Shown.CAMERA) camera else screen
+                if (next == Shown.SCREEN) screen.permission = permission
+                val started = feed.start()
+                when {
+                    // Açılırken arama bitti: yakalama arkada kalmasın.
+                    peerConnection !== pc -> feed.stop()
+                    !started -> onNotice(if (next == Shown.CAMERA) "Kamera açılamadı." else "Ekran paylaşımı başlatılamadı.")
+                    else -> {
+                        put(feed.track.value, if (next == Shown.SCREEN) RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION else null)
+                        _shown.value = next
+                    }
                 }
             }
-            runCatching { capturer?.startCapture(1280, 720, 30) }
-                .onFailure { logger.e { "camera start fail: ${it.message}" }; return }
-            _localVideo.value = localVideoTrack
-        } else {
-            runCatching { capturer?.stopCapture() }
-            _localVideo.value = null
         }
     }
 
-    fun switchCamera() {
-        runCatching { capturer?.switchCamera(null) }
+    private fun put(track: VideoTrack?, preference: RtpParameters.DegradationPreference?) {
+        val sender = videoSender ?: return
+        runCatching {
+            sender.setTrack(track ?: idleTrack, false)
+            val parameters = sender.parameters
+            parameters.degradationPreference = preference ?: RtpParameters.DegradationPreference.BALANCED
+            sender.setParameters(parameters)
+        }.onFailure { logger.e { "görüntü kanalı değişmedi: ${it.message}" } }
     }
-
-    fun setSpeakerphone(on: Boolean) {
-        audioManager.setSpeakerphone(on)
-    }
-
-    val isSpeakerphoneOn: Boolean
-        get() = audioManager.isSpeakerphoneOn
 
     /** FCM üzerinden gelen offer'ı manuel inject (app dead'ken). */
     fun injectIncomingOffer(callerId: String, callerUsername: String, sdpOffer: String) {
@@ -226,29 +277,25 @@ class CallSession(
     }
 
     fun dispose() {
-        scope.launch { cleanup() }
         scope.cancel()
+        // Kendi kapsamı artık yok; mikrofon ve kamera yine de kapanmalı.
+        CoroutineScope(Dispatchers.Default).launch { cleanup() }
     }
 
     // ──────────────────── Internal flow ────────────────────
 
     private suspend fun doOutgoing(peerId: String) {
         try {
-            val iceServers = ensureIceServers()
-            val pc = createPeer(iceServers, peerId, StreamPeerType.PUBLISHER)
-            adoptPeer(pc, peerId)
-
-            // Audio focus + MODE_IN_COMMUNICATION track eklemeden ÖNCE (GetStream sırası).
-            audioManager.start()
-            attachLocalAudio(pc)
-            attachLocalVideo(pc)
-            audioManager.setSpeakerphone(true)   // call UI default = speakerphone
+            val iceServers = turnServers(accessToken)
+            val pc = open(iceServers, peerId, StreamPeerType.PUBLISHER)
 
             val offer = pc.createOffer().getOrThrow()
             pc.setLocalDescription(offer).getOrThrow()
             signalingClient.send(SignalingCommand.OFFER, peerId, offer.description)
 
             startOutgoingTimeout(peerId)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             logger.e { "outgoing fail: ${e.message}" }
             end(failureText(e))
@@ -257,27 +304,35 @@ class CallSession(
 
     private suspend fun doAnswer(peerId: String, sdpOffer: String) {
         try {
-            val iceServers = ensureIceServers()
-            val pc = createPeer(iceServers, peerId, StreamPeerType.SUBSCRIBER)
-            adoptPeer(pc, peerId)
+            val iceServers = turnServers(accessToken)
+            val pc = open(iceServers, peerId, StreamPeerType.SUBSCRIBER)
             startConnectTimeout()
-
-            // Audio focus + MODE_IN_COMMUNICATION track eklemeden ÖNCE (GetStream sırası).
-            audioManager.start()
-            attachLocalAudio(pc)
-            attachLocalVideo(pc)
-            audioManager.setSpeakerphone(true)   // call UI default = speakerphone
 
             pc.setRemoteDescription(SessionDescription(SessionDescription.Type.OFFER, sdpOffer)).getOrThrow()
             val answer = pc.createAnswer().getOrThrow()
             pc.setLocalDescription(answer).getOrThrow()
             signalingClient.send(SignalingCommand.ANSWER, peerId, answer.description)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             logger.e { "answer fail: ${e.message}" }
             runCatching { signalingClient.send(SignalingCommand.REJECT, peerId, "") }
             end(failureText(e))
         }
     }
+
+    /** Hazırlık sürerken arama kapatıldıysa mikrofon ve bağlantı hiç açılmaz. */
+    private suspend fun open(servers: List<PeerConnection.IceServer>, peerId: String, type: StreamPeerType): StreamPeerConnection =
+        setupLock.withLock {
+            currentCoroutineContext().ensureActive()
+            val pc = createPeer(servers, peerId, type)
+            adoptPeer(pc, peerId)
+            // Ses odağı ve arama modu, mikrofon kanalı eklenmeden önce alınmalı.
+            audioManager.start(this)
+            attachLocalAudio(pc)
+            attachLocalVideo(pc)
+            pc
+        }
 
     private fun failureText(e: Exception): String =
         (e as? E2eeException)?.message ?: "Hata: ${e.message?.take(60) ?: e.javaClass.simpleName}"
@@ -395,23 +450,6 @@ class CallSession(
 
     // ──────────────────── WebRTC plumbing ────────────────────
 
-    private suspend fun ensureIceServers(): List<PeerConnection.IceServer> {
-        // İlk kez TURN creds fetch — sonraki çağrılarda cache'lenir (token süresi içinde geçerli).
-        val r = Apis.call(accessToken).getTurnCredentials()
-        if (r is ApiResult.Success && r.value.urls.isNotEmpty()) {
-            iceServersLoaded = true
-            return r.value.urls.map { url ->
-                PeerConnection.IceServer.builder(url)
-                    .setUsername(r.value.username)
-                    .setPassword(r.value.credential)
-                    .createIceServer()
-            }
-        }
-        // Dış bir STUN sunucusuna düşülmez: kimin aradığını IP adresiyle öğrenirdi.
-        logger.w { "TURN creds unavailable" }
-        return emptyList()
-    }
-
     private fun createPeer(
         iceServers: List<PeerConnection.IceServer>,
         peerId: String,
@@ -419,11 +457,12 @@ class CallSession(
     ): StreamPeerConnection {
         val cfg = PeerConnection.RTCConfiguration(iceServers).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+            // Wi-Fi'dan mobil ağa geçince yeni yollar da denensin.
+            continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
         }
         // Geri çağrı, olayın hangi bağlantıdan geldiğini bilmeli; nesne oluşmadan referans verilemiyor.
         var created: StreamPeerConnection? = null
         return peerConnectionFactory.makePeerConnection(
-            coroutineScope = scope,
             configuration = cfg,
             type = type,
             mediaConstraints = mediaConstraints,
@@ -444,17 +483,17 @@ class CallSession(
         val source = peerConnectionFactory.makeAudioSource(audioConstraints)
         audioSource = source
         val track = peerConnectionFactory.makeAudioTrack(source, "audio${UUID.randomUUID()}")
-        track.setEnabled(true)
         localAudioTrack = track
+        applyMute()
         pc.connection.addTrack(track, listOf("stream0"))
     }
 
     private fun attachLocalVideo(pc: StreamPeerConnection) {
         val source = peerConnectionFactory.makeVideoSource()
-        videoSource = source
+        idleSource = source
         val track = peerConnectionFactory.makeVideoTrack(source, "video${UUID.randomUUID()}")
-        localVideoTrack = track
-        pc.connection.addTrack(track, listOf("stream0"))
+        idleTrack = track
+        videoSender = pc.connection.addTrack(track, listOf("stream0"))
     }
 
     // Karşı taraf kamerayı kapatınca son kare donup kalmasın diye görüntü, kare akışına göre gösterilir.
@@ -544,7 +583,14 @@ class CallSession(
         }
     }
 
-    private fun cleanup() {
+    private suspend fun cleanup() {
+        setupJob?.cancel()
+        setupJob = null
+        setupLock.withLock { closeAudio() }.let { closeVideo(it) }
+    }
+
+    /** Ses ve bağlantı hemen kapanır; dönen iş, artık çizilmeyen nesneleri sonra siler. */
+    private fun closeAudio(): () -> Unit {
         outgoingTimeoutJob?.cancel()
         outgoingTimeoutJob = null
         connectTimeoutJob?.cancel()
@@ -553,27 +599,44 @@ class CallSession(
         disconnectGraceJob = null
         remoteFrameWatch?.cancel()
         remoteFrameWatch = null
-        // Arayüz çizmeyi bıraksın diye akışlar, kaynaklar serbest bırakılmadan önce boşaltılır.
-        _localVideo.value = null
+        // Arayüz çizmeyi bıraksın diye akış, kanal serbest bırakılmadan önce boşaltılır.
         _remoteVideo.value = null
         runCatching { remoteVideoTrack?.removeSink(remoteFrameSink) }
         remoteVideoTrack = null
-        runCatching { capturer?.stopCapture() }
-        runCatching { capturer?.dispose() }
-        capturer = null
-        runCatching { captureHelper?.dispose() }
-        captureHelper = null
-        runCatching { localVideoTrack?.dispose() }
-        runCatching { videoSource?.dispose() }
-        localVideoTrack = null
-        videoSource = null
-        runCatching { localAudioTrack?.dispose() }
-        runCatching { audioSource?.dispose() }
+        val pc = synchronized(iceLock) { peerConnection.also { peerConnection = null } }
+        val microphone = localAudioTrack
+        val source = audioSource
         localAudioTrack = null
         audioSource = null
-        val pc = synchronized(iceLock) { peerConnection.also { peerConnection = null } }
-        runCatching { pc?.connection?.close() }
-        audioManager.stop()
+        runCatching { microphone?.setEnabled(false) }
+        runCatching { pc?.close() }
+        audioManager.stop(this)
+        if (microphone != null) peerConnectionFactory.setPlaybackMuted(false)
+        held = false
+        _muted.value = false
+        return {
+            pc?.connection?.dispose()
+            microphone?.dispose()
+            source?.dispose()
+        }
+    }
+
+    private suspend fun closeVideo(rest: () -> Unit) {
+        showLock.withLock {
+            camera.stop()
+            screen.stop()
+            _shown.value = Shown.NOTHING
+            videoSender = null
+            val idle = idleTrack
+            val idleInput = idleSource
+            idleTrack = null
+            idleSource = null
+            retire {
+                rest()
+                idle?.dispose()
+                idleInput?.dispose()
+            }
+        }
     }
 
     private fun currentPeerId(): String? = when (val s = _state.value) {

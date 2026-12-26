@@ -10,7 +10,6 @@ package com.aykutcincik.mimir.call.webrtc.peer
 import android.content.Context
 import android.os.Build
 import com.aykutcincik.mimir.call.webrtc.utils.taggedLogger
-import kotlinx.coroutines.CoroutineScope
 import org.webrtc.AudioSource
 import org.webrtc.AudioTrack
 import org.webrtc.DefaultVideoDecoderFactory
@@ -36,14 +35,15 @@ class StreamPeerConnectionFactory(private val context: Context) {
     private val videoDecoderFactory by lazy { DefaultVideoDecoderFactory(eglBaseContext) }
     private val videoEncoderFactory by lazy { DefaultVideoEncoderFactory(eglBaseContext, true, true) }
 
-    /**
-     * Varsayılan RTCConfiguration — STUN/TURN servers ICE candidate setup için.
-     * CallSession bunu kendi config'iyle override edebilir (Mimir TURN credentials API).
-     */
-    val rtcConfig: PeerConnection.RTCConfiguration = PeerConnection.RTCConfiguration(
-        arrayListOf(PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer())
-    ).apply {
-        sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+    private lateinit var audio: JavaAudioDeviceModule
+
+    /** Grup araması birebir aramayla aynı motoru kullanır. */
+    val peers: PeerConnectionFactory get() = factory
+
+    /** Hoparlöre giden ses; aramalar sürerken bile kesilebilir. */
+    fun setPlaybackMuted(muted: Boolean) {
+        factory
+        audio.setSpeakerMute(muted)
     }
 
     private val factory: PeerConnectionFactory by lazy {
@@ -72,13 +72,13 @@ class StreamPeerConnectionFactory(private val context: Context) {
                     .also {
                         it.setMicrophoneMute(false)
                         it.setSpeakerMute(false)
+                        audio = it
                     }
             )
             .createPeerConnectionFactory()
     }
 
     fun makePeerConnection(
-        coroutineScope: CoroutineScope,
         configuration: PeerConnection.RTCConfiguration,
         type: StreamPeerType,
         mediaConstraints: MediaConstraints,
@@ -90,7 +90,6 @@ class StreamPeerConnectionFactory(private val context: Context) {
         onIceConnectionState: ((PeerConnection.IceConnectionState) -> Unit)? = null,
     ): StreamPeerConnection {
         val wrapper = StreamPeerConnection(
-            coroutineScope = coroutineScope,
             type = type,
             mediaConstraints = mediaConstraints,
             onStreamAdded = onStreamAdded,
@@ -112,7 +111,7 @@ class StreamPeerConnectionFactory(private val context: Context) {
     fun makeAudioTrack(source: AudioSource, trackId: String): AudioTrack =
         factory.createAudioTrack(trackId, source)
 
-    fun makeVideoSource(): VideoSource = factory.createVideoSource(false)
+    fun makeVideoSource(screencast: Boolean = false): VideoSource = factory.createVideoSource(screencast)
 
     fun makeVideoTrack(source: VideoSource, trackId: String): VideoTrack =
         factory.createVideoTrack(trackId, source)
