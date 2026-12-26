@@ -25,22 +25,44 @@ fn no_vault(e: keyring::Error) -> String {
     format!("Bilgisayarın parola kasasına ulaşılamadı. Linux'ta GNOME Keyring ya da KWallet açık olmalı. ({e})")
 }
 
+// KWallet metin olmayan sırrı reddediyor; anahtar bu yüzden onaltılık yazılır.
+fn to_hex(key: &[u8; 32]) -> String {
+    key.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn from_hex(text: &str) -> Option<[u8; 32]> {
+    if text.len() != 64 || !text.is_ascii() {
+        return None;
+    }
+    let mut key = [0; 32];
+    for (i, byte) in key.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&text[i * 2..i * 2 + 2], 16).ok()?;
+    }
+    Some(key)
+}
+
 pub fn open(app: &AppHandle) -> Result<Store, String> {
     let path = file(app)?;
     let entry = entry()?;
-    let key: [u8; 32] = match entry.get_secret() {
-        Ok(secret) => secret.try_into().map_err(|_| "Kasadaki anahtar bozuk.".to_owned())?,
+    let saved = match entry.get_password() {
+        Ok(text) => from_hex(&text),
+        Err(keyring::Error::NoEntry) => None,
+        Err(e) if path.exists() => return Err(no_vault(e)),
+        Err(keyring::Error::BadEncoding(_)) => None,
+        Err(e) => return Err(no_vault(e)),
+    };
+    let key = match saved {
+        Some(key) => key,
         // Eski kaydın üstüne yeni anahtarla yazmak onu sessizce kullanılmaz ederdi.
-        Err(keyring::Error::NoEntry) if path.exists() => {
+        None if path.exists() => {
             return Err("Mesajların anahtarı parola kasasında bulunamadı. Kasa silinmişse eski mesajlar açılamaz.".into())
         }
-        Err(keyring::Error::NoEntry) => {
+        None => {
             let mut key = [0; 32];
             getrandom::fill(&mut key).map_err(|e| e.to_string())?;
-            entry.set_secret(&key).map_err(no_vault)?;
+            entry.set_password(&to_hex(&key)).map_err(no_vault)?;
             key
         }
-        Err(e) => return Err(no_vault(e)),
     };
     Store::open(&path, key).map_err(|e| e.to_string())
 }

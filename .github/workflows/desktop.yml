@@ -1,7 +1,16 @@
 name: desktop
 
-# PR'da derler; elle "release" ile çalıştırılınca sunucuda ve GitHub'da yayınlar, eski sürümleri kapatır.
+# PR'da derler; main'e girince ya da elle "release" ile sunucuda ve GitHub'da yayınlar, eski sürümleri kapatır.
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'desktop/**'
+      - '!desktop/e2e.sh'
+      - '!desktop/core/tests/**'
+      - '!desktop/core/examples/**'
+      - 'crypto/**'
+      - '.github/workflows/desktop.yml'
   pull_request:
     paths:
       - 'desktop/**'
@@ -17,6 +26,13 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: desktop-${{ github.event_name == 'pull_request' && github.ref || 'prod' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PUBLISH: ${{ github.event_name == 'push' || inputs.release == true }}
+
 jobs:
   build:
     strategy:
@@ -31,6 +47,13 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+      # Aynı numarayla çıkan paket açık uygulamalara güncelleme olarak görünmezdi.
+      - name: Release version
+        if: env.PUBLISH == 'true'
+        shell: bash
+        run: |
+          perl -pi -e 's/^(version = "\d+\.\d+)\.\d+"/$1.$ENV{GITHUB_RUN_NUMBER}"/' desktop/app/Cargo.toml desktop/core/Cargo.toml
+          perl -0pi -e 's/(name = "mimir-(?:desktop|client)"\r?\nversion = "\d+\.\d+)\.\d+"/$1.$ENV{GITHUB_RUN_NUMBER}"/g' desktop/Cargo.lock
       - name: Linux packages
         if: runner.os == 'Linux'
         run: |
@@ -72,7 +95,7 @@ jobs:
           retention-days: 7
 
   release:
-    if: github.event_name == 'workflow_dispatch' && inputs.release
+    if: github.event_name == 'push' || inputs.release
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -85,7 +108,7 @@ jobs:
           merge-multiple: true
       - name: Collect
         run: |
-          version=$(jq -r '.packages[]|select(.name=="mimir-desktop").version' <(cargo metadata --no-deps --format-version 1 --manifest-path desktop/Cargo.toml))
+          version=$(grep -oPm1 '^version = "\K\d+\.\d+' desktop/app/Cargo.toml).$GITHUB_RUN_NUMBER
           find out -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.exe' \) -exec mv -t . {} +
           sha256sum *.deb *.rpm *.AppImage *.exe > SHA256SUMS
           echo "version=$version" >> "$GITHUB_ENV"
@@ -116,5 +139,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "pc-v$version" --title "Mimir PC $version" --target "$GITHUB_SHA" \
-            --notes "Linux ve Windows için Mimir. Yazılı sohbet ve uçtan uca şifreli birebir mesajlar; arama yok. Windows dosyası imzasızdır, SmartScreen uyarı gösterir." \
+            --notes "Linux ve Windows için Mimir. Uçtan uca şifreli birebir mesajlar, gruplar, pomodoro odası ve sesli grup araması. Windows dosyası imzasızdır, SmartScreen uyarı gösterir." \
             *.deb *.rpm *.AppImage *.exe SHA256SUMS
