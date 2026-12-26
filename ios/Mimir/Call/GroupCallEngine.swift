@@ -318,6 +318,7 @@ final class GroupCallEngine: ObservableObject {
                 close()
                 // Çağrı bitmeden yeni oturum kurulmasın; araya giren ayrılış geçerli kalır.
                 Task { if !engine.state.ended, engine.round == nil { await engine.enter(again: true) } }
+            case .replaced: engine.finish("Aramaya başka bir cihazından girdin, burada kapandı.")
             case .end: engine.finish("Bağlantı uzun süre gelmedi, arama kapandı.")
             case .changed: publish()
             }

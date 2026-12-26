@@ -288,6 +288,14 @@ final class GroupCallEngineTests: XCTestCase {
         XCTAssertEqual(engine.state.reason, "Sunucuya ulaşılamadı.")
     }
 
+    func testBaskaCihazdanGirilenAramaGeriDonmez() async {
+        let engine = await joined(.replaced)
+        engine.roster([])
+        XCTAssertTrue(engine.state.ended && media.closed)
+        XCTAssertEqual(engine.state.reason, "Aramaya başka bir cihazından girdin, burada kapandı.")
+        XCTAssertEqual(rules.count, 1)
+    }
+
     func testTelefonGorusmesiSecilenSessizligiBozmaz() async {
         let engine = await joined()
         engine.setHeld(true)

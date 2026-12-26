@@ -94,6 +94,7 @@ enum CallAction: Decodable, Equatable {
     case stop(CallSource)
     case refused(CallSource, code: String)
     case rejoin
+    case replaced
     case end
     case changed
 
@@ -122,6 +123,7 @@ enum CallAction: Decodable, Equatable {
         case "stop": self = .stop(try source())
         case "refused": self = .refused(try source(), code: try text(.code))
         case "rejoin": self = .rejoin
+        case "replaced": self = .replaced
         case "end": self = .end
         case "changed": self = .changed
         default:
