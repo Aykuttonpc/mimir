@@ -6,13 +6,15 @@ using Mimir.Api.Services.Conversations;
 namespace Mimir.Api.Services.Calls;
 
 /// <summary>
-/// Grup araması: ses herkesin arasında doğrudan akar, sunucu yalnızca kimin aramada olduğunu tutar
+/// Grup araması: ses ve görüntü herkesin arasında doğrudan akar, sunucu yalnızca kimin aramada olduğunu tutar
 /// ve şifreli bağlantı kurma mesajlarını taşır. Kayıt tutulmaz.
 /// </summary>
 public class GroupCallService(IHubContext<DmHub> hub, IServiceScopeFactory scopes)
 {
     /// <summary> Herkes herkese ses gönderir; daha fazlası telefonların yükleme hızını aşar. </summary>
     public const int MaxParticipants = 8;
+    /// <summary> Kamera açan, görüntüsünü herkese ayrı ayrı gönderir. </summary>
+    public const int MaxCameras = 4;
     private static readonly TimeSpan Lease = TimeSpan.FromSeconds(50);
 
     private sealed record Entry(GroupCallParticipantDto Info, DateTime SeenAt);
@@ -34,25 +36,41 @@ public class GroupCallService(IHubContext<DmHub> hub, IServiceScopeFactory scope
             // Aynı kişi başka cihazdan girerse eskisinin yerini alır.
             list.RemoveAll(e => e.Info.UserId == user);
             if (list.Count >= MaxParticipants) return (null, false);
-            list.Add(new Entry(new GroupCallParticipantDto(user, username, session, false), DateTime.UtcNow));
+            list.Add(new Entry(new GroupCallParticipantDto(user, username, session, false, false, false), DateTime.UtcNow));
         }
         return (await AnnounceAsync(conversation), opened);
     }
 
-    /// <summary> Oturum artık aramada değilse false; istemci yeniden katılmalıdır. </summary>
-    public async Task<bool> BeatAsync(Guid conversation, Guid user, Guid session, bool muted)
+    /// <summary>
+    /// Süreyi yeniler; kamera ve ekran burada istenir. Yer yoksa ötekiler işlenir, Refused dolar.
+    /// Oturum artık aramada değilse State null; istemci yeniden katılmalıdır.
+    /// </summary>
+    public async Task<(GroupCallStateDto? State, string? Refused)> BeatAsync(Guid conversation, Guid user, Guid session, GroupCallBeatRequest req)
     {
         bool changed;
+        string? refused = null;
         lock (_calls)
         {
-            if (!_calls.TryGetValue(conversation, out var list)) return false;
+            if (!_calls.TryGetValue(conversation, out var list)) return (null, null);
             var i = list.FindIndex(e => e.Info.UserId == user && e.Info.SessionId == session);
-            if (i < 0) return false;
-            changed = list[i].Info.Muted != muted;
-            list[i] = new Entry(list[i].Info with { Muted = muted }, DateTime.UtcNow);
+            if (i < 0) return (null, null);
+            var old = list[i].Info;
+            var next = old with { Muted = req.Muted, Camera = req.Camera, Screen = req.Screen };
+            if (next.Screen && !old.Screen && list.Exists(e => e.Info.Screen))
+            {
+                refused = "screen_busy";
+                next = next with { Screen = false };
+            }
+            if (next.Camera && !old.Camera && list.Count(e => e.Info.Camera) >= MaxCameras)
+            {
+                refused = "camera_full";
+                next = next with { Camera = false };
+            }
+            changed = next != old;
+            list[i] = new Entry(next, DateTime.UtcNow);
         }
-        if (changed) await AnnounceAsync(conversation);
-        return true;
+        var state = changed ? await AnnounceAsync(conversation) : new GroupCallStateDto(conversation, Participants(conversation));
+        return (state, refused);
     }
 
     public Task LeaveAsync(Guid conversation, Guid user, Guid session) =>

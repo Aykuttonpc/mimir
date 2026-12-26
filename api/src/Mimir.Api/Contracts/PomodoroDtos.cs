@@ -54,8 +54,8 @@ public record PomodoroCheerEvent(Guid ConversationId, Guid UserId, string Userna
 /// <summary> Bildirim metni; aynısı push ile uyanan telefona da verilir. </summary>
 public record RoomNoticeDto(Guid ConversationId, string Kind, string Title, string Text, long AtMs);
 
-public record GroupCallParticipantDto(Guid UserId, string Username, Guid SessionId, bool Muted);
+public record GroupCallParticipantDto(Guid UserId, string Username, Guid SessionId, bool Muted, bool Camera, bool Screen);
 public record GroupCallStateDto(Guid ConversationId, List<GroupCallParticipantDto> Participants);
-public record GroupCallBeatRequest(bool Muted);
+public record GroupCallBeatRequest(bool Muted, bool Camera = false, bool Screen = false);
 public record GroupCallSignalRequest(Guid ToSessionId, [Required] string Payload);
 public record GroupCallSignalEvent(Guid ConversationId, Guid FromUserId, Guid FromSessionId, Guid ToSessionId, string Payload);

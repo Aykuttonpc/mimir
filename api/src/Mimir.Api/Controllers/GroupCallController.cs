@@ -13,7 +13,7 @@ using Mimir.Api.Services.Pomodoro;
 
 namespace Mimir.Api.Controllers;
 
-/// <summary> Grup araması. Oturum kimliğini istemci üretir; ses sunucudan geçmez. </summary>
+/// <summary> Grup araması. Oturum kimliğini istemci üretir; ses ve görüntü sunucudan geçmez. </summary>
 [ApiController]
 [Route("api/groups/{id:guid}/call")]
 [Authorize]
@@ -46,11 +46,13 @@ public class GroupCallController(
     }
 
     [HttpPut("{session:guid}")]
+    [EnableRateLimiting("call-beat")]
     public async Task<IActionResult> Beat(Guid id, Guid session, [FromBody] GroupCallBeatRequest req, CancellationToken ct)
     {
-        if (!await calls.BeatAsync(id, Me, session, req.Muted)) return NotFound();
+        var (state, refused) = await calls.BeatAsync(id, Me, session, req);
+        if (state is null) return NotFound();
         await rooms.SeenAsync(id, Me, ct);
-        return Ok(new GroupCallStateDto(id, calls.Participants(id)));
+        return refused is null ? Ok(state) : Conflict(new { error = refused, max = GroupCallService.MaxCameras });
     }
 
     [HttpDelete("{session:guid}")]
