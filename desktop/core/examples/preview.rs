@@ -23,7 +23,17 @@ const BRIDGE: &str = r#"window.__TAURI__ = {
       await new Promise((r) => setTimeout(r, 300));
     }
   } },
-};"#;
+};
+// Telefon kabuğu: /room.html#{"me":{"id":…},"id":…,"title":…,"pomodoro":true}
+if (location.pathname === '/room.html') window.MimirNative = { post: async (text) => {
+  const { id, command, args } = JSON.parse(text);
+  if (command === 'ready') {
+    Phone.open(JSON.parse(decodeURIComponent(location.hash.slice(1))));
+    window.__TAURI__.event.listen('update', ({ payload }) => Phone.push(payload));
+  } else if (id) {
+    Phone.reply(id, await (await fetch('/call', { method: 'POST', body: JSON.stringify({ command, args }) })).json());
+  }
+} };"#;
 
 fn main() {
     let port = std::env::args().nth(1).unwrap_or_else(|| "5180".into());
@@ -82,9 +92,12 @@ fn serve(mut stream: TcpStream, client: &Client, updates: &Mutex<Vec<Value>>) ->
         "/bridge.js" => ("text/javascript", BRIDGE.to_owned()),
         name if name.ends_with(".css") => ("text/css", std::fs::read_to_string(format!("{ui}{name}")).ok()?),
         name if name.ends_with(".js") => ("text/javascript", std::fs::read_to_string(format!("{ui}{name}")).ok()?),
-        _ => {
-            let page = std::fs::read_to_string(format!("{ui}/index.html")).ok()?;
-            ("text/html", page.replace("<script src=\"dom.js\">", "<script src=\"bridge.js\"></script><script src=\"dom.js\">"))
+        name => {
+            let name = if name == "/room.html" { name } else { "/index.html" };
+            let page = std::fs::read_to_string(format!("{ui}{name}")).ok()?;
+            ("text/html", page.replace("<script src=\"dom.js\">", "<script src=\"bridge.js\"></script><script src=\"dom.js\">")
+                // Uygulamada köprü yerel; burada ağdan geçiyor.
+                .replace("default-src 'none'", "default-src 'none'; connect-src 'self'"))
         }
     };
     write!(
