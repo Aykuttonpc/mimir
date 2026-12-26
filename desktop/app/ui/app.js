@@ -129,6 +129,7 @@ $('problem-reset').addEventListener('click', () => {
 async function enter() {
   show('app');
   state.conversations = await call('conversations');
+  await voice.resume();
   renderList();
   loadPeople();
 }

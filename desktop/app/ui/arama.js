@@ -33,7 +33,7 @@ function toggle(click, className = '') {
     node.className = `mic ${className}${off ? ' off' : ''}${on ? ' on' : ''}`;
     node.ariaBusy = String(busy);
     node.title = node.ariaLabel = label;
-    node.replaceChildren(drawn('arama', off ? path + CROSSED : path), ...(bare ? [] : [label]));
+    node.replaceChildren(drawn('arama', off ? path + CROSSED : path), ...(bare ? [] : [el('span', { textContent: label })]));
     return node;
   };
   return node;
@@ -45,10 +45,10 @@ class VoiceCall {
     const act = (work) => async () => { try { await work(); } catch (e) { this.warn(message(e)); } };
 
     this.mic = [0, 1, 2].map(() => toggle(() => this.toggleMute()));
-    this.camera = [0, 1].map(() => toggle(act(() => this.toggleCamera())));
+    this.camera = [0, 1].map((i) => toggle(act(() => this.toggleCamera()), i ? 'bare' : ''));
     this.share = toggle(act(() => this.toggleShare()));
     this.tune = toggle(act(() => this.settings()), 'bare').set('Mikrofon, hoparlör ve kamera seç', TUNE, { bare: true });
-    this.exit = [0, 1].map((i) => el('button', { className: 'danger', textContent: i ? 'Ayrıl' : 'Aramadan ayrıl', on: { click: () => this.leave() } }));
+    this.exit = [0, 1].map(() => el('button', { className: 'danger', textContent: 'Ayrıl', title: 'Aramadan ayrıl', on: { click: () => this.leave() } }));
     this.enter = el('button', { className: 'primary', on: { click: act(() => this.join(this.at.id, this.at.title)) } });
     this.voices = el('div', { className: 'voices' });
     this.note = el('p', { className: 'error', role: 'alert' });
@@ -64,12 +64,13 @@ class VoiceCall {
     this.sharing = el('div', { className: 'sharing' }, drawn('arama', SCREEN), this.sharingText,
       el('button', { textContent: 'Paylaşımı durdur', on: { click: () => this.voice('stopShare') } }));
 
-    this.big = el('div', { className: 'big' });
+    this.big = el('div', { className: 'main' });
     this.strip = el('div', { className: 'strip' });
     this.caption = el('span', { className: 'caption' });
     this.wide = toggle(() => this.fullscreen(!this.full));
-    this.stage = el('section', { className: 'stage', ariaLabel: 'Aramadaki görüntüler' }, this.big, this.strip,
+    this.stage = el('section', { className: 'callstage', ariaLabel: 'Aramadaki görüntüler' }, this.big, this.strip,
       el('div', { className: 'stagebar' }, this.caption, this.mic[2], this.wide));
+    this.stage.hidden = true;
     this.said = el('p', { className: 'unseen', role: 'status' });
 
     document.addEventListener('visibilitychange', () => this.look());
@@ -200,7 +201,7 @@ class VoiceCall {
     const mic = on?.muted ? 'Mikrofonu aç' : 'Mikrofonu kapat';
     for (const button of this.mic) { button.set(mic, MIC, { off: on?.muted }); button.disabled = !on; }
     const lit = on?.camera || on?.cameraPending;
-    for (const button of this.camera) { button.set(lit ? 'Kamerayı kapat' : 'Kamerayı aç', CAMERA, { on: lit, busy: on?.cameraPending }); button.disabled = !on; }
+    this.camera.forEach((button, i) => { button.set(lit ? 'Kamerayı kapat' : 'Kamerayı aç', CAMERA, { on: lit, busy: on?.cameraPending, bare: i > 0 }); button.disabled = !on; });
     this.camera[1].hidden = !lit;
     const shares = on?.screen || on?.screenPending;
     this.share.set(on?.screenPending && !on.screen ? 'Paylaşımdan vazgeç' : shares ? 'Paylaşımı durdur' : 'Ekran paylaş', SCREEN, { on: shares, busy: on?.screenPending });
