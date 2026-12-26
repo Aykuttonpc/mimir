@@ -45,7 +45,7 @@ class FriendsApi(
                 if (response.status.value == 426) onVersionGate()
             }
         }
-    }
+    }.withTokenRenewal()
 
     // ─────────── /me ───────────
 

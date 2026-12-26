@@ -52,6 +52,7 @@ public class KeysController : ControllerBase
             if (existing.UserId != me || existing.Ed25519Key != ed)
                 return Conflict(new { error = "key_in_use" });
             existing.Label = label;
+            existing.Signature = req.Signature;
             existing.LastSeenAt = now;
             await _db.SaveChangesAsync(ct);
             return Ok(await ToOwnDto(existing, ct));
@@ -63,7 +64,7 @@ public class KeysController : ControllerBase
         var device = new CryptoDevice
         {
             UserId = me, Curve25519Key = curve, Ed25519Key = ed, Label = label,
-            CreatedAt = now, LastSeenAt = now,
+            Signature = req.Signature, CreatedAt = now, LastSeenAt = now,
         };
         _db.CryptoDevices.Add(device);
         await _db.SaveChangesAsync(ct);
@@ -94,6 +95,30 @@ public class KeysController : ControllerBase
             .Where(d => d.Id == deviceId && d.UserId == me)
             .ExecuteDeleteAsync(ct);
         return removed == 0 ? NotFound() : NoContent();
+    }
+
+    // POST /api/keys/devices/{deviceId}/approval — yeni cihazımı eski bir cihazım onayladı
+    [HttpPost("devices/{deviceId:guid}/approval")]
+    [EnableRateLimiting("keys-write")]
+    public async Task<IActionResult> ApproveDevice(
+        Guid deviceId, [FromBody] ApproveDeviceRequest req, CancellationToken ct)
+    {
+        var me = CurrentUserId;
+        var approver = req.Ed25519.TrimEnd('=');
+        var device = await _db.CryptoDevices.FirstOrDefaultAsync(d => d.Id == deviceId && d.UserId == me, ct);
+        if (device is null) return NotFound();
+
+        if (device.Ed25519Key == approver ||
+            !await _db.CryptoDevices.AnyAsync(d => d.UserId == me && d.Ed25519Key == approver, ct))
+            return BadRequest(new { error = "unknown_approver" });
+        if (!Ed25519Verifier.Verify(approver,
+                $"mimir-approve:{me}:{device.Curve25519Key}:{device.Ed25519Key}", req.Signature))
+            return BadRequest(new { error = "invalid_signature" });
+
+        device.ApprovedByEd25519 = approver;
+        device.ApprovalSignature = req.Signature;
+        await _db.SaveChangesAsync(ct);
+        return NoContent();
     }
 
     // POST /api/keys/devices/{deviceId}/one-time-keys — imzalı tek kullanımlık anahtar yükle
@@ -166,9 +191,11 @@ public class KeysController : ControllerBase
         if (!await CanSeeKeysOf(userId, ct)) return NotFound();
 
         var devices = await _db.CryptoDevices.AsNoTracking()
-            .Where(d => d.UserId == userId)
+            .Where(d => d.UserId == userId && d.Signature != null)
             .OrderBy(d => d.CreatedAt)
-            .Select(d => new CryptoDeviceDto(d.Id, d.UserId, d.Curve25519Key, d.Ed25519Key, d.Label, d.CreatedAt))
+            .Select(d => new CryptoDeviceDto(d.Id, d.UserId, d.Curve25519Key, d.Ed25519Key, d.Label, d.CreatedAt,
+                d.Signature!,
+                d.ApprovedByEd25519 == null ? null : new ApprovedByDto(d.ApprovedByEd25519, d.ApprovalSignature!)))
             .ToListAsync(ct);
         return Ok(devices);
     }

@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Mimir.Api.Contracts;
 using Mimir.Api.Data;
 using Mimir.Api.Domain;
+using Mimir.Api.Services.Calls;
 using Mimir.Api.Services.Conversations;
 using Mimir.Api.Services.Presence;
 using Mimir.Api.Services.Push;
@@ -22,28 +23,28 @@ namespace Mimir.Api.Hubs;
 public class DmHub : Hub
 {
     private readonly MimirDbContext _db;
-    private readonly IMessageCrypto _crypto;
     private readonly IConversationService _convs;
     private readonly IFriendshipChecker _friends;
     private readonly PresenceTracker _presence;
     private readonly IPushDispatcher _push;
+    private readonly PendingCallStore _calls;
     private readonly ILogger<DmHub> _logger;
 
     public DmHub(
         MimirDbContext db,
-        IMessageCrypto crypto,
         IConversationService convs,
         IFriendshipChecker friends,
         PresenceTracker presence,
         IPushDispatcher push,
+        PendingCallStore calls,
         ILogger<DmHub> logger)
     {
         _db = db;
-        _crypto = crypto;
         _convs = convs;
         _friends = friends;
         _presence = presence;
         _push = push;
+        _calls = calls;
         _logger = logger;
     }
 
@@ -118,47 +119,6 @@ public class DmHub : Hub
     }
 
     /// <summary>
-    /// Conversation'a real-time mesaj gönder. Üye olmayan reddedilir.
-    /// Server'da encrypt, conv group'una broadcast, offline üyelere FCM.
-    /// </summary>
-    public async Task SendMessage(string conversationId, string plaintext)
-    {
-        var me = CurrentUserId;
-        if (!Guid.TryParse(conversationId, out var convId))
-            throw new HubException("invalid_conversation_id");
-        if (string.IsNullOrWhiteSpace(plaintext))
-            throw new HubException("empty_content");
-        if (plaintext.Length > 4000)
-            throw new HubException("content_too_long");
-
-        if (await _convs.GetActiveMemberAsync(convId, me) is null)
-            throw new HubException("not_member");
-
-        var cipher = _crypto.Encrypt(plaintext);
-        var msg = new Message
-        {
-            ConversationId = convId,
-            SenderId = me,
-            Iv = cipher.Iv,
-            Ciphertext = cipher.Ciphertext,
-            Tag = cipher.Tag,
-        };
-        _db.Messages.Add(msg);
-        await _convs.QueueDeliveryAsync(msg.Id, convId, exceptUserId: null);
-        await _db.SaveChangesAsync();
-        await _convs.TouchActivityAsync(convId);
-
-        var dto = new MessageDto(msg.Id, convId, me, plaintext, msg.CreatedAt, null, null);
-        await Clients.Group($"conv-{convId}").SendAsync("MessageReceived", dto);
-
-        var memberIds = await _convs.GetMemberIdsAsync(convId);
-        foreach (var memberId in memberIds.Where(id => id != me))
-        {
-            await _push.SendNewMessageSignalAsync(memberId, me, convId);
-        }
-    }
-
-    /// <summary>
     /// Conversation'ı şu ana kadar okunmuş işaretle. LastReadAt user'a özgü.
     /// </summary>
     public async Task MarkConversationRead(string conversationId)
@@ -193,7 +153,8 @@ public class DmHub : Hub
     }
 
     // ──────────────── WebRTC voice call signaling (Sprint #12 — DM only) ────────────────
-    // Ephemeral — DB'ye HİÇBİR şey yazılmaz. Pure SignalR pass-through.
+    // Teklif, cevap ve ağ adresleri cihazlar arasında şifreli gider; sunucu yalnızca taşır.
+    // Cevaplanmamış teklif, uyandırılan telefon alabilsin diye kısa süre Redis'te bekler.
     // Friendship gating (ADR-016): sadece arkadaşlar birbirini arayabilir.
 
     public async Task OfferCall(string toUserId, string sdpOffer)
@@ -203,36 +164,57 @@ public class DmHub : Hub
         if (me == toGuid) throw new HubException("cannot_call_self");
         if (!await _friends.AreAcceptedAsync(me, toGuid)) throw new HubException("not_friends");
 
+        RequireSealed(sdpOffer);
+
         var callerUsername = await _db.Users.AsNoTracking()
             .Where(u => u.Id == me).Select(u => u.Username).FirstOrDefaultAsync() ?? "";
 
-        await Clients.Group($"user-{toGuid}")
-            .SendAsync("IncomingCall", new IncomingCallEvent(me, callerUsername, sdpOffer ?? ""));
+        var offer = new IncomingCallEvent(me, callerUsername, sdpOffer);
+        await _calls.SaveAsync(toGuid, offer);
+        await Clients.Group($"user-{toGuid}").SendAsync("IncomingCall", offer);
+        await _push.SendIncomingCallSignalAsync(toGuid);
+    }
 
-        // App kapalıysa SignalR group'a üye değil — FCM ile cihazı uyandır + SDP payload'da.
-        await _push.SendIncomingCallSignalAsync(toGuid, me, callerUsername, sdpOffer ?? "");
+    private static void RequireSealed(string? payload)
+    {
+        if (!MessageLimits.IsSealed(payload)) throw new HubException("encryption_required");
+        if (payload!.Length > MessageLimits.MaxContentLength) throw new HubException("content_too_long");
+    }
+
+    // Aynı hesabın çalmaya devam eden öteki cihazları sussun.
+    private async Task SettleIncomingAsync(Guid me, Guid caller)
+    {
+        await _calls.ClearAsync(me, caller);
+        await Clients.OthersInGroup($"user-{me}").SendAsync("CallHandled", new CallHandledEvent(caller));
     }
 
     public async Task AnswerCall(string toUserId, string sdpAnswer)
     {
         var me = CurrentUserId;
         if (!Guid.TryParse(toUserId, out var toGuid)) throw new HubException("invalid_user_id");
+        if (!await _friends.AreAcceptedAsync(me, toGuid)) throw new HubException("not_friends");
+        RequireSealed(sdpAnswer);
+        await SettleIncomingAsync(me, toGuid);
         await Clients.Group($"user-{toGuid}")
-            .SendAsync("CallAnswered", new CallAnsweredEvent(me, sdpAnswer ?? ""));
+            .SendAsync("CallAnswered", new CallAnsweredEvent(me, sdpAnswer));
     }
 
     public async Task SendIceCandidate(string toUserId, string candidate)
     {
         var me = CurrentUserId;
         if (!Guid.TryParse(toUserId, out var toGuid)) return;
+        if (!await _friends.AreAcceptedAsync(me, toGuid)) return;
+        RequireSealed(candidate);
         await Clients.Group($"user-{toGuid}")
-            .SendAsync("IceCandidate", new IceCandidateEvent(me, candidate ?? ""));
+            .SendAsync("IceCandidate", new IceCandidateEvent(me, candidate));
     }
 
     public async Task RejectCall(string toUserId)
     {
         var me = CurrentUserId;
         if (!Guid.TryParse(toUserId, out var toGuid)) return;
+        if (!await _friends.AreAcceptedAsync(me, toGuid)) return;
+        await SettleIncomingAsync(me, toGuid);
         await Clients.Group($"user-{toGuid}")
             .SendAsync("CallRejected", new CallSimpleEvent(me));
     }
@@ -241,6 +223,9 @@ public class DmHub : Hub
     {
         var me = CurrentUserId;
         if (!Guid.TryParse(toUserId, out var toGuid)) return;
+        if (!await _friends.AreAcceptedAsync(me, toGuid)) return;
+        // Arayan vazgeçtiyse karşıda bekleyen teklif de geçersizdir.
+        await _calls.ClearAsync(toGuid, me);
         await Clients.Group($"user-{toGuid}")
             .SendAsync("CallEnded", new CallSimpleEvent(me));
     }

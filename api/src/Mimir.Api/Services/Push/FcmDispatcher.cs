@@ -45,28 +45,15 @@ public class FcmDispatcher : IPushDispatcher
         // Yalnızca "uyan" işareti: kimden, hangi sohbetten olduğu bildirim sağlayıcısına verilmez.
         // Cihaz uyanınca bekleyen mesajlarını kendi sunucumuzdan çeker.
         var data = new Dictionary<string, string> { ["type"] = "newMessage" };
-        return SendInternalAsync(recipientUserId, data, includeSenderUsername: false, senderForUsername: Guid.Empty, ct);
+        return SendInternalAsync(recipientUserId, data, ct);
     }
 
-    public Task SendIncomingCallSignalAsync(Guid recipientUserId, Guid callerUserId, string callerUsername, string sdpOffer, CancellationToken ct = default)
-    {
-        // SDP offer payload'a giriyor — app uyandığında SignalR'a bağlanmayı beklemeden
-        // CallManager state Incoming'e geçer (FCM kaçma senaryosu için).
-        var data = new Dictionary<string, string>
-        {
-            ["type"] = "callOffer",
-            ["callerUserId"] = callerUserId.ToString(),
-            ["callerUsername"] = callerUsername,
-            ["sdpOffer"] = sdpOffer,
-        };
-        return SendInternalAsync(recipientUserId, data, includeSenderUsername: false, senderForUsername: Guid.Empty, ct);
-    }
+    public Task SendIncomingCallSignalAsync(Guid recipientUserId, CancellationToken ct = default) =>
+        SendInternalAsync(recipientUserId, new Dictionary<string, string> { ["type"] = "callOffer" }, ct);
 
     private async Task SendInternalAsync(
         Guid recipientUserId,
         Dictionary<string, string> data,
-        bool includeSenderUsername,
-        Guid senderForUsername,
         CancellationToken ct)
     {
         if (_messaging is null) return;
@@ -80,15 +67,6 @@ public class FcmDispatcher : IPushDispatcher
             .ToListAsync(ct);
 
         if (tokens.Count == 0) return;
-
-        if (includeSenderUsername)
-        {
-            var senderUsername = await db.Users
-                .Where(u => u.Id == senderForUsername)
-                .Select(u => u.Username)
-                .FirstOrDefaultAsync(ct) ?? "";
-            data["senderUsername"] = senderUsername;
-        }
 
         var msg = new MulticastMessage
         {

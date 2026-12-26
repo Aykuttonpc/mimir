@@ -4,6 +4,7 @@ import android.content.Context
 import com.aykutcincik.mimir.call.webrtc.peer.StreamPeerConnectionFactory
 import com.aykutcincik.mimir.call.webrtc.session.CallSession
 import com.aykutcincik.mimir.call.webrtc.signaling.MimirSignalingAdapter
+import com.aykutcincik.mimir.push.Notifications
 import com.aykutcincik.mimir.realtime.RealtimeClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,7 +24,7 @@ import org.webrtc.VideoTrack
  *  - `bind(ctx, realtime, userId, accessToken)` — AuthedScaffold mount'ta çağrılır
  *  - `startOutgoing(peerId, peerUsername)` — Chat ekranı "Ara" butonu
  *  - `acceptIncoming() / rejectIncoming() / hangup()` — CallScreen butonları
- *  - `injectIncomingOffer(callerId, username, sdp)` — FCM payload üzerinden
+ *  - `injectIncomingOffer(callerId, username, sdp)` — push ile uyanınca indirilen teklif
  *  - `unbind()` — logout / force-update
  *
  * State flow `CallSession.State` (Idle/Outgoing/Incoming/Connecting/Connected/Ended).
@@ -68,7 +69,14 @@ object CallManager {
         observerJob = scope.launch {
             launch { s.localVideo.collect { _localVideo.value = it } }
             launch { s.remoteVideo.collect { _remoteVideo.value = it } }
-            s.state.collect { _state.value = it }
+            var ringing: String? = null
+            s.state.collect { state ->
+                _state.value = state
+                val caller = (state as? CallSession.State.Incoming)?.peerId
+                // Arama açıldı, reddedildi ya da arayan vazgeçti: bildirim ekranda kalmasın.
+                ringing?.takeIf { it != caller }?.let { Notifications.cancelIncomingCall(ctx.applicationContext, it) }
+                ringing = caller
+            }
         }
     }
 
@@ -96,22 +104,21 @@ object CallManager {
     fun setSpeakerphone(on: Boolean) = session?.setSpeakerphone(on)
     val isSpeakerphoneOn: Boolean get() = session?.isSpeakerphoneOn ?: false
 
-    /** FCM `callOffer` payload'ı handler — app dead'ken state machine'i tetikler. */
+    /** Push ile uyanınca indirilip çözülen teklif; ekran henüz kurulmadıysa bind sonrasına saklanır. */
     fun injectIncomingOffer(callerId: String, callerUsername: String, sdpOffer: String) {
-        // Session olmasa bile ham state'i set et ki app açılıp bind() çağrıldığında pickup edilir.
-        // Pratikte FCM geldiğinde app uyanır → MainActivity.onCreate → AuthedScaffold mount →
-        // bind() → bizim collect flow state'i replay'lemez (StateFlow latest value tutar) —
-        // o yüzden state'i internal'da tut, bind sonrası inject et.
-        pendingFcmOffer = Triple(callerId, callerUsername, sdpOffer)
-        session?.injectIncomingOffer(callerId, callerUsername, sdpOffer)
+        val current = session
+        if (current != null) current.injectIncomingOffer(callerId, callerUsername, sdpOffer)
+        else pendingOffer = PendingOffer(callerId, callerUsername, sdpOffer, System.currentTimeMillis())
     }
 
-    private var pendingFcmOffer: Triple<String, String, String>? = null
+    private class PendingOffer(val callerId: String, val callerUsername: String, val sdp: String, val at: Long)
+    @Volatile private var pendingOffer: PendingOffer? = null
 
-    /** Bind sonrası MimirApp çağırır — pending FCM offer'ı session'a aktar. */
+    /** Bind sonrası çağrılır. Arayan 30 sn'de vazgeçer; eski teklif çaldırılmaz. */
     fun consumePendingFcmOffer() {
-        val pending = pendingFcmOffer ?: return
-        pendingFcmOffer = null
-        session?.injectIncomingOffer(pending.first, pending.second, pending.third)
+        val pending = pendingOffer ?: return
+        pendingOffer = null
+        if (System.currentTimeMillis() - pending.at > 45_000L) return
+        session?.injectIncomingOffer(pending.callerId, pending.callerUsername, pending.sdp)
     }
 }

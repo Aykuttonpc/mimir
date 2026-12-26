@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Mimir.Api.Contracts;
+using Mimir.Api.Middleware;
 
 namespace Mimir.Api.Controllers;
 
@@ -18,7 +19,7 @@ public class AppController : ControllerBase
     [HttpGet("version")]
     public IActionResult GetVersion([FromQuery] string platform = "android")
     {
-        var key = platform.Equals("ios", StringComparison.OrdinalIgnoreCase) ? "Ios" : "Android";
+        var key = AppPlatform.ConfigKey(platform);
         return Ok(new AppVersionInfoDto(
             MinSupportedVersion: _config[$"MinAppVersion:{key}"] ?? "0.0.0",
             LatestVersion: _config[$"LatestAppVersion:{key}"] ?? "0.0.0",

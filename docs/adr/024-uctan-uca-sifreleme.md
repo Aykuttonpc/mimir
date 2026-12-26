@@ -49,14 +49,13 @@ zarfı taşısın.
 - Sunucu mesaj içeriğinde arama, içerikli bildirim önizlemesi ve içerik
   denetimi yapamaz; bildirimler "yeni mesaj" düzeyinde kalır.
 - Yeni cihazda eski mesajlar görünmez (anahtar yedekleme ayrı bir iştir).
-- Çok cihaz desteği için her cihaz ayrı kimlik sayılır; ilk aşamada kullanıcı
-  başına tek etkin cihaz varsayılır.
+- Her cihaz ayrı kimliktir; bir kullanıcının birden çok cihazı olabilir (bkz. "Cihazlar
+  ve güven").
 - **Kuantum sonrası koruma yok.** Olm klasik eğri kullanır; "şimdi kaydet,
   sonra çöz" saldırısına karşı korumaz. `vodozemac` ya da eşdeğeri PQ oturum
   kurmayı desteklediğinde bu ADR güncellenecek.
-- Sesli/görüntülü aramalar WebRTC'nin DTLS-SRTP'siyle zaten uçtan uca;
-  ancak sinyalleşme sunucudan geçtiği için arama anahtarlarının parmak izi
-  ileride Olm oturumu üzerinden doğrulanmalı.
+- Sesli aramalar WebRTC'nin DTLS-SRTP'siyle uçtan uca; sinyalleşme de Olm
+  oturumunda taşındığı için sunucu araya kendi anahtarını koyamaz.
 
 ## Aşamalar
 
@@ -80,14 +79,41 @@ zarfı taşısın.
 - **Sohbet türü.** Türü sunucu bildirir. Cihaz, birebir açtığı sohbeti hatırlar ve
   sonradan grup gösterilse de düz göndermez. Hiç açılmamış bir sohbetin türü için
   hâlâ sunucuya güvenilir; bu, gruplar şifrelenince kapanır.
-- **Kalan açıklar.** Sunucu sahte bir cihaz anahtarı verebilir (parmak izi
-  karşılaştırması henüz yok) ve gelen düz mesaj ayrıca işaretlenmez.
-- **Tek etkin cihaz.** Giriş yapan cihaz, kullanıcının rehberdeki diğer
-  cihazlarını kaldırır. iOS ve Android'i birlikte kullanan biri, iOS desteği
-  gelene kadar şifreli mesajları yalnızca Android'de okur.
 - **Düz metin kaydı.** Olm bir mesajı bir kez çözer ve gönderen kendi mesajını
   çözemez; çözülen ve gönderilen metinler cihazda, Android Keystore ile
   korunan anahtarla şifreli tutulur. Uygulama silinirse eski şifreli mesajlar
   o cihazda bir daha açılamaz.
 - **Yedek anahtar.** Tek kullanımlık anahtarlar tükendiğinde rehber imzalı yedek
   anahtarı verir; cihaz bunu haftada bir yeniler.
+
+## Cihazlar ve güven (Android 1.4.0, masaüstü)
+
+- **Anahtar bağı.** Her cihaz, Curve25519 anahtarını Ed25519 kimliğiyle imzalar. İmzası
+  tutmayan ya da kimliği sonradan değişen cihaz rehberden kabul edilmez.
+- **İlk görüşte güven.** Bir kişinin ilk görülen cihazları sabitlenir. Sonradan eklenen
+  cihaz ya güvenilen bir cihazı tarafından imzalanmış olmalı ya da karşı tarafça elle
+  onaylanmalıdır. Onaylanmamış cihaza mesaj gitmez, ondan gelen mesaj ve arama açılmaz.
+- **Güvenlik kodu.** İki tarafta aynı çıkan kod, sohbet başlığındaki kilide dokununca
+  görünür. Sunucunun ilk görüşmede araya girmediğini yalnızca bu karşılaştırma kanıtlar.
+- **Kaldırılan cihaz.** Cihazı listeden kaldırmak oturumunu kapatmaz; parolayı bilen biri
+  yeniden kaydolabilir. Kayıp cihazda parola da değiştirilmelidir.
+
+## Zarf (sürüm 2)
+
+- İçerik; tür, gönderen, alıcı, sohbet kimliği, mesaj kimliği ve saatle birlikte şifrelenir.
+  Alıcı bunları sunucunun söylediğiyle karşılaştırır: sunucu bir mesajı başka sohbete,
+  başka kişiye ya da yeni bir mesaja taşıyamaz, eski düzenlemeyi yeniymiş gibi sunamaz.
+- Sunucu birebir sohbette şifresiz içeriği reddeder; istemci de gelen düz metni göstermez.
+
+## Aramalar
+
+- Teklif, cevap ve ağ adresleri aynı zarfla şifrelenir. Teklif iki dakika geçerlidir ve
+  bir kez açılır.
+- Google'a giden push yalnızca "arama var" der; kimin aradığını cihaz sunucudan öğrenir.
+- Google'ın STUN sunucusu kullanılmaz.
+
+## Sunucunun hâlâ yapabildikleri
+
+- Mesajı ya da silme isteğini iletmemek, geciktirmek; mesaj silmek.
+- Kimin kiminle, ne zaman ve ne büyüklükte yazıştığını görmek (ADR-026).
+- Grup mesajlarını okumak; gruplar henüz uçtan uca şifreli değildir.

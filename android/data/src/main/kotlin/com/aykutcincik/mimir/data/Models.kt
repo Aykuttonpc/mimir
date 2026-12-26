@@ -316,6 +316,12 @@ data class CallSimpleEvent(
     @SerialName("fromUserId") val fromUserId: String,
 )
 
+/** Aynı hesabın başka cihazı aramayı cevapladı ya da reddetti. */
+@Serializable
+data class CallHandledEvent(
+    @SerialName("peerUserId") val peerUserId: String,
+)
+
 @Serializable
 data class TurnCredentialsDto(
     @SerialName("urls") val urls: List<String>,
@@ -327,6 +333,8 @@ data class TurnCredentialsDto(
 @Serializable
 data class SendMessageRequest(
     @SerialName("content") val content: String,
+    // Kimlik şifreli içeriğin içinde de durur; sunucu eski bir mesajı yeni diye sunamaz.
+    @SerialName("id") val id: String,
 )
 
 // T-035 — edit / soft delete

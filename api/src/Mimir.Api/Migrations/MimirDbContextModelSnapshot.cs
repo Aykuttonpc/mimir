@@ -129,6 +129,14 @@ namespace Mimir.Api.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("ApprovalSignature")
+                        .HasMaxLength(88)
+                        .HasColumnType("character varying(88)");
+
+                    b.Property<string>("ApprovedByEd25519")
+                        .HasMaxLength(44)
+                        .HasColumnType("character varying(44)");
+
                     b.Property<DateTime>("CreatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
@@ -165,6 +173,10 @@ namespace Mimir.Api.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
                         .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Signature")
+                        .HasMaxLength(88)
+                        .HasColumnType("character varying(88)");
 
                     b.Property<Guid>("UserId")
                         .HasColumnType("uuid");
@@ -356,6 +368,9 @@ namespace Mimir.Api.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Seq"));
 
+                    b.Property<Guid?>("DeviceId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("MessageId")
                         .HasColumnType("uuid");
 
@@ -369,12 +384,16 @@ namespace Mimir.Api.Migrations
 
                     b.HasKey("Seq");
 
+                    b.HasIndex("DeviceId");
+
                     b.HasIndex("QueuedAt");
 
-                    b.HasIndex("MessageId", "UserId")
+                    b.HasIndex("UserId", "Seq");
+
+                    b.HasIndex("MessageId", "UserId", "DeviceId")
                         .IsUnique();
 
-                    b.HasIndex("UserId", "Seq");
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("MessageId", "UserId", "DeviceId"), false);
 
                     b.ToTable("message_deliveries", (string)null);
                 });
@@ -621,6 +640,11 @@ namespace Mimir.Api.Migrations
 
             modelBuilder.Entity("Mimir.Api.Domain.MessageDelivery", b =>
                 {
+                    b.HasOne("Mimir.Api.Domain.CryptoDevice", null)
+                        .WithMany()
+                        .HasForeignKey("DeviceId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
                     b.HasOne("Mimir.Api.Domain.Message", null)
                         .WithMany()
                         .HasForeignKey("MessageId")

@@ -4,7 +4,7 @@ name: deploy-apk
 #   - main'e push (android/ altı) → APK build + upload (sadece LATEST güncellenir)
 #   - manual dispatch → opsiyonel "force" input ile MIN_APP_VERSION da bump (eski APK'lar 426)
 #
-# Build artifact debug-signed APK. Production release-signed sürüm Sprint #8'de.
+# APK gizli anahtarla imzalanır (ANDROID_KEYSTORE_* secret'ları); beklenen imza değilse yüklenmez.
 
 on:
   push:
@@ -62,16 +62,40 @@ jobs:
           cargo install cargo-ndk --locked --version 4.1.2
           ./build-android.sh
 
-      - name: Build debug APK
+      - name: Prepare release signing
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASSWORD" ] || { echo "❌ ANDROID_KEYSTORE_* secret boş"; exit 1; }
+          umask 077
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/mimir-release.p12"
+          {
+            echo "storeFile=$RUNNER_TEMP/mimir-release.p12"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=mimir"
+            echo "keyPassword=$KEYSTORE_PASSWORD"
+          } > signing.properties
+
+      - name: Build release APK
         run: |
           chmod +x ./gradlew
-          ./gradlew :app:assembleDebug --no-daemon
+          ./gradlew :app:assembleRelease --no-daemon
 
-      - name: Verify APK
+      # Anahtar bulunamazsa derleme herkese açık debug anahtarına düşer; o çıktı dağıtılmamalı.
+      - name: Verify APK signature
         run: |
-          APK="app/build/outputs/apk/debug/app-debug.apk"
+          APK="app/build/outputs/apk/release/app-release.apk"
           [ -f "$APK" ] || { echo "❌ APK not found: $APK"; exit 1; }
           ls -lh "$APK"
+          SIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          ACTUAL=$("$SIGNER" verify --print-certs "$APK" | grep -m1 -oE 'SHA-256 digest: [0-9a-f]{64}' | cut -d' ' -f3)
+          EXPECTED=$(grep -oE '^[0-9a-f]{64}$' imza-parmak-izi.txt)
+          [ -n "$EXPECTED" ] && [ "$ACTUAL" = "$EXPECTED" ] || { echo "❌ beklenmeyen imza: $ACTUAL"; exit 1; }
+
+      - name: Remove signing files
+        if: always()
+        run: rm -f signing.properties "$RUNNER_TEMP/mimir-release.p12"
 
       - name: Setup SSH
         env:
@@ -95,7 +119,7 @@ jobs:
           REMOTE_APK="/opt/mimir/apks/mimir-${VERSION}.apk"
           ssh -i ~/.ssh/deploy_key ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} \
             "sudo mkdir -p /opt/mimir/apks && sudo chown deploy:deploy /opt/mimir/apks"
-          scp -i ~/.ssh/deploy_key app/build/outputs/apk/debug/app-debug.apk \
+          scp -i ~/.ssh/deploy_key app/build/outputs/apk/release/app-release.apk \
             ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:"$REMOTE_APK"
           # Sabit bağlantı (aykutonpc.com/mimir/apk) hep son sürümü göstersin.
           ssh -i ~/.ssh/deploy_key ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} \
@@ -142,7 +166,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: mimir-${{ steps.ver.outputs.version }}.apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: android/app/build/outputs/apk/release/app-release.apk
           retention-days: 14
 
       - name: Summary

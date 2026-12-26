@@ -1,0 +1,20 @@
+[package]
+name = "mimir-client"
+version = "0.1.0"
+edition = "2021"
+description = "Mimir masaüstü istemcisinin arayüzsüz çekirdeği: ağ, saklama ve şifreleme"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+mimir-crypto = { path = "../../crypto" }
+ureq = { version = "3", features = ["json"] }
+tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+chacha20poly1305 = "0.10"
+getrandom = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+time = { version = "0.3", features = ["parsing", "formatting"] }
+uuid = { version = "1", features = ["v4"] }

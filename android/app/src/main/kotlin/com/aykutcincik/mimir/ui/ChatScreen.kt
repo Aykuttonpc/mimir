@@ -2,6 +2,7 @@ package com.aykutcincik.mimir.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import com.aykutcincik.mimir.ui.components.MimirAvatar
+import com.aykutcincik.mimir.ui.components.SecurityBanner
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -63,9 +65,9 @@ import androidx.compose.ui.unit.dp
 import com.aykutcincik.mimir.crypto.E2ee
 import com.aykutcincik.mimir.crypto.E2eeException
 import com.aykutcincik.mimir.crypto.MessageBox
+import com.aykutcincik.mimir.crypto.ffi.PeerTrust
 import com.aykutcincik.mimir.data.ApiResult
 import com.aykutcincik.mimir.data.MessageDto
-import com.aykutcincik.mimir.data.SendPolicy
 import com.aykutcincik.mimir.realtime.RealtimeClient
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -90,13 +92,13 @@ fun ChatScreen(
     onBack: () -> Unit,
     onOpenGroupDetail: (() -> Unit)? = null,
     onStartCall: ((peerUserId: String) -> Unit)? = null,
+    onOpenSecurity: ((peerUserId: String) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val api = remember(accessToken) { com.aykutcincik.mimir.Apis.messaging(accessToken) }
 
     val messages = remember { mutableStateListOf<MessageDto>() }
-    val seenIds = remember { mutableSetOf<String>() }
     val foreground by MessageBox.foreground.collectAsState()
 
     fun markRead() {
@@ -106,23 +108,29 @@ fun ChatScreen(
         }
     }
 
-    /**
-     * Bekleyenleri indirip sohbeti cihazdaki kayıttan yeniden yükler. Yerel depo
-     * kullanılamıyorsa `false` döner ve eski yol (sunucudan listeleme) kullanılır.
-     */
-    suspend fun refreshLocal(): Boolean {
-        if (!MessageBox.sync(appContext, accessToken, currentUserId)) return false
-        val local = MessageBox.page(currentUserId, conversationId) ?: return false
-        messages.clear()
-        seenIds.clear()
-        messages.addAll(local)
-        seenIds.addAll(local.map { it.id })
-        return true
-    }
     val memberUsernames = remember { mutableStateMapOf<String, String>() }
     var peerUserId by remember { mutableStateOf<String?>(null) }  // DM için
-    var encrypted by remember { mutableStateOf(false) }
+    var trust by remember { mutableStateOf<PeerTrust?>(null) }
+    val blocked by MessageBox.blocked.collectAsState()
+    var errorText by remember { mutableStateOf<String?>(null) }
 
+    /** Bekleyenleri indirir ve sohbeti cihazdaki kayıttan yükler; bağlantı yoksa eldeki gösterilir. */
+    suspend fun refreshLocal() {
+        MessageBox.sync(appContext, accessToken, currentUserId)
+        val local = MessageBox.page(currentUserId, conversationId)
+        errorText = if (local == null) "Bu cihazda şifreleme hazır değil. Uygulamayı yeniden aç." else null
+        messages.clear()
+        messages.addAll(local.orEmpty())
+    }
+
+    suspend fun refreshTrust() {
+        val peer = peerUserId ?: return
+        trust = try {
+            E2ee.trustOf(peer)
+        } catch (_: E2eeException) {
+            trust
+        }
+    }
     // Karşı taraf bilinmeden gönderilirse mesaj şifrelenemez; gerekirse burada beklenir.
     suspend fun resolvePeer(): String? {
         peerUserId?.let { return it }
@@ -130,18 +138,11 @@ fun ChatScreen(
         return detail.members.firstOrNull { it.userId != currentUserId }?.userId?.also { peerUserId = it }
     }
 
-    /** Birebir sohbette şifreli içerik üretir ya da hata atar; yalnızca gruplar şimdilik düz gider. */
-    suspend fun seal(plaintext: String): String {
-        val knownDirect = E2ee.isKnownDirect(appContext, conversationId)
-        if (SendPolicy.allowsPlaintext(isGroup, knownDirect)) return plaintext
-        val peer = resolvePeer() ?: throw E2eeException("Sohbet bilgisi alınamadı, tekrar dene")
-        return E2ee.encryptFor(peer, plaintext)
-    }
-
     var input by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
+    // Yeniden denemede aynı kimlik kullanılır; yanıtı kaybolan gönderim iki kez iletilmez.
+    var attempt by remember { mutableStateOf<Pair<String, String>?>(null) }
     var initialLoading by remember { mutableStateOf(true) }
-    var errorText by remember { mutableStateOf<String?>(null) }
     // Ayrı tutulur: errorText mesaj listesinin yerine geçer, gönderilemeyen mesaj sohbeti kapatmamalı.
     var sendError by remember { mutableStateOf<String?>(null) }
     var connected by remember { mutableStateOf(false) }
@@ -158,7 +159,6 @@ fun ChatScreen(
     var deletingMessage by remember { mutableStateOf<MessageDto?>(null) }
 
     LaunchedEffect(conversationId) {
-        if (!isGroup) E2ee.rememberDirect(appContext, conversationId)
         // Conversation detail (members + DM peer presence info)
         scope.launch {
             when (val r = api.getConversation(conversationId)) {
@@ -168,7 +168,14 @@ fun ChatScreen(
                     if (!isGroup) {
                         val other = r.value.members.firstOrNull { it.userId != currentUserId }
                         peerUserId = other?.userId
-                        other?.userId?.let { encrypted = E2ee.canEncryptTo(it) }
+                        other?.userId?.let { peer ->
+                            try {
+                                E2ee.rememberDirect(conversationId, peer)
+                            } catch (e: E2eeException) {
+                                sendError = e.message
+                            }
+                            refreshTrust()
+                        }
                         // DM presence info — Friends API'den
                         if (peerUserId != null) {
                             val friendsApi = com.aykutcincik.mimir.Apis.friends(accessToken)
@@ -186,73 +193,36 @@ fun ChatScreen(
             }
         }
 
-        if (refreshLocal()) {
-            markRead()
-        } else when (val r = api.listMessages(conversationId, limit = 50)) {
-            is ApiResult.Success -> {
-                // Olm sırayla çözer: çözülmemiş mesajlar sayfanın gerisine uzanıyorsa
-                // eskiler de çekilir, yoksa aradaki mesajlar bir daha açılamaz.
-                var page = r.value
-                val loaded = page.toMutableList()
-                var rounds = 0
-                while (page.size >= 50 && rounds++ < 10 && E2ee.isPending(loaded.first())) {
-                    page = (api.listMessages(conversationId, before = loaded.first().createdAt, limit = 50)
-                        as? ApiResult.Success)?.value ?: break
-                    if (page.isEmpty()) break
-                    loaded.addAll(0, page)
-                }
-                val readable = loaded.map { E2ee.reveal(it) }
-                messages.clear()
-                seenIds.clear()
-                messages.addAll(readable)
-                seenIds.addAll(readable.map { it.id })
-                // Mark this convo read (single horizon, server-side LastReadAt)
-                scope.launch { api.markConversationRead(conversationId) }
-            }
-            is ApiResult.Error -> errorText = "Mesajlar alınamadı (HTTP ${r.code})"
-            is ApiResult.Failure -> errorText = "Bağlantı hatası: ${r.cause.message}"
+        // Kayıtlı mesajlar ağ beklenmeden görünür.
+        MessageBox.page(currentUserId, conversationId)?.takeIf { it.isNotEmpty() }?.let {
+            messages.addAll(it)
+            initialLoading = false
         }
+        refreshLocal()
+        if (MessageBox.foreground.value) markRead()
         initialLoading = false
 
         connected = realtime.isConnected
 
         realtime.events.collect { ev ->
             when (ev) {
-                is RealtimeClient.RealtimeEvent.Connected -> connected = true
+                is RealtimeClient.RealtimeEvent.Connected -> {
+                    connected = true
+                    refreshLocal()
+                    refreshTrust()
+                }
                 is RealtimeClient.RealtimeEvent.Disconnected -> connected = false
                 is RealtimeClient.RealtimeEvent.Received -> {
-                    if (ev.msg.conversationId == conversationId && ev.msg.id !in seenIds) {
-                        if (refreshLocal()) {
-                            // Arka plandayken gelen mesaj okunmamış kalır ki bildirimi gösterilsin.
-                            if (ev.msg.senderId != currentUserId && MessageBox.foreground.value) markRead()
-                            return@collect
-                        }
-                        val m = E2ee.reveal(ev.msg)
-                        if (!seenIds.add(m.id)) return@collect
-                        messages.add(m)
-                        if (m.senderId != currentUserId) {
-                            scope.launch { api.markConversationRead(conversationId) }
-                        }
+                    if (ev.msg.conversationId == conversationId) {
+                        refreshLocal()
+                        // Arka plandayken gelen mesaj okunmamış kalır ki bildirimi gösterilsin.
+                        if (ev.msg.senderId != currentUserId && MessageBox.foreground.value) markRead()
                     }
                 }
-                is RealtimeClient.RealtimeEvent.Edited -> {
-                    if (ev.event.conversationId == conversationId) {
-                        if (refreshLocal()) return@collect
-                        val idx = messages.indexOfFirst { it.id == ev.event.messageId }
-                        if (idx >= 0) messages[idx] = messages[idx].copy(
-                            content = E2ee.reveal(ev.event.content, messages[idx].senderId),
-                            editedAt = ev.event.editedAt,
-                        )
-                    }
-                }
-                is RealtimeClient.RealtimeEvent.Deleted -> {
-                    if (ev.event.conversationId == conversationId) {
-                        if (refreshLocal()) return@collect
-                        val idx = messages.indexOfFirst { it.id == ev.event.messageId }
-                        if (idx >= 0) messages.removeAt(idx)
-                        seenIds.remove(ev.event.messageId)
-                    }
-                }
+                is RealtimeClient.RealtimeEvent.Edited ->
+                    if (ev.event.conversationId == conversationId) refreshLocal()
+                is RealtimeClient.RealtimeEvent.Deleted ->
+                    if (ev.event.conversationId == conversationId) refreshLocal()
                 is RealtimeClient.RealtimeEvent.Typing -> {
                     if (ev.event.conversationId == conversationId &&
                         ev.event.fromUserId != currentUserId) {
@@ -283,7 +253,8 @@ fun ChatScreen(
                 is RealtimeClient.RealtimeEvent.CallAnswered,
                 is RealtimeClient.RealtimeEvent.IceCandidate,
                 is RealtimeClient.RealtimeEvent.CallRejected,
-                is RealtimeClient.RealtimeEvent.CallEnded -> {}
+                is RealtimeClient.RealtimeEvent.CallEnded,
+                is RealtimeClient.RealtimeEvent.CallHandled -> {}
             }
         }
     }
@@ -353,13 +324,17 @@ fun ChatScreen(
                                     text = if (isGroup) displayName else "@$displayName",
                                     style = MaterialTheme.typography.titleMedium,
                                 )
-                                if (encrypted) {
+                                val peer = peerUserId
+                                if (peer != null && (trust == PeerTrust.TRUSTED || trust == PeerTrust.NEW_DEVICE)) {
                                     Spacer(Modifier.size(4.dp))
                                     Icon(
                                         Icons.Filled.Lock,
-                                        contentDescription = "Uçtan uca şifreli",
+                                        contentDescription = "Uçtan uca şifreli, güvenlik kodunu göster",
                                         tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(14.dp),
+                                        modifier = Modifier
+                                            .clickable { onOpenSecurity?.invoke(peer) }
+                                            .padding(4.dp)
+                                            .size(16.dp),
                                     )
                                 }
                             }
@@ -409,6 +384,18 @@ fun ChatScreen(
         },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+            val peer = peerUserId
+            if (peer != null && (peer in blocked || trust == PeerTrust.IDENTITY_CHANGED)) {
+                SecurityBanner(
+                    text = if (trust == PeerTrust.IDENTITY_CHANGED) {
+                        "@$displayName için güvenlik kodu değişti. Onaylayana kadar mesajlaşma durduruldu."
+                    } else {
+                        "@$displayName yeni bir cihazdan yazıyor. Mesajları onayını bekliyor."
+                    },
+                    action = "İncele",
+                    onClick = { onOpenSecurity?.invoke(peer) },
+                )
+            }
             if (initialLoading) {
                 Box(modifier = Modifier.fillMaxSize().weight(1f), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
@@ -474,27 +461,25 @@ fun ChatScreen(
                         sending = true
                         sendError = null
                         scope.launch {
-                            val wire = try {
-                                seal(content)
+                            val id = attempt?.takeIf { it.first == content }?.second
+                                ?: java.util.UUID.randomUUID().toString()
+                            attempt = content to id
+                            try {
+                                MessageBox.send(
+                                    accessToken, currentUserId, conversationId,
+                                    if (isGroup) null else resolvePeer(), isGroup, id, content,
+                                )
+                                attempt = null
+                                input = ""
+                                messages.clear()
+                                messages.addAll(MessageBox.page(currentUserId, conversationId).orEmpty())
+                                if (lastTypingSent) {
+                                    realtime.sendTyping(conversationId, false)
+                                    lastTypingSent = false
+                                }
                             } catch (e: E2eeException) {
                                 sendError = e.message
-                                sending = false
-                                return@launch
-                            }
-                            when (val r = api.sendMessage(conversationId, wire)) {
-                                is ApiResult.Success -> {
-                                    // Gönderilen mesaj da cihaza kaydedilir; sunucudaki kopya alındıyla silinir.
-                                    if (!refreshLocal() && seenIds.add(r.value.id)) {
-                                        messages.add(r.value.copy(content = content))
-                                    }
-                                    input = ""
-                                    if (lastTypingSent) {
-                                        realtime.sendTyping(conversationId, false)
-                                        lastTypingSent = false
-                                    }
-                                }
-                                is ApiResult.Error -> sendError = "Gönderilemedi (HTTP ${r.code})"
-                                is ApiResult.Failure -> sendError = "Bağlantı hatası: ${r.cause.message}"
+                                refreshTrust()
                             }
                             sending = false
                         }
@@ -538,24 +523,16 @@ fun ChatScreen(
                             editingMessage = null; return@TextButton
                         }
                         scope.launch {
-                            val wire = try {
-                                seal(content)
+                            try {
+                                MessageBox.edit(
+                                    accessToken, currentUserId, editing,
+                                    if (isGroup) null else resolvePeer(), isGroup, content,
+                                )
+                                messages.clear()
+                                messages.addAll(MessageBox.page(currentUserId, conversationId).orEmpty())
+                                editingMessage = null
                             } catch (e: E2eeException) {
                                 sendError = e.message
-                                return@launch
-                            }
-                            when (val r = api.editMessage(editing.id, conversationId, wire)) {
-                                is ApiResult.Success -> {
-                                    MessageBox.editLocal(currentUserId, editing.id, content, java.time.Instant.now().toString())
-                                    val idx = messages.indexOfFirst { it.id == editing.id }
-                                    if (idx >= 0) messages[idx] = messages[idx].copy(
-                                        content = content,
-                                        editedAt = java.time.Instant.now().toString(),
-                                    )
-                                    editingMessage = null
-                                }
-                                is ApiResult.Error -> sendError = "Düzenleme başarısız (HTTP ${r.code})"
-                                is ApiResult.Failure -> sendError = "Bağlantı hatası: ${r.cause.message}"
                             }
                         }
                     },
@@ -578,15 +555,12 @@ fun ChatScreen(
                 TextButton(
                     onClick = {
                         scope.launch {
-                            when (val r = api.deleteMessage(deleting.id, conversationId)) {
-                                is ApiResult.Success -> {
-                                    MessageBox.deleteLocal(currentUserId, deleting.id)
-                                    messages.removeAll { it.id == deleting.id }
-                                    seenIds.remove(deleting.id)
-                                    deletingMessage = null
-                                }
-                                is ApiResult.Error -> errorText = "Silme başarısız (HTTP ${r.code})"
-                                is ApiResult.Failure -> errorText = "Bağlantı hatası: ${r.cause.message}"
+                            deletingMessage = null
+                            try {
+                                MessageBox.delete(accessToken, currentUserId, deleting)
+                                messages.removeAll { it.id == deleting.id }
+                            } catch (e: E2eeException) {
+                                sendError = e.message
                             }
                         }
                     },

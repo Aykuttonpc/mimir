@@ -1,0 +1,61 @@
+//! Masaüstü istemcisinin arayüzden bağımsız kısmı. Pencere yalnızca bunu çağırır;
+//! aynı kod gerçek sunucuya karşı uçtan uca sınanır.
+
+mod api;
+mod client;
+pub mod realtime;
+mod store;
+
+pub use client::{Client, ConversationView, DeviceView, Friend, FriendRequest, Me, MessageView, SecurityView, SyncResult};
+pub use mimir_crypto::PeerTrust;
+pub use store::Store;
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("Sunucuya ulaşılamadı. Bağlantını kontrol et.")]
+    Network,
+    #[error("Oturum sona ermiş. Yeniden giriş yap.")]
+    SignedOut,
+    #[error("Bu sürüm artık desteklenmiyor. Mimir'i güncelle.")]
+    UpgradeRequired,
+    #[error("{}", describe(.1))]
+    Refused(u16, String),
+    #[error("Bu bilgisayardaki mesajlar başka bir hesaba ait. Önce o hesaptan çıkış yap.")]
+    OtherAccount,
+    #[error("Yerel veriler okunamadı: {0}")]
+    Storage(String),
+    #[error("Karşı tarafın cihazı değişmiş. Göndermeden önce güvenlik kodunu karşılaştırıp onayla.")]
+    NeedsApproval,
+    #[error("Karşı tarafın şifreli mesaj alabilen bir cihazı yok.")]
+    NoDevices,
+    #[error("Sunucu adresi https:// ile başlamalı.")]
+    InsecureServer,
+    #[error("Mesaj çok uzun.")]
+    TooLong,
+    #[error("Sohbet bulunamadı.")]
+    NotFound,
+    #[error("Şifreleme hatası: {0}")]
+    Crypto(#[from] mimir_crypto::CryptoError),
+}
+
+fn describe(code: &str) -> String {
+    match code {
+        "invalid_credentials" => "Kullanıcı adı ya da parola yanlış.",
+        "account_not_active" => "Hesap henüz onaylanmamış.",
+        "code_invalid_or_expired" => "Kod geçersiz ya da süresi dolmuş.",
+        "already_friends" => "Zaten arkadaşsınız.",
+        "cannot_friend_self" => "Kendi kodunu kullanamazsın.",
+        "too_many_devices" => "Bu hesapta çok fazla cihaz var. Kullanmadıklarını kaldır.",
+        "" => "Sunucu isteği reddetti.",
+        other => return format!("Sunucu isteği reddetti ({other})."),
+    }
+    .to_owned()
+}
+
+impl From<rusqlite::Error> for Error {
+    fn from(e: rusqlite::Error) -> Self {
+        Self::Storage(e.to_string())
+    }
+}
+
+pub type Result<T> = std::result::Result<T, Error>;

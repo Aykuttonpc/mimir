@@ -1,7 +1,9 @@
 package com.aykutcincik.mimir.realtime
 
 import android.util.Log
+import com.aykutcincik.mimir.data.AccessTokens
 import com.aykutcincik.mimir.data.CallAnsweredEvent
+import com.aykutcincik.mimir.data.CallHandledEvent
 import com.aykutcincik.mimir.data.CallSimpleEvent
 import com.aykutcincik.mimir.data.ConversationMemberAddedEvent
 import com.aykutcincik.mimir.data.ConversationMemberRemovedEvent
@@ -18,7 +20,10 @@ import com.aykutcincik.mimir.data.TypingEvent
 import com.microsoft.signalr.HubConnection
 import com.microsoft.signalr.HubConnectionBuilder
 import com.microsoft.signalr.HubConnectionState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -29,14 +34,15 @@ import kotlinx.coroutines.withContext
  * Auth: query string `?access_token=<jwt>` (backend Program.cs'te `OnMessageReceived` handler bunu alır).
  *
  * UX: ChatScreen lifecycle'ında start/stop; events → SharedFlow.
- * Bağlantı koparsa otomatik reconnect (SignalR Java client built-in).
+ * Java istemcisi kopunca kendiliğinden bağlanmaz; `keepConnected` yeniden bağlar.
  */
 class RealtimeClient(
     private val accessToken: String,
-    baseUrl: String = MimirApi.DEFAULT_BASE_URL,
+    private val baseUrl: String = MimirApi.DEFAULT_BASE_URL,
 ) {
-    private val hubUrl = "${baseUrl.trimEnd('/')}/hubs/dm?access_token=$accessToken"
-    private var hub: HubConnection? = null
+    @Volatile private var hub: HubConnection? = null
+    @Volatile private var stopped = false
+    private val closed = Channel<Unit>(Channel.CONFLATED)
 
     private val _events = MutableSharedFlow<RealtimeEvent>(replay = 0, extraBufferCapacity = 64)
     val events: SharedFlow<RealtimeEvent> = _events.asSharedFlow()
@@ -58,16 +64,32 @@ class RealtimeClient(
         data class IceCandidate(val event: IceCandidateEvent) : RealtimeEvent
         data class CallRejected(val event: CallSimpleEvent) : RealtimeEvent
         data class CallEnded(val event: CallSimpleEvent) : RealtimeEvent
+        data class CallHandled(val event: CallHandledEvent) : RealtimeEvent
         data object Connected : RealtimeEvent
         data object Disconnected : RealtimeEvent
         data class Error(val cause: Throwable) : RealtimeEvent
+    }
+
+    /** İptal edilene kadar bağlı tutar. [refreshToken] süresi dolan anahtarı yeniler. */
+    suspend fun keepConnected(refreshToken: suspend () -> Unit) {
+        var wait = MIN_BACKOFF_MS
+        while (!stopped) {
+            refreshToken()
+            if (start()) {
+                wait = MIN_BACKOFF_MS
+                closed.receive()
+            }
+            delay(wait)
+            wait = (wait * 2).coerceAtMost(MAX_BACKOFF_MS)
+        }
     }
 
     suspend fun start(): Boolean = withContext(Dispatchers.IO) {
         if (hub?.connectionState == HubConnectionState.CONNECTED) return@withContext true
 
         val conn = try {
-            HubConnectionBuilder.create(hubUrl).build()
+            val token = AccessTokens.latest ?: accessToken
+            HubConnectionBuilder.create("${baseUrl.trimEnd('/')}/hubs/dm?access_token=$token").build()
         } catch (e: Exception) {
             Log.e(TAG, "Hub build failed", e)
             _events.tryEmit(RealtimeEvent.Error(e))
@@ -133,14 +155,24 @@ class RealtimeClient(
             _events.tryEmit(RealtimeEvent.CallEnded(ev))
         }, CallSimpleEvent::class.java)
 
+        conn.on("CallHandled", { ev ->
+            _events.tryEmit(RealtimeEvent.CallHandled(ev))
+        }, CallHandledEvent::class.java)
+
         conn.onClosed { e ->
             Log.w(TAG, "Hub closed: ${e?.message}")
             _events.tryEmit(RealtimeEvent.Disconnected)
+            closed.trySend(Unit)
         }
 
+        closed.tryReceive()
         try {
             conn.start().blockingAwait()
             hub = conn
+            if (stopped) {
+                stop()
+                return@withContext false
+            }
             _events.tryEmit(RealtimeEvent.Connected)
             Log.i(TAG, "Hub connected")
             return@withContext true
@@ -151,48 +183,41 @@ class RealtimeClient(
         }
     }
 
-    suspend fun stop() = withContext(Dispatchers.IO) {
+    suspend fun stop(): Unit = withContext(Dispatchers.IO) {
+        stopped = true
         try { hub?.stop()?.blockingAwait() } catch (_: Exception) {}
         hub = null
     }
 
-    // SignalR Java client'ında `send()` Completable döner — subscribe edilmesi şart,
-    // yoksa lazy ve hiç tetiklenmez. `invoke(Void::class.java, ...)` Single döner;
-    // `.blockingGet()` await + exception throw (HubException backend tarafından
-    // fırlatılırsa mobile'da yakalanır).
-
-    // Sprint #14 — conversation-scoped real-time
-    suspend fun markConversationRead(conversationId: String) = withContext(Dispatchers.IO) {
-        try { hub?.invoke(Void::class.java, "MarkConversationRead", conversationId)?.blockingGet() } catch (_: Exception) {}
+    // Dönüş değeri olmayan çağrı Completable'dır; beklenmezse hiç gönderilmez.
+    private suspend fun call(method: String, vararg args: Any) = withContext(Dispatchers.IO) {
+        val conn = hub?.takeIf { it.connectionState == HubConnectionState.CONNECTED }
+            ?: throw IllegalStateException("Sunucuya bağlı değil")
+        conn.invoke(method, *args).blockingAwait()
     }
 
-    suspend fun sendTyping(conversationId: String, isTyping: Boolean) = withContext(Dispatchers.IO) {
-        try { hub?.invoke(Void::class.java, "Typing", conversationId, isTyping)?.blockingGet() } catch (_: Exception) {}
+    // Yalnızca görsel ipucu; ulaşmaması kullanıcıyı ilgilendirmez.
+    private suspend fun tryCall(method: String, vararg args: Any) {
+        try { call(method, *args) } catch (e: CancellationException) { throw e } catch (_: Exception) {}
     }
 
-    // Sprint #12 — call signaling
-    suspend fun offerCall(toUserId: String, sdpOffer: String) = withContext(Dispatchers.IO) {
-        try { hub?.invoke(Void::class.java, "OfferCall", toUserId, sdpOffer)?.blockingGet() }
-        catch (e: Exception) { Log.e(TAG, "offerCall fail: ${e.message}") }
-    }
-    suspend fun answerCall(toUserId: String, sdpAnswer: String) = withContext(Dispatchers.IO) {
-        try { hub?.invoke(Void::class.java, "AnswerCall", toUserId, sdpAnswer)?.blockingGet() }
-        catch (e: Exception) { Log.e(TAG, "answerCall fail: ${e.message}") }
-    }
-    suspend fun sendIceCandidate(toUserId: String, candidate: String) = withContext(Dispatchers.IO) {
-        try { hub?.invoke(Void::class.java, "SendIceCandidate", toUserId, candidate)?.blockingGet() } catch (_: Exception) {}
-    }
-    suspend fun rejectCall(toUserId: String) = withContext(Dispatchers.IO) {
-        try { hub?.invoke(Void::class.java, "RejectCall", toUserId)?.blockingGet() } catch (_: Exception) {}
-    }
-    suspend fun endCall(toUserId: String) = withContext(Dispatchers.IO) {
-        try { hub?.invoke(Void::class.java, "EndCall", toUserId)?.blockingGet() } catch (_: Exception) {}
-    }
+    suspend fun markConversationRead(conversationId: String) = tryCall("MarkConversationRead", conversationId)
+    suspend fun sendTyping(conversationId: String, isTyping: Boolean) = tryCall("Typing", conversationId, isTyping)
+
+    // Arama sinyali ulaşmazsa arayan bilmeli; hata yukarı atılır.
+    suspend fun offerCall(toUserId: String, sealedOffer: String) = call("OfferCall", toUserId, sealedOffer)
+    suspend fun answerCall(toUserId: String, sealedAnswer: String) = call("AnswerCall", toUserId, sealedAnswer)
+    suspend fun sendIceCandidate(toUserId: String, sealedCandidate: String) =
+        call("SendIceCandidate", toUserId, sealedCandidate)
+    suspend fun rejectCall(toUserId: String) = call("RejectCall", toUserId)
+    suspend fun endCall(toUserId: String) = call("EndCall", toUserId)
 
     val isConnected: Boolean
         get() = hub?.connectionState == HubConnectionState.CONNECTED
 
     companion object {
         private const val TAG = "RealtimeClient"
+        private const val MIN_BACKOFF_MS = 1_000L
+        private const val MAX_BACKOFF_MS = 60_000L
     }
 }

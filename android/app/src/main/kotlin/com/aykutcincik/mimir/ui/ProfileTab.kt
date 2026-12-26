@@ -19,6 +19,7 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.CircularProgressIndicator
@@ -64,6 +65,7 @@ fun ProfileTab(
     accessToken: String,
     isAdmin: Boolean,
     onChangePassword: () -> Unit,
+    onOpenDevices: () -> Unit,
     onOpenAdmin: (() -> Unit)?,
     onLogout: () -> Unit,
 ) {
@@ -288,6 +290,7 @@ fun ProfileTab(
                     if (onOpenAdmin != null) {
                         ActionRow(Icons.Filled.AdminPanelSettings, "Admin Paneli", onOpenAdmin)
                     }
+                    ActionRow(Icons.Filled.Devices, "Cihazlarım", onOpenDevices)
                     ActionRow(Icons.Filled.Lock, "Şifre değiştir", onChangePassword)
                     ActionRow(
                         Icons.AutoMirrored.Filled.Logout,

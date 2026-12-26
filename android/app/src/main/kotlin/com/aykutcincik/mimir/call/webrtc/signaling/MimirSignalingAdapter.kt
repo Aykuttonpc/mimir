@@ -1,6 +1,8 @@
 package com.aykutcincik.mimir.call.webrtc.signaling
 
+import com.aykutcincik.mimir.call.CallCrypto
 import com.aykutcincik.mimir.call.webrtc.utils.taggedLogger
+import com.aykutcincik.mimir.crypto.E2eeException
 import com.aykutcincik.mimir.realtime.RealtimeClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -13,14 +15,8 @@ import kotlinx.coroutines.launch
 import kotlin.coroutines.EmptyCoroutineContext
 
 /**
- * Mimir SignalR DmHub'ı GetStream `SignalingClient` interface'ine adapt eder.
- *
- * Inbound: RealtimeClient.events'ten IncomingCall/CallAnswered/IceCandidate/CallRejected/CallEnded
- *          → SignalingEvent'e dönüştürüp `incoming` flow'a emit.
- * Outbound: send(OFFER/ANSWER/ICE/...) → realtime.offerCall/answerCall/sendIceCandidate/...
- *
- * Bonus: FCM payload üzerinden gelen offer'ı `injectIncomingOffer` ile aynı flow'a basıyor —
- * app dead'ken bile state machine tetiklenir.
+ * SignalR hub'ını arama oturumuna bağlar. Teklif, cevap ve adresler burada şifrelenir ve açılır;
+ * oturum yalnızca açık içerik görür, hub yalnızca zarf taşır.
  */
 class MimirSignalingAdapter(
     private val realtime: RealtimeClient,
@@ -43,12 +39,20 @@ class MimirSignalingAdapter(
         collectJob = scope.launch {
             realtime.events.collect { ev ->
                 when (ev) {
-                    is RealtimeClient.RealtimeEvent.IncomingCall ->
-                        emit(SignalingCommand.OFFER, ev.event.callerId, ev.event.sdpOffer, ev.event.callerUsername)
-                    is RealtimeClient.RealtimeEvent.CallAnswered ->
-                        emit(SignalingCommand.ANSWER, ev.event.answererId, ev.event.sdpAnswer)
-                    is RealtimeClient.RealtimeEvent.IceCandidate ->
-                        emit(SignalingCommand.ICE, ev.event.fromUserId, ev.event.candidate)
+                    is RealtimeClient.RealtimeEvent.IncomingCall -> with(ev.event) {
+                        opened { CallCrypto.openOffer(callerId, sdpOffer) }
+                            ?.let { emit(SignalingCommand.OFFER, callerId, it, callerUsername) }
+                    }
+                    is RealtimeClient.RealtimeEvent.CallAnswered -> with(ev.event) {
+                        opened { CallCrypto.openAnswer(answererId, sdpAnswer) }
+                            ?.let { emit(SignalingCommand.ANSWER, answererId, it) }
+                    }
+                    is RealtimeClient.RealtimeEvent.IceCandidate -> with(ev.event) {
+                        opened { CallCrypto.openIce(fromUserId, candidate) }
+                            ?.let { emit(SignalingCommand.ICE, fromUserId, it) }
+                    }
+                    is RealtimeClient.RealtimeEvent.CallHandled ->
+                        emit(SignalingCommand.HANDLED, ev.event.peerUserId, "")
                     is RealtimeClient.RealtimeEvent.CallRejected ->
                         emit(SignalingCommand.REJECT, ev.event.fromUserId, "")
                     is RealtimeClient.RealtimeEvent.CallEnded ->
@@ -59,12 +63,15 @@ class MimirSignalingAdapter(
         }
     }
 
-    /** FCM payload tarafından çağrılır — app dead'ken offer'ı state machine'e enjekte et. */
-    fun injectIncomingOffer(callerId: String, callerUsername: String, sdpOffer: String) {
-        scope.launch {
-            emit(SignalingCommand.OFFER, callerId, sdpOffer, callerUsername)
-        }
+    // Açılamayan sinyal yok sayılır; şifresize düşülmez.
+    private suspend fun opened(block: suspend () -> String?): String? = try {
+        block()
+    } catch (e: E2eeException) {
+        logger.w { "sinyal açılamadı: ${e.message}" }
+        null
     }
+
+    override fun accept(peerId: String) = CallCrypto.accept(peerId)
 
     private suspend fun emit(command: SignalingCommand, peerId: String, payload: String, callerUsername: String = "") {
         _incoming.emit(SignalingEvent(command, peerId, payload, callerUsername))
@@ -74,11 +81,12 @@ class MimirSignalingAdapter(
     override suspend fun send(command: SignalingCommand, peerId: String, payload: String) {
         logger.d { "→ $command to=$peerId (len=${payload.length})" }
         when (command) {
-            SignalingCommand.OFFER -> realtime.offerCall(peerId, payload)
-            SignalingCommand.ANSWER -> realtime.answerCall(peerId, payload)
-            SignalingCommand.ICE -> realtime.sendIceCandidate(peerId, payload)
+            SignalingCommand.OFFER -> realtime.offerCall(peerId, CallCrypto.sealOffer(peerId, payload))
+            SignalingCommand.ANSWER -> realtime.answerCall(peerId, CallCrypto.sealAnswer(peerId, payload))
+            SignalingCommand.ICE -> realtime.sendIceCandidate(peerId, CallCrypto.sealIce(peerId, payload))
             SignalingCommand.REJECT -> realtime.rejectCall(peerId)
             SignalingCommand.END -> realtime.endCall(peerId)
+            SignalingCommand.HANDLED -> Unit
         }
     }
 

@@ -54,7 +54,16 @@ data class CryptoDeviceDto(
     @SerialName("userId") val userId: String,
     @SerialName("curve25519") val curve25519: String,
     @SerialName("ed25519") val ed25519: String,
-    @SerialName("createdAt") val createdAt: String = "",
+    @SerialName("label") val label: String = "",
+    @SerialName("signature") val signature: String,
+    @SerialName("approvedBy") val approvedBy: DeviceApprovalDto? = null,
+)
+
+/** Bir cihazın, aynı hesabın daha önce bilinen cihazınca imzalanmış onayı. */
+@Serializable
+data class DeviceApprovalDto(
+    @SerialName("ed25519") val ed25519: String,
+    @SerialName("signature") val signature: String,
 )
 
 @Serializable
@@ -86,13 +95,13 @@ class KeysApi(
             header("X-App-Platform", appPlatform)
         }
         install(ContentNegotiation) { json(this@KeysApi.json) }
-    }
+    }.withTokenRenewal()
 
     suspend fun registerDevice(req: RegisterCryptoDeviceRequest): ApiResult<OwnCryptoDeviceDto> =
         call { parse(client.post("api/keys/devices") { setBody(req) }) }
 
-    suspend fun myDevices(): ApiResult<List<OwnCryptoDeviceDto>> =
-        call { parse(client.get("api/keys/devices")) }
+    suspend fun approveDevice(deviceId: String, approval: DeviceApprovalDto): ApiResult<Unit> =
+        call { empty(client.post("api/keys/devices/$deviceId/approval") { setBody(approval) }) }
 
     suspend fun removeDevice(deviceId: String): ApiResult<Unit> =
         call { empty(client.delete("api/keys/devices/$deviceId")) }

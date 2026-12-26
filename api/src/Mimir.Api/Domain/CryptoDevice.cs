@@ -18,6 +18,16 @@ public class CryptoDevice
     public string Label { get; set; } = "";
 
     /// <summary>
+    /// Cihazın kimlik anahtarı üzerindeki kendi imzası. Karşı taraf bunu kendisi doğrular;
+    /// imzası saklanmamış eski kayıtlar dizinde gösterilmez.
+    /// </summary>
+    public string? Signature { get; set; }
+
+    /// <summary> Bu cihazı onaylayan, aynı kullanıcıya ait eski cihaz ve onay imzası. </summary>
+    public string? ApprovedByEd25519 { get; set; }
+    public string? ApprovalSignature { get; set; }
+
+    /// <summary>
     /// Tek kullanımlık anahtarlar tükenince verilen imzalı yedek anahtar; verilince silinmez.
     /// </summary>
     public string? FallbackKeyId { get; set; }

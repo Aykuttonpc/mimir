@@ -43,7 +43,7 @@ class PushApi(
                 if (response.status.value == 426) onVersionGate()
             }
         }
-    }
+    }.withTokenRenewal()
 
     suspend fun registerDevice(fcmToken: String): ApiResult<Unit> = runCatching {
         val r: HttpResponse = client.post("api/me/devices") {

@@ -56,7 +56,7 @@ class AdminApi(
                 if (response.status.value == 426) onVersionGate()
             }
         }
-    }
+    }.withTokenRenewal()
 
     suspend fun createInvitation(req: InvitationCreateRequest): ApiResult<InvitationCreateResponse> =
         runCatching {
