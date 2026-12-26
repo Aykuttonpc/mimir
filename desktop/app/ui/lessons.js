@@ -94,7 +94,7 @@ class LessonPanel {
 
   /** Satır yeniden kurulunca klavye odağı sayfanın başına düşmesin. */
   #refocus(was, home) {
-    const visible = (n) => n?.isConnected && n.checkVisibility();
+    const visible = (n) => n?.getClientRects().length > 0;
     const again = was.dataset.key && [...this.list.querySelectorAll('[data-key]')].find((n) => n.dataset.key === was.dataset.key && visible(n));
     const next = again || [was, home?.querySelector('summary'), this.add.field].find(visible);
     next?.focus({ preventScroll: true });
