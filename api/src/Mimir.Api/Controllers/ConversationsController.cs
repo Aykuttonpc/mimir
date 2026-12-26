@@ -510,7 +510,7 @@ public class ConversationsController : ControllerBase
 
         foreach (var user in members)
         {
-            await _calls.RemoveUserAsync(id, user, CancellationToken.None);
+            _calls.RemoveUser(id, user);
             // Yayındaki istemciler "gruptan çıkarıldın" olayını tanır; ayrı bir silme olayını tanımazdı.
             await _hub.Clients.Group($"user-{user}")
                 .SendAsync("ConversationMemberRemoved", new ConversationMemberRemovedEvent(id, user), CancellationToken.None);
