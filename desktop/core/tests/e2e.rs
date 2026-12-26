@@ -351,6 +351,39 @@ fn pomodoro_odasi() {
     assert!(act(&burak, "state", Value::Null).is_err());
 }
 
+/// Seviye: puanı sunucu verir, hedefi yalnızca kişinin kendisi görür.
+#[test]
+#[ignore = "çalışan bir sunucu ister"]
+fn pomodoro_seviyesi() {
+    let ayse = shared("ayse");
+    let burak = shared("burak");
+    let room = ayse.create_group("Seviye", &[id(&burak)], true).unwrap();
+    let mine = |c: &Client| c.room(&room, "state", Value::Null).unwrap()["levels"]["mine"].clone();
+
+    let s = ayse.room(&room, "dailyGoal", json!({ "minutes": 50, "points": 5000 })).unwrap();
+    let level = &s["levels"]["mine"];
+    assert_eq!((level["level"].as_u64(), level["goalMinutes"].as_u64(), level["goalBonus"].as_u64()), (Some(1), Some(50), Some(10)));
+    assert_eq!(mine(&burak)["goalMinutes"], 0);
+
+    // Küçültülen hedef bugün geçerli olmaz
+    ayse.room(&room, "dailyGoal", json!({ "minutes": 15 })).unwrap();
+    assert_eq!((mine(&ayse)["goalMinutes"].as_u64(), mine(&ayse)["tomorrowGoalMinutes"].as_u64()), (Some(50), Some(15)));
+    assert!(ayse.room(&room, "dailyGoal", json!({ "minutes": 1 })).is_err());
+
+    // Başlat/bitir puan getirmez, süren tur bugünün süresinde görünür
+    ayse.room(&room, "join", Value::Null).unwrap();
+    for _ in 0..3 {
+        ayse.room(&room, "start", Value::Null).unwrap();
+        ayse.room(&room, "stop", Value::Null).unwrap();
+    }
+    ayse.room(&room, "start", Value::Null).unwrap();
+    std::thread::sleep(Duration::from_millis(2100));
+    let level = mine(&ayse);
+    assert_eq!(level["points"], 0);
+    assert!(level["todaySeconds"].as_i64().unwrap() >= 2);
+    ayse.room(&room, "leave", Value::Null).unwrap();
+}
+
 /// Arama: katılanlar görünür, bağlantı bilgisi yalnızca karşı tarafın cihazında açılır.
 #[test]
 #[ignore = "çalışan bir sunucu ister"]

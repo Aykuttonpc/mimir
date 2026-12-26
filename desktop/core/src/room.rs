@@ -103,6 +103,7 @@ impl Client {
             "leave" => ("DELETE", "/seat"),
             "goal" => ("PUT", "/goal"),
             "goalResult" => ("PUT", "/goal/result"),
+            "dailyGoal" => ("PUT", "/daily-goal"),
             "start" => ("POST", "/start"),
             "pause" => ("POST", "/pause"),
             "skip" => ("POST", "/skip"),

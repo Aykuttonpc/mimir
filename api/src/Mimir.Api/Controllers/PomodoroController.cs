@@ -58,6 +58,13 @@ public class PomodoroController(
     public Task<IActionResult> GoalResult(Guid id, [FromBody] PomodoroGoalResultRequest req, CancellationToken ct) =>
         AsMember(id, () => rooms.GoalResultAsync(id, Me, req.Done, ct), ct);
 
+    // Kişinin kendi günlük çalışma hedefi; 0 hedefi kaldırır.
+    [HttpPut("{id:guid}/daily-goal")]
+    public async Task<IActionResult> DailyGoal(Guid id, [FromBody] PomodoroDailyGoalRequest req, CancellationToken ct) =>
+        req.Minutes is > 0 and < LevelRules.MinGoal
+            ? BadRequest(new { error = "invalid_goal" })
+            : await AsMember(id, () => rooms.DailyGoalAsync(id, Me, req.Minutes, ct), ct);
+
     // Boş duran sayacı odadaki herkes başlatabilir; oda yöneticiyi beklemesin.
     [HttpPost("{id:guid}/start")]
     public async Task<IActionResult> Start(Guid id, CancellationToken ct)

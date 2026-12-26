@@ -51,7 +51,8 @@ object RoomHost {
     private const val ORIGIN = "https://appassets.androidplatform.net/"
     private val FILES = mapOf(
         "room.html" to "text/html", "style.css" to "text/css", "room.css" to "text/css",
-        "dom.js" to "text/javascript", "call.js" to "text/javascript", "room.js" to "text/javascript", "phone.js" to "text/javascript",
+        "dom.js" to "text/javascript", "call.js" to "text/javascript", "room.js" to "text/javascript", "levels.js" to "text/javascript",
+        "phone.js" to "text/javascript",
     )
     private val PICTURE = Regex("odul/[a-z-]+\\.webp")
 
@@ -320,6 +321,7 @@ object RoomHost {
             "leave" -> "DELETE" to "/seat"
             "goal" -> "PUT" to "/goal"
             "goalResult" -> "PUT" to "/goal/result"
+            "dailyGoal" -> "PUT" to "/daily-goal"
             "start", "pause", "skip", "stop", "cheer" -> "POST" to "/$action"
             "settings", "plan" -> "PUT" to "/$action"
             "cancelPlan" -> "DELETE" to "/plan"

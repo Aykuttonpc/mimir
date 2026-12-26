@@ -15,7 +15,8 @@ public class PomodoroService(
     IConversationService convs,
     IHubContext<DmHub> hub,
     RoomPulse pulse,
-    GroupCallService calls)
+    GroupCallService calls,
+    LevelService levels)
 {
     // Kapanmayı unutan yarışı şişirmesin; telefonu masada duran da oyundan düşmesin.
     private static readonly TimeSpan SeatLease = TimeSpan.FromHours(2);
@@ -97,7 +98,8 @@ public class PomodoroService(
                 ? new PomodoroPlanDto(Ms(at), room.PlanRounds, votes.Where(name.ContainsKey).Select(v => name[v]).ToList(), votes.Contains(me))
                 : null,
             pulse.Feed(id),
-            members.Select(m => new PomodoroMemberDto(m.UserId, m.Username, m.Role != ConversationMemberRole.Member, m.CanRunTimer)).ToList());
+            members.Select(m => new PomodoroMemberDto(m.UserId, m.Username, m.Role != ConversationMemberRole.Member, m.CanRunTimer)).ToList(),
+            await levels.ReadAsync(room, me, members.ConvertAll(m => m.UserId), await LiveAsync(me, now, ct), now, ct));
     }
 
     /// <summary> Grubun mesaj bildirimi şu an kimlere ertelenmeli? </summary>
@@ -154,6 +156,27 @@ public class PomodoroService(
         seat.LastSeenAt = now;
     }, ct);
 
+    public Task DailyGoalAsync(Guid id, Guid me, int minutes, CancellationToken ct) => ChangeAsync(id, async (_, now) =>
+        await levels.GoalAsync(me, minutes, await LiveAsync(me, now, ct), now, ct), ct);
+
+    /// <summary> Puana çevrilmemiş eski odak kayıtlarını işler; açılışta bir kez çağrılır. </summary>
+    public async Task CatchUpAsync(CancellationToken ct)
+    {
+        foreach (var user in await levels.PendingAsync(ct))
+        {
+            await Gate.WaitAsync(ct);
+            try
+            {
+                db.ChangeTracker.Clear();
+                await levels.SettleAsync([user], null, DateTime.UtcNow, ct);
+            }
+            finally
+            {
+                Gate.Release();
+            }
+        }
+    }
+
     // ───── Sayaç ─────
 
     public Task StartAsync(Guid id, CancellationToken ct) => ChangeAsync(id, async (room, now) =>
@@ -197,15 +220,17 @@ public class PomodoroService(
         await pulse.ReleaseAsync(id, users);
     }, ct);
 
-    public Task SettingsAsync(Guid id, PomodoroSettingsRequest req, CancellationToken ct) => ChangeAsync(id, (room, _) =>
+    public Task SettingsAsync(Guid id, PomodoroSettingsRequest req, CancellationToken ct) => ChangeAsync(id, async (room, now) =>
     {
+        var live = 0;
+        await foreach (var seat in Seats(id)) live += Uncounted(room, seat, now);
+        await levels.WeekGoalAsync(room, req.WeeklyGoalMinutes, live, now, ct);
         // Süren evre bozulmaz; yeni süreler bir sonrakinde başlar.
         room.FocusMinutes = req.FocusMinutes;
         room.ShortBreakMinutes = req.ShortBreakMinutes;
         room.LongBreakMinutes = req.LongBreakMinutes;
         room.RoundsPerSet = req.RoundsPerSet;
         room.WeeklyGoalMinutes = req.WeeklyGoalMinutes;
-        return Task.CompletedTask;
     }, ct);
 
     // ───── Plan ─────
@@ -292,10 +317,13 @@ public class PomodoroService(
         {
             // Oda, sıra beklerken başka bir istekle değişmiş olabilir.
             db.ChangeTracker.Clear();
+            _counted.Clear();
+            var now = DateTime.UtcNow;
             var room = await db.PomodoroRooms.FirstOrDefaultAsync(r => r.ConversationId == id, ct);
             if (room is null) return;
-            changed = await change(room, DateTime.UtcNow);
+            changed = await change(room, now);
             await db.SaveChangesAsync(ct);
+            if (_counted.Count > 0) await levels.SettleAsync(_counted, room, now, ct);
         }
         finally
         {
@@ -335,14 +363,37 @@ public class PomodoroService(
         return Math.Max(0, (int)((end < now ? end : now) - from).TotalSeconds);
     }
 
+    /// <summary> Süren turun bugüne düşen ve puana çevrilmemiş saniyesi; iki odada oturan için uzun olanı. </summary>
+    private async Task<Func<PomodoroLevel, int>> LiveAsync(Guid user, DateTime now, CancellationToken ct)
+    {
+        var seated = await (from s in db.PomodoroSeats.AsNoTracking()
+                            join r in db.PomodoroRooms.AsNoTracking() on s.ConversationId equals r.ConversationId
+                            where s.UserId == user && r.Phase == PomodoroPhase.Focus && r.PhaseEndsAt != null
+                            select new { Seat = s, Room = r }).ToListAsync(ct);
+        var midnight = LevelService.StartOf(LevelService.Today(now));
+        return level =>
+        {
+            var since = level.CountedUntil > midnight ? level.CountedUntil : midnight;
+            return seated.Select(x =>
+            {
+                var end = x.Room.PhaseEndsAt < now ? x.Room.PhaseEndsAt.Value : now;
+                return Math.Min(Uncounted(x.Room, x.Seat, now), Math.Max(0, (int)(end - since).TotalSeconds));
+            }).DefaultIfEmpty().Max();
+        };
+    }
+
+    private readonly List<Guid> _counted = [];
+
     private void Count(PomodoroRoom room, PomodoroSeat seat, DateTime now, bool completed)
     {
         var seconds = Uncounted(room, seat, now);
         seat.CountedFrom = now;
         if (seconds == 0) return;
+        _counted.Add(seat.UserId);
         db.PomodoroFocus.Add(new PomodoroFocus
         {
-            ConversationId = room.ConversationId, UserId = seat.UserId, EndedAt = now, Seconds = seconds, Completed = completed,
+            // Sunucu kapalıyken biten tur, açıldığı güne değil bittiği güne yazılır.
+            ConversationId = room.ConversationId, UserId = seat.UserId, EndedAt = room.PhaseEndsAt < now ? room.PhaseEndsAt.Value : now, Seconds = seconds, Completed = completed,
         });
     }
 
