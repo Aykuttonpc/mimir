@@ -54,6 +54,8 @@ fn describe(code: &str) -> String {
         "cannot_friend_self" => "Kendi kodunu kullanamazsın.",
         "too_many_devices" => "Bu hesapta çok fazla cihaz var. Kullanmadıklarını kaldır.",
         "call_full" => "Arama dolu. En fazla 8 kişi konuşabilir.",
+        "camera_full" => "Aynı anda en fazla 4 kamera açılabilir.",
+        "screen_busy" => "Şu anda başka biri ekranını paylaşıyor.",
         "invalid_time" => "Plan saati geçmişte ya da çok ileride.",
         "not_friends" => "Gruba yalnızca arkadaşlarını ekleyebilirsin.",
         "already_member" => "Bu kişi zaten grupta.",

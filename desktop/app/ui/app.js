@@ -25,8 +25,19 @@ function show(view) {
   for (const id of ['problem', 'update', 'login', 'app']) $(id).hidden = id !== view;
 }
 
-const host = { call, chime: (focus) => invoke('chime', { focus }), get me() { return state.me; } };
-const voice = new GroupCall(host, () => renderCall());
+const host = {
+  call,
+  chime: (focus) => invoke('chime', { focus }),
+  get me() { return state.me; },
+  title: (id) => state.conversations.find((c) => c.id === id)?.title ?? '',
+  sheet: (title, ...children) => sheet(title, ...children),
+  closeSheet: () => $('sheet').close(),
+};
+const voice = new VoiceCall(host, invoke, () => renderCall());
+$('in-call').append(voice.card);
+$('sharing').replaceWith(Object.assign(voice.sharing, { id: 'sharing', hidden: true }));
+$('call-stage').replaceWith(voice.stage);
+document.body.append(voice.said);
 const room = new PomodoroRoom($('room'), host, voice);
 
 // ───── Zorunlu güncelleme ─────
@@ -119,6 +130,7 @@ $('problem-reset').addEventListener('click', () => {
 async function enter() {
   show('app');
   state.conversations = await call('conversations');
+  await voice.resume();
   renderList();
   loadPeople();
 }
@@ -276,17 +288,10 @@ function renderCall() {
   const inRoom = !$('room').hidden;
   if (inRoom) room.renderCall();
   $('call-slot').hidden = !chat || chat.direct || inRoom;
-  if (!$('call-slot').hidden) {
-    $('call-slot').replaceChildren(callBar(voice, state.calls.get(chat.id) ?? [], chat.id, chat.title, (text) => { $('chat-error').textContent = text; }));
-  }
+  if (!$('call-slot').hidden) mount($('call-slot'), callBar(voice, state.calls.get(chat.id) ?? [], chat.id, chat.title));
+  voice.render(chat?.id === voice.active?.conversationId);
   // Başka sohbete geçince de arama elinin altında kalsın.
-  const active = voice.active;
-  $('in-call').hidden = !active;
-  if (active) {
-    $('in-call').replaceChildren(el('strong', { textContent: `Aramadasın: ${active.title}` }), el('div', { className: 'pair' },
-      micButton(voice),
-      el('button', { className: 'danger', textContent: 'Ayrıl', on: { click: () => voice.leave() } })));
-  }
+  $('in-call').hidden = !voice.active && !voice.cardNote.textContent;
 }
 
 async function loadMessages(toEnd = false) {

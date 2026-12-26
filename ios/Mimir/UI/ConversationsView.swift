@@ -29,7 +29,10 @@ struct ConversationsView: View {
                     .accessibilityLabel("Yeni grup")
             }
             .sheet(isPresented: $createsGroup) {
-                NewGroupView { path.append($0) }
+                NewGroupView { group in
+                    path.append(group)
+                    if group.pomodoro { path.append(RoomTarget(id: group.id, title: group.title)) }
+                }
             }
             .navigationDestination(for: RoomTarget.self) { RoomView(target: $0) }
             .navigationDestination(for: Conversation.self) { conversation in

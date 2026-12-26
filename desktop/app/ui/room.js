@@ -214,7 +214,7 @@ class PomodoroRoom {
         p.goal ? el('span', { className: 'bubble', textContent: (p.goalDone ? '✅ ' : p.goalDone === false ? '⏳ ' : '') + p.goal }) : null);
     }));
     if (!s.seats.length) this.seats.append(el('p', { className: 'quiet', textContent: 'Şu an kimse yok. Girince arkadaşların seni burada görür.' }));
-    this.callSlot.replaceChildren(callBar(this.call, this.participants, this.id, this.title, (text) => this.#say(text)));
+    mount(this.callSlot, callBar(this.call, this.participants, this.id, this.title, (text) => this.#say(text)));
   }
 
   #renderRace() {

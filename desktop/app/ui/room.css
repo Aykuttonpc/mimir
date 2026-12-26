@@ -46,7 +46,7 @@
 .solid .podium canvas, .solid .champion canvas { display: block; }
 .solid .podium .prize > *, .solid .champion .prize img { visibility: hidden; }
 .place { display: grid; min-width: 0; padding: 0 4px; }
-.place strong, .place small { line-height: 1.5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.place strong, .place small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .place small { color: var(--quiet); font-variant-numeric: tabular-nums; min-height: 1.45em; }
 .podium .prize { aspect-ratio: 1.9667 / 3; margin: 0 -4px 6px; display: grid; grid-template-rows: 1fr auto; justify-items: center; align-items: end; }
 .podium .prize .glyph { font-size: clamp(40px, 4.5vw, 54px); }
@@ -66,6 +66,8 @@
 .race, .feed { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .racer { display: flex; align-items: baseline; gap: 8px; }
 .racer strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
+/* Taşma gizlenince satır küçülebiliyor ve ş, ç, ğ, p, y harflerinin altı kesiliyordu. */
+.seat strong, .place strong, .racer strong { line-height: 1.6; min-height: calc(1.6em + 4px); padding-block: 2px; margin-block: -2px; }
 .race .me strong { font-weight: 600; }
 .rank { min-width: 1.5em; }
 .rank svg { font-size: 23px; }
@@ -122,14 +124,6 @@
 
 /* Telefon kabuğu */
 body.phone { overflow: auto; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
-/* Mikrofon düğmesi aramada kaydırmadan elinin altında kalır. */
-body.phone .callbar.live { position: fixed; z-index: 2; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); background: var(--raised); box-shadow: 0 6px 24px rgb(0 0 0 / .3); }
-body.phone .callbar.live .voices { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; }
-body.phone .callbar.live .callbuttons { width: 100%; }
-body.phone .callbar.live .callbuttons button { flex: 1; }
-body.phone:has(.callbar.live) { padding-bottom: 170px; }
 body.phone .room { overflow: visible; padding: 16px; }
 body.phone button { min-height: 44px; }
-body.phone .callslot .live button { font-size: 15px; }
 body.phone input { font-size: 16px; }
-body.phone #only-call { padding: 24px 16px; display: grid; gap: 18px; text-align: center; }
