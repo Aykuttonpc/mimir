@@ -148,7 +148,9 @@ builder.Services.AddRateLimiter(opts =>
     opts.AddPolicy("friend-code-create",   ctx => ByUser(ctx, 20, TimeSpan.FromMinutes(1)));
     opts.AddPolicy("friend-code-redeem",   ctx => ByUser(ctx, 10, TimeSpan.FromMinutes(1)));
     opts.AddPolicy("room-cheer",           ctx => ByUser(ctx, 60, TimeSpan.FromMinutes(1)));
-    opts.AddPolicy("call-signal",          ctx => ByUser(ctx, 120, TimeSpan.FromMinutes(1)));
+    // Yedi kişiye durum ve istenen görüntü boyutu ayrı ayrı şifrelenip gönderilir.
+    opts.AddPolicy("call-signal",          ctx => ByUser(ctx, 300, TimeSpan.FromMinutes(1)));
+    opts.AddPolicy("call-beat",            ctx => ByUser(ctx, 90, TimeSpan.FromMinutes(1)));
     opts.AddPolicy("keys-write",           ctx => ByUser(ctx, 20, TimeSpan.FromMinutes(1)));
     // Sıkı tutulur: bir arkadaş karşı tarafın tek kullanımlık anahtarlarını tüketemesin.
     opts.AddPolicy("keys-claim",           ctx => ByUser(ctx, 20, TimeSpan.FromMinutes(1)));

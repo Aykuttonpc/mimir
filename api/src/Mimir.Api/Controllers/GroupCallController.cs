@@ -13,7 +13,7 @@ using Mimir.Api.Services.Pomodoro;
 
 namespace Mimir.Api.Controllers;
 
-/// <summary> Grup araması. Oturum kimliğini istemci üretir; ses sunucudan geçmez. </summary>
+/// <summary> Grup araması. Oturum kimliğini istemci üretir; ses ve görüntü sunucudan geçmez. </summary>
 [ApiController]
 [Route("api/groups/{id:guid}/call")]
 [Authorize]
@@ -34,6 +34,7 @@ public class GroupCallController(
         await IsMember(id, ct) ? Ok(new GroupCallStateDto(id, calls.Participants(id))) : NotFound();
 
     [HttpPost("{session:guid}")]
+    [EnableRateLimiting("call-beat")]
     public async Task<IActionResult> Join(Guid id, Guid session, CancellationToken ct)
     {
         if (!await IsMember(id, ct)) return NotFound();
@@ -46,11 +47,18 @@ public class GroupCallController(
     }
 
     [HttpPut("{session:guid}")]
+    [EnableRateLimiting("call-beat")]
     public async Task<IActionResult> Beat(Guid id, Guid session, [FromBody] GroupCallBeatRequest req, CancellationToken ct)
     {
-        if (!await calls.BeatAsync(id, Me, session, req.Muted)) return NotFound();
+        var (state, refused) = await calls.BeatAsync(id, Me, session, req);
+        if (state is null) return NotFound();
         await rooms.SeenAsync(id, Me, ct);
-        return Ok(new GroupCallStateDto(id, calls.Participants(id)));
+        return refused switch
+        {
+            null => Ok(state),
+            "camera_full" => Conflict(new { error = refused, max = GroupCallService.MaxCameras }),
+            _ => Conflict(new { error = refused }),
+        };
     }
 
     [HttpDelete("{session:guid}")]
@@ -79,7 +87,7 @@ public class GroupCallController(
         var focusing = await rooms.FocusingAsync(id, ct);
         var others = (await convs.GetMemberIdsAsync(id, ct)).Where(u => u != Me && !focusing.Contains(u));
         var title = await db.Conversations.Where(c => c.Id == id).Select(c => c.Name).FirstAsync(ct) ?? "Grup";
-        await pulse.NotifyAsync(others, id, "call", title, $"{name} sesli aramayı açtı. İstersen katıl.");
+        await pulse.NotifyAsync(others, id, "call", title, $"{name} aramayı başlattı. İstersen katıl.");
     }
 
     private async Task<bool> IsMember(Guid id, CancellationToken ct) =>

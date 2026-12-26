@@ -66,6 +66,8 @@
 .race, .feed { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .racer { display: flex; align-items: baseline; gap: 8px; }
 .racer strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
+/* Taşma gizlenince satır küçülebiliyor ve ş, ç, ğ, p, y harflerinin altı kesiliyordu. */
+.seat strong, .place strong, .racer strong { line-height: 1.6; min-height: calc(1.6em + 4px); padding-block: 2px; margin-block: -2px; }
 .race .me strong { font-weight: 600; }
 .rank { min-width: 1.5em; }
 .rank svg { font-size: 23px; }

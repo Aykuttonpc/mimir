@@ -1,0 +1,26 @@
+[package]
+name = "mimir-call"
+version = "0.1.0"
+edition = "2021"
+description = "Mimir masaüstü arama motoru: ses, kamera ve ekran paylaşımı"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+mimir-client = { path = "../core" }
+mimir-crypto = { path = "../../crypto" }
+libwebrtc = "=0.5.2"
+futures-util = { version = "0.3", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
+uuid = { version = "1", features = ["v4"] }
+zune-jpeg = "=0.5.8"
+zune-core = "0.5"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+v4l = "=0.14.0"
+
+[target.'cfg(windows)'.dependencies]
+nokhwa = { version = "=0.10.11", default-features = false, features = ["input-native"] }
