@@ -14,10 +14,8 @@ using Mimir.Api.Services.Security;
 namespace Mimir.Api.Hubs;
 
 /// <summary>
-/// Sprint #14: Conversation-aware DM Hub. Üye olduğun her conversation için `conv-{id}` SignalR
-/// group'una otomatik join. Mesaj broadcast bu group üzerinden tüm üyelere ulaşır.
-/// `user-{id}` group'u da korunur — voice call signaling + direct user push için.
-/// Voice call DM-only kalır (Sprint #15+ değerlendir).
+/// Her bağlantı yalnızca `user-{id}` grubuna girer; sohbet olayları güncel üyelerin gruplarına yayınlanır.
+/// Sesli arama yalnızca birebir sohbettedir.
 /// </summary>
 [Authorize]
 public class DmHub : Hub
@@ -60,20 +58,9 @@ public class DmHub : Hub
         var userId = CurrentUserId;
         await Groups.AddToGroupAsync(Context.ConnectionId, $"user-{userId}");
 
-        // Conversation group'larına otomatik join — istemci tek tek subscribe etmez
-        var convIds = await _db.ConversationMembers
-            .AsNoTracking()
-            .Where(m => m.UserId == userId && m.LeftAt == null)
-            .Select(m => m.ConversationId)
-            .ToListAsync();
-        foreach (var convId in convIds)
-        {
-            await Groups.AddToGroupAsync(Context.ConnectionId, $"conv-{convId}");
-        }
-
         var transitioned = _presence.TrackConnect(userId);
-        _logger.LogDebug("DM Hub connected: user={UserId} conn={ConnId} convs={ConvCount} firstConn={First}",
-            userId, Context.ConnectionId, convIds.Count, transitioned);
+        _logger.LogDebug("DM Hub connected: user={UserId} conn={ConnId} firstConn={First}",
+            userId, Context.ConnectionId, transitioned);
         if (transitioned && await SharesLastSeenAsync(userId))
         {
             await BroadcastPresenceToFriendsAsync(userId, online: true, lastSeenAt: null);
@@ -138,7 +125,7 @@ public class DmHub : Hub
             .Where(u => u.Id == me).Select(u => u.ShareReadReceipts).FirstOrDefaultAsync();
         if (!shares) return;
 
-        await Clients.Group($"conv-{convId}")
+        await Clients.Groups(await _convs.GetLiveGroupsAsync(convId))
             .SendAsync("ConversationRead", new ConversationReadEvent(convId, me, now));
     }
 
@@ -148,7 +135,7 @@ public class DmHub : Hub
         if (!Guid.TryParse(conversationId, out var convId)) return;
         if (await _convs.GetActiveMemberAsync(convId, me) is null) return;
 
-        await Clients.GroupExcept($"conv-{convId}", Context.ConnectionId)
+        await Clients.Groups((await _convs.GetLiveGroupsAsync(convId)).Where(g => g != $"user-{me}").ToList())
             .SendAsync("Typing", new TypingEvent(convId, me, isTyping));
     }
 

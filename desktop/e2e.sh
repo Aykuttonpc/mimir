@@ -41,7 +41,12 @@ sql "INSERT INTO users SELECT (jsonb_populate_record(u, jsonb_build_object(
      WHERE a.\"Username\" < b.\"Username\" AND NOT a.\"IsAdmin\" AND NOT b.\"IsAdmin\";"
 
 if [ "${1:-}" = "--serve" ]; then
-  echo "hazır: $MIMIR_TEST_URL (kullanıcılar: ayse, burak, cem)"; wait $server
+  cargo build --manifest-path desktop/Cargo.toml -p mimir-client --example preview
+  preview="${CARGO_TARGET_DIR:-desktop/target}/debug/examples/preview"
+  MIMIR_PREVIEW_USER=ayse "$preview" 5180 & ayse=$!
+  MIMIR_PREVIEW_USER=burak "$preview" 5181 & burak=$!
+  trap 'pkill -P $server 2>/dev/null || true; kill $server $ayse $burak 2>/dev/null || true' EXIT
+  wait $server
 fi
 cargo test --manifest-path desktop/Cargo.toml -p mimir-client -- --include-ignored --test-threads=1 || {
   grep -E "ERR|Exception|FTL" "$log" | tail -20; exit 1; }

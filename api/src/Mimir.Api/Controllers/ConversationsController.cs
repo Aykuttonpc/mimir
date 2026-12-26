@@ -288,7 +288,7 @@ public class ConversationsController : ControllerBase
         conv.Name = req.Name.Trim();
         await _db.SaveChangesAsync(ct);
 
-        await _hub.Clients.Group($"conv-{id}")
+        await _hub.Clients.Groups(await _convs.GetLiveGroupsAsync(id, ct))
             .SendAsync("ConversationRenamed", new ConversationRenamedEvent(id, conv.Name), ct);
         return NoContent();
     }
@@ -356,7 +356,7 @@ public class ConversationsController : ControllerBase
         var memberDto = new ConversationMemberDto(
             req.UserId, username, ConversationMemberRole.Member.ToString(),
             DateTime.UtcNow, null);
-        await _hub.Clients.Group($"conv-{id}")
+        await _hub.Clients.Groups(await _convs.GetLiveGroupsAsync(id, ct))
             .SendAsync("ConversationMemberAdded", new ConversationMemberAddedEvent(id, memberDto), ct);
 
         return NoContent();
@@ -390,7 +390,8 @@ public class ConversationsController : ControllerBase
         target.LeftAt = DateTime.UtcNow;
         await _db.SaveChangesAsync(ct);
 
-        await _hub.Clients.Group($"conv-{id}")
+        // Çıkarılan kişi artık üye değildir ama bunu öğrenmesi gerekir.
+        await _hub.Clients.Groups([.. await _convs.GetLiveGroupsAsync(id, ct), $"user-{userId}"])
             .SendAsync("ConversationMemberRemoved", new ConversationMemberRemovedEvent(id, userId), ct);
         return NoContent();
     }
@@ -412,7 +413,7 @@ public class ConversationsController : ControllerBase
         if (!shares) return NoContent();
 
         // DM'de okunma karşı tarafa relevant (group'ta da broadcast — UI dilerse gösterir)
-        await _hub.Clients.Group($"conv-{id}")
+        await _hub.Clients.Groups(await _convs.GetLiveGroupsAsync(id, ct))
             .SendAsync("ConversationRead", new ConversationReadEvent(id, me, now), ct);
         return NoContent();
     }

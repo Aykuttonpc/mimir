@@ -1,0 +1,454 @@
+'use strict';
+
+const { invoke } = window.__TAURI__.core;
+const { listen } = window.__TAURI__.event;
+const $ = (id) => document.getElementById(id);
+const call = (command, args = {}) => invoke('call', { command, args });
+
+const state = {
+  me: null, conversations: [], friends: [], requests: [],
+  open: null, messages: [], editing: null, blocked: new Set(), trust: null,
+};
+
+// Bütün metin textContent ile yazılır; karşı taraftan gelen hiçbir şey HTML olarak yorumlanmaz.
+function el(tag, props = {}, ...children) {
+  const { on, ...rest } = props;
+  const node = Object.assign(document.createElement(tag), rest);
+  for (const [name, handler] of Object.entries(on ?? {})) node.addEventListener(name, handler);
+  node.append(...children.filter((c) => c != null));
+  return node;
+}
+
+const time = (ms) => new Date(ms).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+const day = (ms) => {
+  const date = new Date(ms), today = new Date();
+  const days = Math.round((new Date(today).setHours(0, 0, 0, 0) - new Date(date).setHours(0, 0, 0, 0)) / 864e5);
+  if (days === 0) return 'Bugün';
+  if (days === 1) return 'Dün';
+  return date.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: date.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
+};
+const message = (e) => e?.message ?? String(e);
+
+function show(view) {
+  for (const id of ['problem', 'login', 'app']) $(id).hidden = id !== view;
+}
+
+// ───── Giriş ─────
+
+async function boot() {
+  try {
+    state.me = await call('me');
+  } catch (e) {
+    $('problem-text').textContent = message(e);
+    $('problem-reset').hidden = e?.code !== 'startup';
+    return show('problem');
+  }
+  if (state.me) return enter();
+  const account = await call('account');
+  if (account) {
+    $('login-user').value = account.username;
+    $('login-note').textContent = 'Oturumun kapanmış. Mesajların bu bilgisayarda duruyor, devam etmek için yeniden gir.';
+  }
+  show('login');
+  $(account ? 'login-pass' : 'login-user').focus();
+}
+
+$('login-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  $('login-go').disabled = true;
+  $('login-error').textContent = '';
+  try {
+    state.me = await call('login', { username: $('login-user').value, password: $('login-pass').value });
+    await enter();
+  } catch (e) {
+    $('login-error').textContent = message(e);
+  } finally {
+    $('login-pass').value = '';
+    $('login-go').disabled = false;
+  }
+});
+
+$('problem-reset').addEventListener('click', () => {
+  confirmSheet('Verileri sil', 'Bu bilgisayardaki mesajlar kalıcı olarak silinir ve bilgisayar hesabına yeni cihaz olarak eklenir. Telefonundakiler etkilenmez.', 'Sil', () => invoke('reset'));
+});
+
+async function enter() {
+  show('app');
+  state.conversations = await call('conversations');
+  renderList();
+  loadPeople();
+}
+
+// ───── Sol liste ─────
+
+async function loadPeople() {
+  try {
+    [state.friends, state.requests] = await Promise.all([call('friends'), call('friendRequests')]);
+    renderList();
+    if (state.open) renderMessages();
+  } catch { /* Bağlantı yokken sohbetler yine açılır; kişiler sonraki bağlantıda gelir. */ }
+}
+
+function renderList() {
+  const query = $('search').value.trim().toLocaleLowerCase('tr');
+  const matches = (name) => name.toLocaleLowerCase('tr').includes(query);
+  const list = $('list');
+  const scroll = list.scrollTop;
+  const incoming = state.requests.filter((r) => r.direction.toLowerCase() === 'incoming');
+  const talking = new Set(state.conversations.map((c) => c.peer).filter(Boolean));
+  const chats = state.conversations.filter((c) => matches(c.title));
+  const people = state.friends.filter((f) => !talking.has(f.userId) && matches(f.username));
+
+  list.replaceChildren(
+    ...(incoming.length ? [el('h3', { textContent: 'Gelen istekler' }), ...incoming.map(requestRow)] : []),
+    ...chats.map(chatRow),
+    ...(people.length ? [el('h3', { textContent: 'Kişiler' }), ...people.map(friendRow)] : []),
+  );
+  if (!list.childElementCount) {
+    list.append(el('p', { className: 'quiet', textContent: query ? 'Eşleşen yok.' : 'Henüz kimse yok. Aşağıdan kişi ekle.' }));
+  }
+  list.scrollTop = scroll;
+}
+
+function chatRow(c) {
+  const row = el('button', { className: 'row', on: { click: () => openChat(c.id) } },
+    el('strong', { textContent: c.title }),
+    el('time', { textContent: c.lastAtMs ? (day(c.lastAtMs) === 'Bugün' ? time(c.lastAtMs) : day(c.lastAtMs)) : '' }),
+    el('span', { className: 'last', textContent: c.lastText ?? 'Henüz mesaj yok' }),
+    c.unread ? el('span', { className: 'count', textContent: c.unread, ariaLabel: `${c.unread} okunmamış` }) : null);
+  row.setAttribute('aria-current', String(c.id === state.open?.id));
+  return row;
+}
+
+function friendRow(f) {
+  return el('button', { className: 'row', on: { click: () => startWith(f) } },
+    el('strong', { textContent: f.username }),
+    el('time', { textContent: f.isOnline ? 'çevrimiçi' : '' }));
+}
+
+function requestRow(r) {
+  const answer = (command) => async () => {
+    try { await call(command, { id: r.id }); } catch (e) { return notice('İstek yanıtlanamadı', message(e)); }
+    loadPeople();
+  };
+  return el('div', { className: 'request' }, el('strong', { textContent: r.otherUsername }),
+    el('div', {}, el('button', { textContent: 'Kabul et', on: { click: answer('acceptFriend') } }),
+      el('button', { textContent: 'Reddet', on: { click: answer('rejectFriend') } })));
+}
+
+async function startWith(friend) {
+  try {
+    const id = await call('openDirect', { userId: friend.userId });
+    state.conversations = await call('conversations');
+    await openChat(id);
+  } catch (e) { notice('Sohbet açılamadı', message(e)); }
+}
+
+$('search').addEventListener('input', renderList);
+
+// ───── Sohbet ─────
+
+async function openChat(id) {
+  const chat = state.conversations.find((c) => c.id === id);
+  if (!chat) return;
+  if (state.open?.id !== id) { $('draft').value = ''; stopEditing(); }
+  state.open = chat;
+  state.trust = null;
+  $('empty').hidden = true;
+  $('open-chat').hidden = false;
+  $('chat-title').textContent = chat.title;
+  $('chat-error').textContent = '';
+  await loadMessages(true);
+  renderList();
+  renderTrust();
+  $('draft').focus();
+  if (chat.direct && chat.peer) checkTrust(chat);
+}
+
+async function loadMessages(toEnd = false) {
+  const id = state.open?.id;
+  if (!id) return;
+  const rows = await call('messages', { conversationId: id, before: null });
+  if (state.open?.id !== id) return;
+  const box = $('messages');
+  const atEnd = toEnd || box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+  // Kaydırıp yüklenmiş eski sayfalar yenilemede kaybolmasın.
+  const oldest = rows[0]?.createdAtMs ?? Infinity;
+  const kept = toEnd ? [] : state.messages.filter((m) => m.createdAtMs < oldest);
+  state.messages = [...kept, ...rows];
+  renderMessages();
+  if (atEnd) box.scrollTop = box.scrollHeight;
+  if (document.hasFocus()) markRead(id);
+}
+
+async function markRead(id) {
+  try { await call('markRead', { conversationId: id }); } catch { /* Sonraki okumada yeniden denenir. */ }
+  state.conversations = await call('conversations');
+  renderList();
+}
+
+let loadingOlder = false;
+$('messages').addEventListener('scroll', async () => {
+  const box = $('messages');
+  if (loadingOlder || box.scrollTop > 60 || !state.messages.length) return;
+  loadingOlder = true;
+  try {
+    const id = state.open.id;
+    const older = await call('messages', { conversationId: id, before: state.messages[0].createdAtMs });
+    if (older.length && state.open?.id === id) {
+      const height = box.scrollHeight;
+      state.messages = [...older, ...state.messages];
+      renderMessages();
+      box.scrollTop += box.scrollHeight - height;
+    }
+  } finally { loadingOlder = false; }
+});
+
+function renderMessages() {
+  const nodes = [];
+  let lastDay = null, lastSender = null;
+  for (const m of state.messages) {
+    if (day(m.createdAtMs) !== lastDay) {
+      lastDay = day(m.createdAtMs);
+      lastSender = null;
+      nodes.push(el('div', { className: 'day', textContent: lastDay }));
+    }
+    nodes.push(bubble(m, !state.open.direct && !m.mine && m.sender !== lastSender));
+    lastSender = m.sender;
+  }
+  $('messages').replaceChildren(...nodes);
+}
+
+function bubble(m, named) {
+  const name = state.friends.find((f) => f.userId === m.sender)?.username ?? 'Grup üyesi';
+  const status = m.status === 'sending' ? 'gönderiliyor' : m.status === 'failed' ? 'gönderilemedi' : time(m.createdAtMs);
+  const act = (label, run) => el('button', { className: 'link', textContent: label, on: { click: run } });
+  const acts = !m.mine ? [] : m.status === 'failed'
+    ? [act('Tekrar dene', () => attempt(() => call('retry', { id: m.id })))]
+    : m.status === 'sent' ? [act('Düzenle', () => startEditing(m)), act('Sil', () => removeMessage(m))] : [];
+  const actions = el('span', { className: 'acts' }, ...acts);
+  if (m.status === 'failed') actions.style.opacity = 1;
+  return el('div', { className: `msg${m.mine ? ' mine' : ''}` },
+    named ? el('div', { className: 'who', textContent: name }) : null,
+    el('div', { className: 'body', textContent: m.body }),
+    el('div', { className: 'meta' }, actions, el('span', { textContent: status + (m.edited ? ' · düzenlendi' : '') })));
+}
+
+async function attempt(work) {
+  $('chat-error').textContent = '';
+  try {
+    await work();
+    return true;
+  } catch (e) {
+    $('chat-error').textContent = message(e);
+    if (e?.code === 'needsApproval') checkTrust(state.open);
+    return false;
+  } finally {
+    await loadMessages();
+    state.conversations = await call('conversations');
+    renderList();
+  }
+}
+
+$('composer').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const text = $('draft').value.trim();
+  if (!text || !state.open) return;
+  const editing = state.editing;
+  const id = state.open.id;
+  $('draft').value = '';
+  grow();
+  if (editing) {
+    stopEditing();
+    if (!(await attempt(() => call('edit', { id: editing, text })))) $('draft').value = text;
+    return;
+  }
+  const sending = attempt(() => call('send', { conversationId: id, text }));
+  setTimeout(() => loadMessages(true), 30);
+  await sending;
+  $('messages').scrollTop = $('messages').scrollHeight;
+});
+
+function grow() {
+  const draft = $('draft');
+  draft.style.height = 'auto';
+  draft.style.height = `${Math.min(draft.scrollHeight + 2, 160)}px`;
+}
+$('draft').addEventListener('input', grow);
+$('draft').addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    $('composer').requestSubmit();
+  } else if (event.key === 'Escape' && state.editing) stopEditing();
+});
+
+function startEditing(m) {
+  state.editing = m.id;
+  $('editing').hidden = false;
+  $('draft').value = m.body;
+  grow();
+  $('draft').focus();
+}
+function stopEditing() {
+  if (state.editing) $('draft').value = '';
+  state.editing = null;
+  $('editing').hidden = true;
+  grow();
+}
+$('edit-cancel').addEventListener('click', stopEditing);
+
+function removeMessage(m) {
+  confirmSheet('Mesajı sil', 'Mesaj senden ve karşı taraftan silinir. Geri alınamaz.', 'Sil', () => attempt(() => call('delete', { id: m.id })));
+}
+
+// ───── Güvenlik ─────
+
+async function checkTrust(chat) {
+  try {
+    const view = await call('security', { userId: chat.peer });
+    if (state.open?.id !== chat.id) return;
+    state.trust = view.trust;
+    renderTrust();
+  } catch { /* Ağ yokken son durum bilinmiyor; kilit yazısı bunu söyler. */ }
+}
+
+function renderTrust() {
+  const chat = state.open;
+  const lock = $('chat-lock');
+  const text = !chat.direct ? 'Grup: uçtan uca şifreli değil' : {
+    trusted: 'Uçtan uca şifreli', none: 'Şifreli cihazı yok',
+    newDevice: 'Yeni cihaz var', changed: 'Cihazı değişti',
+  }[state.trust] ?? 'Uçtan uca şifreli';
+  lock.textContent = text;
+  lock.disabled = !chat.direct;
+  lock.className = `lock ${!chat.direct || state.trust === 'changed' || state.trust === 'none' ? 'warn' : 'ok'}`;
+  const waiting = chat.direct && (state.trust === 'changed' || state.trust === 'newDevice' || state.blocked.has(chat.peer));
+  $('banner').hidden = !waiting;
+  $('banner-text').textContent = state.trust === 'changed'
+    ? `${chat.title} başka bir cihaza geçmiş. Güvenlik kodunu karşılaştırıp onaylamadan mesaj gönderilmez.`
+    : `${chat.title} onaylamadığın bir cihaz kullanıyor. O cihazdan gelenler onayını bekliyor.`;
+}
+
+$('chat-lock').addEventListener('click', () => securitySheet());
+$('banner-go').addEventListener('click', () => securitySheet());
+
+async function securitySheet() {
+  const chat = state.open;
+  let view;
+  try { view = await call('security', { userId: chat.peer }); } catch (e) { return notice('Güvenlik bilgisi alınamadı', message(e)); }
+  const pending = view.devices.filter((d) => !d.trusted).map((d) => d.curve25519);
+  sheet(`${chat.title} ile güvenlik`,
+    view.safetyNumber ? el('p', { textContent: 'Bu kodu yüz yüze ya da telefonda karşılaştırın. İki tarafta aynıysa araya kimse girmemiştir.' }) : null,
+    view.safetyNumber ? el('div', { className: 'code', textContent: view.safetyNumber }) : el('p', { textContent: 'Karşı tarafın şifreli mesaj alabilen bir cihazı yok.' }),
+    ...view.devices.map((d) => device(d, d.trusted ? 'Güveniliyor' : 'Onay bekliyor')),
+    actions(pending.length ? el('button', {
+      className: 'primary', textContent: pending.length > 1 ? 'Kod aynı, cihazlara güven' : 'Kod aynı, cihaza güven',
+      on: {
+        click: async () => {
+          try { await call('trustDevices', { userId: chat.peer, curves: pending }); } catch (e) { return notice('Onaylanamadı', message(e)); }
+          state.blocked.delete(chat.peer);
+          $('sheet').close();
+          await call('sync').catch(() => {});
+          await loadMessages();
+          checkTrust(chat);
+        },
+      },
+    }) : null));
+}
+
+const device = (d, note, ...buttons) => el('div', { className: 'device' },
+  el('div', { textContent: d.label }, el('small', { textContent: note })), ...buttons);
+
+// ───── Hesap ─────
+
+$('open-account').addEventListener('click', async () => {
+  const me = state.me;
+  let own = null;
+  try { own = await call('security', { userId: me.id }); } catch { /* Cihaz listesi yalnızca bağlantı varken görünür. */ }
+  const again = (command, args) => async () => {
+    try { await call(command, args); } catch (e) { return notice('İşlem yapılamadı', message(e)); }
+    $('open-account').click();
+  };
+  sheet(me.username,
+    me.friendKey ? el('p', { textContent: 'Arkadaşlık anahtarın. Seni eklemek isteyene bunu ver:' }) : null,
+    me.friendKey ? el('div', { className: 'code', textContent: me.friendKey }) : null,
+    el('h3', { textContent: 'Cihazların' }),
+    own ? null : el('p', { className: 'quiet', textContent: 'Bağlantı yok, cihazlar gösterilemiyor.' }),
+    ...(own?.devices ?? []).map((d) => device(d,
+      d.thisDevice ? 'Bu bilgisayar' : d.trusted ? 'Onaylı' : 'Tanımıyorsan kaldır, seninse onayla',
+      d.trusted ? null : el('button', { textContent: 'Onayla', on: { click: again('approveOwnDevice', { deviceId: d.deviceId, curve25519: d.curve25519 }) } }),
+      d.thisDevice ? null : el('button', { className: 'danger', textContent: 'Kaldır', on: { click: again('removeOwnDevice', { deviceId: d.deviceId }) } }))),
+    actions(el('button', {
+      className: 'danger', textContent: 'Çıkış yap',
+      on: {
+        click: () => confirmSheet('Çıkış yap', 'Bu bilgisayardaki mesajlar kalıcı olarak silinir. Telefonundakiler durur.', 'Çık ve sil', async () => {
+          await call('logout');
+          location.reload();
+        }),
+      },
+    })));
+});
+
+$('add-friend').addEventListener('click', () => {
+  const input = el('input', { placeholder: 'Anahtar ya da davet bağlantısı', ariaLabel: 'Anahtar ya da davet bağlantısı' });
+  const error = el('p', { className: 'error' });
+  const form = el('form', {
+    id: 'add-form', on: {
+      submit: async (event) => {
+        event.preventDefault();
+        try { await call('addFriend', { input: input.value }); } catch (e) { error.textContent = message(e); return; }
+        $('sheet').close();
+        loadPeople();
+      },
+    },
+  }, input, error);
+  const go = el('button', { className: 'primary', textContent: 'Ekle' });
+  go.setAttribute('form', 'add-form');
+  sheet('Kişi ekle', el('p', { textContent: 'Karşı tarafın verdiği anahtarı ya da davet bağlantısını yapıştır.' }), form, actions(go));
+  input.focus();
+});
+
+// ───── Pencereler ─────
+
+const actions = (...buttons) => el('div', { className: 'actions' },
+  el('button', { textContent: 'Kapat', on: { click: () => $('sheet').close() } }), ...buttons);
+
+function sheet(title, ...children) {
+  $('sheet-body').replaceChildren(el('h2', { textContent: title }), ...children.filter(Boolean));
+  if (!$('sheet').open) $('sheet').showModal();
+}
+const notice = (title, text) => sheet(title, el('p', { textContent: text }), actions());
+function confirmSheet(title, text, label, run) {
+  sheet(title, el('p', { textContent: text }), actions(el('button', {
+    className: 'danger', textContent: label,
+    on: { click: async () => { $('sheet').close(); try { await run(); } catch (e) { notice(title, message(e)); } } },
+  })));
+}
+
+// ───── Arka plandan gelen haberler ─────
+
+listen('update', async ({ payload }) => {
+  if (!state.me) return;
+  switch (payload.type) {
+    case 'online': $('net').textContent = ''; loadPeople(); break;
+    case 'offline': $('net').textContent = 'Bağlanılıyor…'; $('net').title = payload.message; break;
+    case 'signedOut': location.reload(); break;
+    case 'friends': loadPeople(); break;
+    case 'changed':
+      payload.blocked.forEach((user) => state.blocked.add(user));
+      state.conversations = await call('conversations');
+      renderList();
+      if (state.open) { await loadMessages(); renderTrust(); }
+      if (payload.received) loadPeople();
+  }
+});
+
+window.addEventListener('focus', () => { if (state.open) markRead(state.open.id); });
+window.addEventListener('keydown', (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && state.me) {
+    event.preventDefault();
+    $('search').select();
+  }
+});
+
+boot();

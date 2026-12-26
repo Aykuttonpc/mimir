@@ -208,6 +208,11 @@ impl Client {
         self.api.access_token(None)
     }
 
+    /// Yerel kayıt durabilir ama sunucu oturumu kapatmış olabilir.
+    pub fn signed_in(&self) -> bool {
+        self.api.signed_in() && self.session.lock().unwrap().is_some()
+    }
+
     pub fn me(&self) -> Option<Me> {
         self.session.lock().unwrap().as_ref().map(|s| s.me.clone())
     }
@@ -814,6 +819,7 @@ fn key_json(key: &SignedOneTimeKey) -> Value {
 fn device_label() -> &'static str {
     match std::env::consts::OS {
         "windows" => "Windows bilgisayar",
+        "ios" => "iPhone",
         "linux" => "Linux bilgisayar",
         _ => "Bilgisayar",
     }

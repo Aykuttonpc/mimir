@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "Pencere yalnızca kendi komutlarını çağırır ve olay dinler",
+  "windows": ["main"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}

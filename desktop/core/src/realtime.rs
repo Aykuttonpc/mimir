@@ -18,6 +18,8 @@ const SILENCE_LIMIT: Duration = Duration::from_secs(45);
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     Connected,
+    /// Sessizlik; dinleyen vazgeçmek isterse burada fırsat bulur.
+    Idle,
     /// Sunucu yönteminin adı ve ilk değişkeni.
     Server(String, Value),
 }
@@ -58,7 +60,11 @@ pub fn listen(base: &str, token: &str, mut on_event: impl FnMut(Event) -> bool) 
             Err(tungstenite::Error::Io(e))
                 if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) =>
             {
-                continue
+                if !on_event(Event::Idle) {
+                    let _ = socket.close(None);
+                    return Ok(());
+                }
+                continue;
             }
             Err(_) => return Err(Error::Network),
         };

@@ -1,0 +1,96 @@
+//! Pencere kabuğu olmadan arayüzü tarayıcıda dener. Yalnızca geliştirme içindir:
+//! `desktop/e2e.sh --serve` sunucuyu ve iki kullanıcının penceresini birlikte açar.
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
+
+use mimir_client::{background, commands, Client, Store};
+use serde_json::{json, Value};
+
+const BRIDGE: &str = r#"window.__TAURI__ = {
+  core: { invoke: async (_, { command, args }) => {
+    const reply = await (await fetch('/call', { method: 'POST', body: JSON.stringify({ command, args }) })).json();
+    if (reply.error) throw reply.error;
+    return reply.ok;
+  } },
+  event: { listen: async (_, handler) => {
+    for (let after = 0; ;) {
+      const updates = await (await fetch('/updates?' + after)).json();
+      after += updates.length;
+      updates.forEach((payload) => handler({ payload }));
+      await new Promise((r) => setTimeout(r, 300));
+    }
+  } },
+};"#;
+
+fn main() {
+    let port = std::env::args().nth(1).unwrap_or_else(|| "5180".into());
+    let server = std::env::var("MIMIR_TEST_URL").unwrap_or_else(|_| "http://127.0.0.1:5117/".into());
+    let client = Arc::new(Client::new(&server, Arc::new(Store::in_memory([7; 32]).unwrap())).unwrap());
+    if let (Ok(user), Ok(password)) = (std::env::var("MIMIR_PREVIEW_USER"), std::env::var("MIMIR_TEST_PASSWORD")) {
+        client.login(&user, &password).unwrap();
+    }
+    let updates = Arc::new(Mutex::new(Vec::<Value>::new()));
+    {
+        let (client, updates) = (client.clone(), updates.clone());
+        std::thread::spawn(move || {
+            background::run(&client, &AtomicBool::new(false), |u| updates.lock().unwrap().push(json!(u)))
+        });
+    }
+    println!("http://127.0.0.1:{port}");
+    for stream in TcpListener::bind(format!("127.0.0.1:{port}")).unwrap().incoming().flatten() {
+        let (client, updates) = (client.clone(), updates.clone());
+        std::thread::spawn(move || serve(stream, &client, &updates));
+    }
+}
+
+fn serve(mut stream: TcpStream, client: &Client, updates: &Mutex<Vec<Value>>) -> Option<()> {
+    let mut reader = BufReader::new(stream.try_clone().ok()?);
+    let mut first = String::new();
+    reader.read_line(&mut first).ok()?;
+    let path = first.split(' ').nth(1)?.to_owned();
+    let mut length = 0;
+    loop {
+        let mut line = String::new();
+        reader.read_line(&mut line).ok()?;
+        if line.trim().is_empty() {
+            break;
+        }
+        if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+            length = v.trim().parse().ok()?;
+        }
+    }
+    let ui = concat!(env!("CARGO_MANIFEST_DIR"), "/../app/ui");
+    let (kind, body) = match path.split('?').next()? {
+        "/call" => {
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).ok()?;
+            let request: Value = serde_json::from_slice(&body).ok()?;
+            let reply = match commands::dispatch(client, request["command"].as_str()?, &request["args"]) {
+                Ok(ok) => json!({ "ok": ok }),
+                Err(e) => json!({ "error": commands::error_json(&e) }),
+            };
+            ("application/json", reply.to_string())
+        }
+        "/updates" => {
+            let after: usize = path.split('?').nth(1)?.parse().ok()?;
+            let all = updates.lock().unwrap();
+            ("application/json", json!(all.get(after..).unwrap_or_default()).to_string())
+        }
+        "/bridge.js" => ("text/javascript", BRIDGE.to_owned()),
+        "/style.css" => ("text/css", std::fs::read_to_string(format!("{ui}/style.css")).ok()?),
+        "/app.js" => ("text/javascript", std::fs::read_to_string(format!("{ui}/app.js")).ok()?),
+        _ => {
+            let page = std::fs::read_to_string(format!("{ui}/index.html")).ok()?;
+            ("text/html", page.replace("<script src=\"app.js\">", "<script src=\"bridge.js\"></script><script src=\"app.js\">"))
+        }
+    };
+    write!(
+        stream,
+        "HTTP/1.1 200 OK\r\nContent-Type: {kind}; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+    .ok()
+}
