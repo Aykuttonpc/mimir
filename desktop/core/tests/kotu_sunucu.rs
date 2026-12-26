@@ -90,7 +90,7 @@ fn answer(world: &mut World, method: &str, path: &str, body: Value) -> (u16, Val
             let user = p.split('/').nth(4).unwrap();
             let device = path.split("deviceId=").nth(1).unwrap();
             let found = world.machines.iter().find(|(u, m)| u == user && listing(u, m)["deviceId"] == device);
-            let m = &found.unwrap().1;
+            let Some((_, m)) = found else { return (404, json!({ "error": "device_not_found" })) };
             let key = m.generate_one_time_keys(1).remove(0);
             m.mark_keys_as_published();
             (200, json!([{ "curve25519": m.identity_keys().curve25519, "oneTimeKey": { "key": key.key, "signature": key.signature } }]))
@@ -242,6 +242,18 @@ fn gruba_konan_birebir_zarf_grubu_bozmaz() {
     client.sync().unwrap();
     assert_eq!(bodies(&client, GRUP).last().unwrap(), "herkese merhaba");
     client.send(GRUP, "ben de buradayım").unwrap();
+}
+
+/// Rastgele yanıt sınamasının bulduğu hata: kimlik başlığa yazılamayınca istemci bir daha bağlanamıyordu.
+#[test]
+fn bozuk_cihaz_kimligi_sonraki_istekleri_dusurmez() {
+    let (client, world) = world();
+    for id in ["®", "a\nb", ""] {
+        world.lock().unwrap().broken = Some((1, id.into()));
+        assert!(client.start().is_err());
+        world.lock().unwrap().broken = None;
+        client.start().unwrap();
+    }
 }
 
 /// Rehberi artık bize kapalı bir kişinin mesajı, ardındaki mesajları tutmamalı.

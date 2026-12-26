@@ -338,6 +338,10 @@ impl Client {
                 "label": device_label(), "signature": machine.registration_signature(),
             })),
         )?;
+        // Başlığa yazılamayan bir kimlik, yeniden kayıt dahil sonraki bütün istekleri düşürürdü.
+        if own.device_id.is_empty() || !own.device_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+            return Err(Error::Refused(200, "unexpected_reply".into()));
+        }
         self.api.set_device_id(Some(own.device_id.clone()));
 
         if own.one_time_key_count < KEY_POOL_LOW {
