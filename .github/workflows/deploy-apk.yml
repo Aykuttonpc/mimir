@@ -1,8 +1,8 @@
 name: deploy-apk
 
 # Trigger:
-#   - main'e push (android/ altı) → APK build + upload (sadece LATEST güncellenir)
-#   - manual dispatch → opsiyonel "force" input ile MIN_APP_VERSION da bump (eski APK'lar 426)
+#   - main'e push (android/ altı) → APK build + upload; eski sürümler kapanır (426)
+#   - manual dispatch → force=false ile eski sürümler açık bırakılabilir
 #
 # APK gizli anahtarla imzalanır (ANDROID_KEYSTORE_* secret'ları); beklenen imza değilse yüklenmez.
 
@@ -18,9 +18,9 @@ on:
       force:
         description: 'Force update (eski APK 426 alır)'
         required: false
-        default: 'false'
+        default: 'true'
         type: choice
-        options: ['false', 'true']
+        options: ['true', 'false']
 
 concurrency:
   group: deploy-apk-prod
@@ -126,29 +126,12 @@ jobs:
             "ln -sfn mimir-${VERSION}.apk /opt/mimir/apks/mimir.apk"
           echo "📤 Uploaded → $REMOTE_APK"
 
-      - name: Update .env.prod (LATEST + URL, opsiyonel MIN force)
+      - name: Update versions (eski sürümler kapanır)
         run: |
           VERSION=${{ steps.ver.outputs.version }}
-          FORCE="${{ github.event.inputs.force }}"
-          DOWNLOAD_URL="https://aykutonpc.com/mimir/app/mimir-${VERSION}.apk"
-
-          ssh -i ~/.ssh/deploy_key ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} <<EOF
-            set -e
-            cd /opt/mimir
-            # LATEST + URL her zaman güncellenir
-            sed -i "s|^LATEST_APP_VERSION_ANDROID=.*|LATEST_APP_VERSION_ANDROID=$VERSION|" .env.prod
-            sed -i "s|^APP_DOWNLOAD_URL_ANDROID=.*|APP_DOWNLOAD_URL_ANDROID=$DOWNLOAD_URL|" .env.prod
-
-            if [ "$FORCE" = "true" ]; then
-              echo "🔒 force=true → MIN_APP_VERSION_ANDROID=$VERSION"
-              sed -i "s|^MIN_APP_VERSION_ANDROID=.*|MIN_APP_VERSION_ANDROID=$VERSION|" .env.prod
-            fi
-
-            grep -E "MIN_APP_VERSION_ANDROID|LATEST_APP_VERSION_ANDROID|APP_DOWNLOAD_URL_ANDROID" .env.prod
-
-            # api container restart — yeni env vars'ı oku
-            docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --force-recreate api
-          EOF
+          ssh -i ~/.ssh/deploy_key ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} \
+            bash -s -- android "$VERSION" "${{ inputs.force || 'true' }}" \
+            "https://aykutonpc.com/mimir/app/mimir-${VERSION}.apk" < ../api/scripts/app-version.sh
 
       - name: Healthcheck
         run: |
@@ -172,12 +155,12 @@ jobs:
       - name: Summary
         run: |
           VERSION=${{ steps.ver.outputs.version }}
-          FORCE="${{ github.event.inputs.force }}"
+          FORCE="${{ inputs.force || 'true' }}"
           {
             echo "## ✅ APK Deploy Tamam"
             echo ""
             echo "- **versionName:** $VERSION"
             echo "- **URL:** https://aykutonpc.com/mimir/app/mimir-$VERSION.apk"
-            echo "- **Sabit bağlantı:** https://aykutonpc.com/mimir/apk"
+            echo "- **İndirme sayfası:** https://aykutonpc.com/mimir/app/"
             echo "- **Force update:** $FORCE"
           } >> "$GITHUB_STEP_SUMMARY"

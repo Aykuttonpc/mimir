@@ -11,7 +11,7 @@ use mimir_crypto::{
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::api::{now_ms, parse_ms, Api};
+use crate::api::{now_ms, parse_ms, Api, VersionView};
 use crate::store::{Row, Store, Stored};
 use crate::{Error, Result};
 
@@ -231,6 +231,10 @@ impl Client {
 
     pub fn base(&self) -> &str {
         self.api.base()
+    }
+
+    pub fn version(&self) -> Result<VersionView> {
+        self.api.version()
     }
 
     pub fn access_token(&self) -> Result<String> {

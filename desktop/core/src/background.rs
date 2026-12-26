@@ -13,6 +13,8 @@ use crate::{Client, Error};
 pub enum Update {
     Online,
     Offline { message: String },
+    /// Sunucu bu sürümü kabul etmiyor; arayüz güncelleme ekranını gösterir.
+    UpgradeRequired,
     SignedOut,
     /// Yerel kayıt değişti; arayüz listeyi yeniden okur.
     Changed { received: u32, blocked: Vec<String> },
@@ -40,8 +42,10 @@ pub fn run(client: &Client, stop: &AtomicBool, on_update: impl Fn(Update)) {
         if !client.signed_in() || stop.load(Ordering::Relaxed) {
             continue;
         }
-        if let Err(e) = result {
-            on_update(Update::Offline { message: e.to_string() });
+        match result {
+            Ok(()) => {}
+            Err(Error::UpgradeRequired) => on_update(Update::UpgradeRequired),
+            Err(e) => on_update(Update::Offline { message: e.to_string() }),
         }
         if connected {
             wait = 1;

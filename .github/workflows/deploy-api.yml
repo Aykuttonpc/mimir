@@ -65,6 +65,7 @@ jobs:
             # Compose dosyası repo dışında manuel kopya — drift'i önle, repo'dakini overwrite et
             sudo cp api/deployment/docker-compose.prod.yml /opt/mimir/docker-compose.prod.yml
             sudo chown deploy:deploy /opt/mimir/docker-compose.prod.yml
+            install -D -m 644 api/deployment/indir/index.html /opt/mimir/apks/index.html
 
             cd /opt/mimir
             # WEB_TAG = commit SHA → image immutable, rollback için cached layer var

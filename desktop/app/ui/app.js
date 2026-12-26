@@ -30,8 +30,28 @@ const day = (ms) => {
 const message = (e) => e?.message ?? String(e);
 
 function show(view) {
-  for (const id of ['problem', 'login', 'app']) $(id).hidden = id !== view;
+  // Güncelleme ekranının üstüne başka ekran açılmaz.
+  if (state.outdated) view = 'update';
+  for (const id of ['problem', 'update', 'login', 'app']) $(id).hidden = id !== view;
 }
+
+// ───── Zorunlu güncelleme ─────
+
+async function checkVersion() {
+  const version = await call('version').catch(() => null);
+  if (version?.required) outdated(version);
+}
+
+function outdated(version) {
+  state.outdated = true;
+  $('update-text').textContent = version
+    ? `Bu bilgisayardaki sürüm ${version.current} artık çalışmıyor. ${version.latest} sürümünü kur; mesajların ve oturumun yerinde kalır.`
+    : 'Bu bilgisayardaki sürüm artık çalışmıyor. Yenisini kur; mesajların ve oturumun yerinde kalır.';
+  if ($('sheet').open) $('sheet').close();
+  show('update');
+}
+
+$('update-go').addEventListener('click', () => invoke('download').catch(() => {}));
 
 // ───── Giriş ─────
 
@@ -477,6 +497,8 @@ function confirmSheet(title, text, label, run) {
 // ───── Arka plandan gelen haberler ─────
 
 listen('update', async ({ payload }) => {
+  if (payload.type === 'upgradeRequired') { outdated(); return checkVersion(); }
+  if (payload.type === 'online' && state.outdated) return location.reload();
   if (!state.me) return;
   switch (payload.type) {
     case 'online': $('net').textContent = ''; loadPeople(); break;
@@ -501,3 +523,4 @@ window.addEventListener('keydown', (event) => {
 });
 
 boot();
+checkVersion();

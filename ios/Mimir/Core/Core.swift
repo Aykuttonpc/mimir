@@ -8,7 +8,7 @@ struct CoreError: LocalizedError, Decodable {
 }
 
 enum CoreUpdate {
-    case online, signedOut, friends
+    case online, signedOut, friends, upgradeRequired
     case offline(String)
     case changed(blocked: [String])
 }
@@ -125,6 +125,7 @@ final class Core: @unchecked Sendable {
         case "offline": onUpdate(.offline(raw.message ?? "Bağlantı yok"))
         case "signedOut": onUpdate(.signedOut)
         case "friends": onUpdate(.friends)
+        case "upgradeRequired": onUpdate(.upgradeRequired)
         case "changed": onUpdate(.changed(blocked: raw.blocked ?? []))
         default: break
         }

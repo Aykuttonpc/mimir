@@ -95,3 +95,7 @@ struct Security: Decodable {
     let safetyNumber: String?
     let devices: [Device]
 }
+
+struct AppVersion: Decodable {
+    let required: Bool
+}

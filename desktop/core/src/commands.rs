@@ -8,6 +8,7 @@ use crate::{Client, Error, Result};
 pub fn dispatch(client: &Client, command: &str, args: &Value) -> Result<Value> {
     let text = |name: &str| -> Result<String> { arg(args, name) };
     match command {
+        "version" => out(client.version()?),
         "me" => out(client.me().filter(|_| client.signed_in())),
         "account" => out(client.me()),
         "login" => out(client.login(&text("username")?, &text("password")?)?),

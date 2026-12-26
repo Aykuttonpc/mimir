@@ -6,6 +6,8 @@ final class Session: ObservableObject {
     @Published private(set) var isRestoring = true
     @Published private(set) var startupError: String?
     @Published private(set) var offline: String?
+    /// Sunucu bu sürümü artık kabul etmiyor.
+    @Published private(set) var isOutdated = false
     /// Yerel kayıt her değiştiğinde artar; açık ekranlar buna göre yeniden okur.
     @Published private(set) var revision = 0
     /// Onaylanmamış cihazdan mesajı bekleyen kişiler.
@@ -33,9 +35,16 @@ final class Session: ObservableObject {
             opened = core
             startupError = nil
             me = try await core.query("me")
+            Task { await checkVersion() }
         } catch {
             startupError = error.localizedDescription
         }
+    }
+
+    /// Çevrimdışıyken yanıt gelmez; o durumda engel sunucunun kendisidir.
+    func checkVersion() async {
+        guard let version: AppVersion = try? await core.call("version") else { return }
+        isOutdated = version.required
     }
 
     func eraseAndRestart() async {
@@ -67,7 +76,10 @@ final class Session: ObservableObject {
 
     private func apply(_ update: CoreUpdate) {
         switch update {
-        case .online: offline = nil
+        case .online:
+            offline = nil
+            isOutdated = false
+        case .upgradeRequired: isOutdated = true
         case .offline(let message): offline = message
         case .signedOut: me = nil
         case .friends: revision += 1

@@ -8,6 +8,8 @@ struct RootView: View {
             ProgressView()
         } else if let problem = session.startupError {
             StartupProblemView(message: problem)
+        } else if session.isOutdated {
+            UpdateView()
         } else if session.me == nil {
             LoginView()
         } else {
@@ -20,6 +22,23 @@ struct RootView: View {
                     .tabItem { Label("Ayarlar", systemImage: "gearshape") }
             }
         }
+    }
+}
+
+private struct UpdateView: View {
+    @Environment(\.openURL) private var openURL
+    @EnvironmentObject private var session: Session
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Text("Güncelleme gerekli").font(.headline)
+            Text("Bu sürüm artık çalışmıyor. TestFlight'tan yeni sürümü kur; mesajların ve oturumun yerinde kalır.")
+                .multilineTextAlignment(.center)
+            Button("TestFlight'ı aç") { openURL(URL(string: "itms-beta://")!) }
+                .buttonStyle(.borderedProminent)
+            Button("Yeniden dene") { Task { await session.checkVersion() } }
+        }
+        .padding()
     }
 }
 
