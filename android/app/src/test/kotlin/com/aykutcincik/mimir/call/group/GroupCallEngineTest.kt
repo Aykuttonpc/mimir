@@ -303,6 +303,16 @@ class GroupCallEngineTest {
     }
 
     @Test
+    fun `baska cihazdan girilen arama geri donmez`() = runTest {
+        val engine = joined(CallAction.Replaced)
+        engine.roster(emptyList())
+        advanceTimeBy(60_000)
+        assertTrue(engine.state.value.ended && media.closed)
+        assertEquals("Aramaya başka bir cihazından girdin, burada kapandı.", engine.state.value.reason)
+        assertEquals(1, cores.size)
+    }
+
+    @Test
     fun `telefon gorusmesi secilen sessizligi bozmaz`() = runTest {
         val engine = joined()
         engine.setHeld(true)

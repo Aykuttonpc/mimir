@@ -282,6 +282,7 @@ class GroupCallEngine(
                     close()
                     scope.launch { if (!_state.value.ended && round == null) enter(again = true) }
                 }
+                CallAction.Replaced -> finish("Aramaya başka bir cihazından girdin, burada kapandı.")
                 CallAction.End -> finish("Bağlantı uzun süre gelmedi, arama kapandı.")
                 CallAction.Changed -> publish()
             }
