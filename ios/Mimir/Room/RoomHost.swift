@@ -202,14 +202,15 @@ extension RoomHost: WKUIDelegate, WKNavigationDelegate {
 private final class RoomPages: NSObject, WKURLSchemeHandler {
     static let scheme = "mimir-oda"
     static let start = URL(string: "mimir-oda://localhost/room.html")!
-    private static let types = ["html": "text/html", "css": "text/css", "js": "text/javascript"]
+    private static let types = ["html": "text/html; charset=utf-8", "css": "text/css; charset=utf-8",
+                                "js": "text/javascript; charset=utf-8", "webp": "image/webp"]
 
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
         guard let url = task.request.url, let type = Self.types[url.pathExtension],
               let file = Bundle.main.url(forResource: url.lastPathComponent, withExtension: nil),
               let data = try? Data(contentsOf: file),
               let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1",
-                                             headerFields: ["Content-Type": "\(type); charset=utf-8", "Content-Length": "\(data.count)"])
+                                             headerFields: ["Content-Type": type, "Content-Length": "\(data.count)"])
         else { return task.didFailWithError(URLError(.fileDoesNotExist)) }
         task.didReceive(response)
         task.didReceive(data)
