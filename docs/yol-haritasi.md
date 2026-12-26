@@ -1,6 +1,6 @@
 # Yol haritası
 
-Durum: 2026-12-26. Adımlar sırayla yapılır.
+Durum: 2026-12-26. Sıradaki adım: 3.
 
 ## Kararlar
 
@@ -12,13 +12,15 @@ Durum: 2026-12-26. Adımlar sırayla yapılır.
 ## Adımlar
 
 1. **Şifresiz gönderim açığını kapatmak.** Şifrelenemeyen birebir mesaj gönderilmez,
-   kullanıcı uyarılır. Android 1.3.1'de yapıldı; iOS'ta birebir gönderim 2. adıma
-   kadar kapalı. Ayrıntı: ADR-024.
-2. **iOS'ta birebir şifreleme.** Swift ile sürer; Rust çekirdeği UniFFI ile bağlanır,
-   şifreleme yeniden yazılmaz.
+   kullanıcı uyarılır. Android 1.3.1'de yapıldı. Ayrıntı: ADR-024.
+2. **iOS'ta birebir şifreleme.** 0.2.0'da yapıldı. Arayüz Swift; ağ, şifreleme ve kayıt
+   masaüstüyle ortak çekirdekten (`desktop/core`) gelir, `desktop/ios` ona C yüzeyi açar.
+   Anlık bildirim yok: mesajlar uygulama açıkken gelir.
 3. **Grup şifrelemesi.** ADR-024'teki Megolm yerine MLS. Açık karar: hazır OpenMLS
    kitaplığı mı, ratchet ağacını kendimiz yazmak mı.
 4. **Masaüstü (Linux ve Windows).** Tauri, tek kod tabanı; çekirdeği doğrudan kullanır.
+   İlk sürüm yapıldı: birebir metin, cihaz onayı, yönetim paneli. Arama, dosya ve sistem
+   tepsisi yok; Windows paketi imzasız.
 5. **Sunucusuz eşler arası iletim.** Tor ve merkezi sunucu yok; libp2p ile DHT ve NAT
    delme. Delinemezse bağlantı başka bir cihaz üzerinden aktarılır. İki cihaz aynı anda
    çevrimiçi değilse mesaj gitmez: gönderenin kuyruğunda "bekliyor" durur, karşı taraf
