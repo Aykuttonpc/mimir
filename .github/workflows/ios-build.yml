@@ -69,9 +69,10 @@ jobs:
           xcrun simctl bootstatus "$id" -b >/dev/null
           xcrun simctl install "$id" build/Build/Products/Debug-iphonesimulator/Mimir.app
           SIMCTL_CHILD_MIMIR_ODA_DENETIMI=1 xcrun simctl launch "$id" com.aykutcincik.mimir
-          sleep 15
-          xcrun simctl io "$id" screenshot ekran.png
           data=$(xcrun simctl get_app_container "$id" com.aykutcincik.mimir data)
+          # Yeni açılmış simülatörde sayfa bazen bir dakikada gelir.
+          for _ in $(seq 100); do [ -s "$data/Documents/oda.json" ] && break; sleep 1; done
+          xcrun simctl io "$id" screenshot ekran.png
           test -s "$data/Library/Application Support/Mimir/mimir.db"
           xcrun simctl spawn "$id" launchctl list | grep com.aykutcincik.mimir
           cat "$data/Documents/oda.json"

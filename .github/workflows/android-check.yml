@@ -57,5 +57,16 @@ jobs:
           api-level: 34
           arch: x86_64
           target: google_apis
+          profile: pixel_6
           working-directory: android
-          script: sh ./gradlew :app:connectedDebugAndroidTest --no-daemon
+          # Emülatör bu satırdan sonra kapanır; resimler sınama düşse de burada alınır.
+          script: |
+            sh ./gradlew :app:connectedDebugAndroidTest --no-daemon; durum=$?; adb pull /data/local/tmp/android-ekran app/build/android-ekran || true; exit $durum
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-ekran
+          path: android/app/build/android-ekran
+          if-no-files-found: warn
