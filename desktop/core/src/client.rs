@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use mimir_crypto::{
-    is_sealed, ApprovedBy, ClaimedKey, CryptoError, CryptoMachine, DirectoryDevice, Item, ItemKind,
+    is_sealed, ApprovedBy, CallCore, ClaimedKey, CryptoError, CryptoMachine, DirectoryDevice, Item, ItemKind,
     PeerTrust, SignedOneTimeKey,
 };
 use serde::{Deserialize, Serialize};
@@ -219,6 +219,7 @@ pub struct Client {
     pub(crate) quiet: Mutex<Quiet>,
     /// Bu cihazın şu an içinde olduğu grup araması.
     pub(crate) call_session: Mutex<Option<String>>,
+    pub(crate) call: Mutex<Option<(CallCore, Instant)>>,
 }
 
 impl Client {
@@ -231,6 +232,7 @@ impl Client {
             work: Mutex::new(()),
             quiet: Mutex::default(),
             call_session: Mutex::default(),
+            call: Mutex::default(),
         };
         if let Some(me) = client.store.get::<Me>(ME)? {
             client.load(me)?;

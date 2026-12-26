@@ -392,11 +392,11 @@ fn grup_aramasi() {
     let path = format!("api/groups/{group}/call/{first}/signal");
     assert_eq!(raw(&ayse, "POST", &path, json!({ "toSessionId": second, "payload": "v=0 açık" })).0, 400);
 
-    burak.beat_call(&group, second, true).unwrap();
+    burak.beat_call(&group, second, true, false, false).unwrap();
     assert_eq!(ayse.group_call(&group).unwrap()["participants"][1]["muted"], true);
     burak.leave_call(&group, second).unwrap();
     assert_eq!(ayse.group_call(&group).unwrap()["participants"].as_array().unwrap().len(), 1);
-    assert!(burak.beat_call(&group, second, false).is_err());
+    assert!(burak.beat_call(&group, second, false, false, false).is_err());
     ayse.leave_call(&group, first).unwrap();
     stop.store(true, Ordering::Relaxed);
     worker.join().unwrap();
