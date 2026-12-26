@@ -60,6 +60,8 @@ Seçenek 2. Release imzalama parametreleri `signing.properties` (gitignored, rep
 **Rationale:**
 Seçenek 1 dağıtılmış APK'ları kurtarmıyor; anahtar zaten yanmış. Seçenek 3 doğru uzun vadeli hedef ama Play Store'a girmeden uygulanamaz ve bugünkü riski çözmez. Seçenek 2 hem acil riski kapatıyor hem Play App Signing'e geçişte upload key olarak yeniden kullanılabiliyor.
 
+**Güncelleme:** Son iki tercih geri alındı. Debug keystore repo'dan kaldırıldı; `signing.properties` yoksa release APK debug key'e düşmek yerine imzasız çıkıyor. Eski anahtar git geçmişinde durduğu için herkese açık sayılır.
+
 Debug keystore bilerek repo'da kaldı: artık **sadece** debug variant'ta kullanılıyor, güvenlik sınırında değil ve deterministik debug imzası geliştirme akışı için gerçek fayda sağlıyor.
 
 **Sonuçlar / Trade-off'lar:**
@@ -266,7 +268,7 @@ PO ile mimari tartışıldı — anlaşıldı ki "Firebase = Auth + Firestore + 
 - ⚠️ Google Play Services olmayan cihazlarda (Huawei post-2019, GrapheneOS, vs.) push çalışmaz — Türkiye'de marjinal vaka
 - ⚠️ Google "Mimir için push var" görür (protokol gereği) — içerik göremez ama metadata'sı vardır
 - ⚠️ Service account JSON private key — repo'ya commit edilmemeli (`.gitignore` `secrets/`)
-- 🔄 iOS implementasyonu Sprint #8+ (APNs direct, dotAPNS veya manuel HTTP/2)
+- ✅ iOS: APNs'e doğrudan (`ApnsDispatcher`). Bildirimde mesaj, gönderen ya da grup adı bulunmaz, yalnızca yeni mesaj olduğu yazar. Sunucuda `APNS_KEY_PATH`, depoda `IOS_BILDIRIM=acik` verilene kadar kapalıdır
 
 **İlgili tasklar:** T-051..T-066
 

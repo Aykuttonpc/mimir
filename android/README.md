@@ -72,14 +72,14 @@ cd mimir-mobile
 # Firebase Console → Add Android app (package: com.aykutcincik.mimir) → download
 # Save: app/google-services.json
 
-# 3. Build debug APK (uses deterministic mimir-debug.keystore committed to repo)
+# 3. Build debug APK (signed with your own local debug key)
 ./gradlew :app:assembleDebug
 
 # 4. Install
 adb install app/build/outputs/apk/debug/app-debug.apk
 ```
 
-> The repo ships with a **stable debug keystore** (`app/mimir-debug.keystore`) so every CI build signs identically — APK updates install seamlessly without uninstall. That key is public, so debug builds must not be distributed. Released APKs are signed in CI with a private key; the certificate fingerprint is in [imza-parmak-izi.txt](imza-parmak-izi.txt).
+> No signing key is kept in the repo. Debug builds use the debug key Gradle creates on your machine, so an APK built elsewhere needs an uninstall first. A release build without `signing.properties` comes out unsigned and cannot be installed. Released APKs are signed in CI with a private key; the certificate fingerprint is in [imza-parmak-izi.txt](imza-parmak-izi.txt).
 
 ## 🎨 Theme & Brand
 
@@ -106,8 +106,8 @@ Documented in [`.claudeteam/DECISIONS.md`](.claudeteam/DECISIONS.md). Key mobile
 - HTTPS-only (`usesCleartextTraffic=false`)
 - DataStore token storage (Android internal storage, app-private)
 - WebRTC media is end-to-end DTLS-SRTP encrypted (DM and call content never decrypted by FCM/TURN)
-- Sensitive files gitignored: `.env*`, `secrets/`, `*.jks`, `*.keystore` (debug keystore is the only explicit exception)
-- `mimir-debug.keystore` is **debug-only**; production release builds use a separate keystore
+- Sensitive files gitignored: `.env*`, `secrets/`, `*.jks`, `*.keystore`
+- The old `mimir-debug.keystore` is still in the git history and must be treated as public; nothing is signed with it any more
 
 ## 🔄 CI/CD
 

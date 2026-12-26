@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Mimir.Api.Migrations
 {
     [DbContext(typeof(MimirDbContext))]
-    [Migration("20261226233414_AddPhotos")]
+    [Migration("20261226234946_AddPhotos")]
     partial class AddPhotos
     {
         /// <inheritdoc />
@@ -469,6 +469,11 @@ namespace Mimir.Api.Migrations
 
                     b.Property<DateTime>("ExpiresAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Purpose")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
 
                     b.Property<DateTime?>("UsedAt")
                         .HasColumnType("timestamp with time zone");
@@ -948,6 +953,23 @@ namespace Mimir.Api.Migrations
                     b.ToTable("users", (string)null);
                 });
 
+            modelBuilder.Entity("Mimir.Api.Domain.UserAvatar", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("Jpeg")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<Guid>("Version")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("user_avatars", (string)null);
+                });
+
             modelBuilder.Entity("Mimir.Api.Domain.UserDeviceToken", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1158,6 +1180,15 @@ namespace Mimir.Api.Migrations
                     b.HasOne("Mimir.Api.Domain.PomodoroRoom", null)
                         .WithMany()
                         .HasForeignKey("ConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Mimir.Api.Domain.UserAvatar", b =>
+                {
+                    b.HasOne("Mimir.Api.Domain.User", null)
+                        .WithOne()
+                        .HasForeignKey("Mimir.Api.Domain.UserAvatar", "UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

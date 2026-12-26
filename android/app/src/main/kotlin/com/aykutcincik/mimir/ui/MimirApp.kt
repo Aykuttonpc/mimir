@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.aykutcincik.mimir.Apis
+import com.aykutcincik.mimir.Avatars
 import com.aykutcincik.mimir.call.CallManager
 import com.aykutcincik.mimir.call.CallWatch
 import com.aykutcincik.mimir.call.group.GroupCalls
@@ -65,6 +66,7 @@ sealed interface Screen {
     data class ForceUpdate(val current: String, val min: String, val downloadUrl: String) : Screen
     data object Login : Screen
     data object Register : Screen
+    data object ResetPassword : Screen
     data class EmailSent(val email: String) : Screen
     data class Pending(val username: String) : Screen
     data class Authed(
@@ -177,6 +179,7 @@ fun MimirApp() {
             TokenKeeper.clear(ctx)
             GroupCalls.signOut()
             RoomHost.signOut()
+            Avatars.signOut()
             E2ee.close()
             screen = Screen.Login
         }
@@ -204,7 +207,9 @@ fun MimirApp() {
             },
             onAccountPending = { username -> screen = Screen.Pending(username) },
             onGoToRegister = { screen = Screen.Register },
+            onForgotPassword = { screen = Screen.ResetPassword },
         )
+        is Screen.ResetPassword -> ResetPasswordScreen(onBack = { screen = Screen.Login })
         is Screen.Register -> RegisterScreen(
             onRegistered = { email -> screen = Screen.EmailSent(email) },
             onBackToLogin = { screen = Screen.Login },
@@ -285,6 +290,10 @@ private fun AuthedScaffold(
         }
     }
     LaunchedEffect(state.accessToken) {
+        Avatars.bind(ctx, state.accessToken, state.userId)
+        Avatars.refresh()
+    }
+    LaunchedEffect(state.accessToken) {
         // Hub açılmadan hazır olmalı; yoksa ilk gelen arama çözülemez.
         E2ee.attach(ctx.applicationContext, state.accessToken, state.userId)
         CallManager.bind(ctx, realtime, state.userId, state.accessToken)
@@ -298,6 +307,7 @@ private fun AuthedScaffold(
     LaunchedEffect(state.accessToken) {
         realtime.events.collect { ev ->
             if (ev is RealtimeClient.RealtimeEvent.Connected) {
+                launch { Avatars.refresh() }
                 E2ee.sync(ctx.applicationContext, state.accessToken, state.userId)
                 MessageBox.sync(ctx.applicationContext, state.accessToken, state.userId)
             }

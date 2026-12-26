@@ -129,7 +129,7 @@ fun GroupDetailScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (d.pomodoro) WellPicture(size = 120.dp)
-                else MimirAvatar(username = d.name ?: "?", size = 96.dp)
+                else MimirAvatar(username = d.name ?: "?", size = 96.dp, group = true)
                 Spacer(Modifier.size(12.dp))
                 Row(
                     modifier = Modifier.padding(horizontal = 16.dp),

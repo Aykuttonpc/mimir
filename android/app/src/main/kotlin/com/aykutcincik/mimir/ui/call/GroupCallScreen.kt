@@ -234,7 +234,7 @@ private fun InCall(active: GroupCalls.Active, myName: String, onBack: () -> Unit
     if (small) {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
             if (stageTrack != null) VideoPane(stageTrack, Modifier.fillMaxSize(), whole = stage?.source == Source.SCREEN)
-            else MimirAvatar(username = stageTile?.name ?: active.title, size = 64.dp)
+            else MimirAvatar(username = stageTile?.name ?: active.title, size = 64.dp, group = stageTile == null)
         }
         return
     }

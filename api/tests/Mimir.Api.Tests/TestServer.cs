@@ -32,7 +32,7 @@ public sealed class SlowPush : IPushDispatcher
 
     public Task SendNewMessageSignalAsync(Guid to, Guid from, Guid conversation, CancellationToken ct = default) => WaitAsync(ct);
     public Task SendIncomingCallSignalAsync(Guid to, CancellationToken ct = default) => WaitAsync(ct);
-    public Task SendPomodoroSignalAsync(Guid to, CancellationToken ct = default) => WaitAsync(ct);
+    public Task SendPomodoroSignalAsync(Guid to, bool planned, CancellationToken ct = default) => WaitAsync(ct);
 }
 
 /// <summary> Listeyi okumakla göndermek arasında iş parçacığının durdurulmasını taklit eder. </summary>

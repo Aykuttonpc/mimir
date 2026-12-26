@@ -38,7 +38,7 @@ public class RoomPulse(IHubContext<DmHub> hub, IPushDispatcher push)
         var all = users.ToList();
         foreach (var user in all) _notices[user] = notice;
         await hub.Clients.Groups(all.ConvertAll(u => $"user-{u}")).SendAsync("RoomNotice", notice);
-        foreach (var user in all) await push.SendPomodoroSignalAsync(user);
+        foreach (var user in all) await push.SendPomodoroSignalAsync(user, kind == "plan");
     }
 
     public RoomNoticeDto? NoticeOf(Guid user) =>

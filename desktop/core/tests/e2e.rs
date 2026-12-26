@@ -179,6 +179,8 @@ fn yonetici_davet_eder_ve_uye_onaylar() {
     assert!(admin.register("yanlis-kod", &email, &name, &password).is_err());
     admin.register(&format!(" {} ", invite.token), &email, &name, &password).unwrap();
     assert!(admin.register(&invite.token, &email, &name, &password).is_err(), "davet tek kullanımlık");
+    admin.forgot_password(&name).unwrap();
+    assert!(admin.reset_password(&name, "yanlis", &password).unwrap_err().to_string().contains("Kod geçersiz"));
     let used = admin.invitations().unwrap();
     assert_eq!((used[0].status.as_str(), used[0].redeemed_by.as_deref()), ("Used", Some(name.as_str())));
 
@@ -580,4 +582,22 @@ fn grup_yonetimi() {
     cem.refresh_conversations().unwrap();
     cem.change_password("yeni-parola-1", &old).unwrap();
     cem.refresh_conversations().unwrap();
+}
+
+#[test]
+#[ignore = "çalışan bir sunucu ister"]
+fn profil_fotografi() {
+    const JPEG: &str = "/9j/4AAHSkZJRgD/wAALCABAAEABAREA/9oACAEBAAA/AAECA//Z";
+    // cem ile burak'ın arkadaşlığını başka bir sınama bitiriyor.
+    let ayse = shared("ayse");
+    let burak = shared("burak");
+    burak.open_direct(&id(&ayse)).unwrap();
+    let seen = |refresh| burak.avatars(refresh).unwrap().into_iter().find(|a| a.username == "ayse");
+
+    ayse.set_avatar(JPEG).unwrap();
+    assert_eq!(seen(true).unwrap().jpeg, JPEG);
+    assert_eq!(seen(false).unwrap().jpeg, JPEG, "indirilen fotoğraf saklanmadı");
+    assert!(ayse.set_avatar("AAAA").is_err());
+    ayse.remove_avatar().unwrap();
+    assert!(seen(true).is_none() && seen(false).is_none());
 }

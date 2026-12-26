@@ -16,6 +16,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         }
     }
 
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        Push.shared.received(deviceToken.map { String(format: "%02x", $0) }.joined())
+    }
+
     func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
         Self.turns ? .allButUpsideDown : .portrait
     }

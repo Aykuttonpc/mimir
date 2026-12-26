@@ -100,6 +100,18 @@ impl Api {
         check(status, reply).map(|_| ())
     }
 
+    pub fn forgot_password(&self, account: &str) -> Result<()> {
+        let (status, reply) = self.raw("POST", "api/auth/forgot-password", Some(&json!({ "usernameOrEmail": account })), None)?;
+        check(status, reply).map(|_| ())
+    }
+
+    /// Hesabın yeni durumunu döndürür (`Active`, `PendingAdmin`).
+    pub fn reset_password(&self, account: &str, code: &str, new: &str) -> Result<String> {
+        let body = json!({ "usernameOrEmail": account, "code": code, "newPassword": new });
+        let (status, reply) = self.raw("POST", "api/auth/reset-password", Some(&body), None)?;
+        Ok(check(status, reply)?["status"].as_str().unwrap_or_default().to_owned())
+    }
+
     /// Giriş gerektirmez; eski sürüm daha giriş ekranında durdurulur.
     pub fn version(&self) -> Result<VersionView> {
         let (status, reply) = self.raw("GET", &format!("api/app/version?platform={PLATFORM}"), None, None)?;

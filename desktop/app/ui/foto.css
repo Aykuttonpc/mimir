@@ -1,12 +1,12 @@
 .photo-pick { flex: none; width: 42px; color: var(--quiet); }
 .photo-pick .glyph { width: 24px; height: 24px; }
 .msg .body.has-photo { padding: 0; overflow: hidden; background: var(--panel); }
-.photo { display: grid; place-items: center; max-width: 100%; min-height: 48px; max-height: 320px; padding: 0; border: 0; border-radius: 0; background: var(--panel); color: var(--quiet); font-size: 13px; font-weight: 400; overflow: hidden; }
-.photo:disabled { opacity: 1; }
-.photo > span { padding: 8px 12px; white-space: normal; }
-.photo > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.chat-photo { display: grid; place-items: center; max-width: 100%; min-height: 48px; max-height: 320px; padding: 0; border: 0; border-radius: 0; background: var(--panel); color: var(--quiet); font-size: 13px; font-weight: 400; overflow: hidden; }
+.chat-photo:disabled { opacity: 1; }
+.chat-photo > span { padding: 8px 12px; white-space: normal; }
+.chat-photo > img { display: block; width: 100%; height: 100%; object-fit: cover; }
 /* Balonun köşesi taşanı keser; odak çizgisi içeride kalmalı. */
-.photo:focus-visible { outline-offset: -3px; }
+.chat-photo:focus-visible { outline-offset: -3px; }
 .photo-preview { justify-self: center; max-width: 100%; max-height: 50vh; border-radius: 14px; }
 .viewer { width: 100vw; height: 100vh; max-width: none; max-height: none; border: 0; border-radius: 0; padding: 16px; background: #06090c; color: #fff; }
 .viewer[open] { display: grid; grid-template-rows: minmax(0, 1fr) auto; justify-items: center; align-items: center; gap: 12px; }

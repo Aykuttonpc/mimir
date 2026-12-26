@@ -33,3 +33,13 @@ public record ChangePasswordRequest(
     [Required] string CurrentPassword,
     [Required, StringLength(72, MinimumLength = 8)] string NewPassword
 );
+
+public record ForgotPasswordRequest([Required, StringLength(254)] string UsernameOrEmail);
+
+public record ResetPasswordRequest(
+    [Required, StringLength(254)] string UsernameOrEmail,
+    [Required, StringLength(20)] string Code,
+    [Required, StringLength(72, MinimumLength = 8)] string NewPassword
+);
+
+public record ResetPasswordResponse(string Status);

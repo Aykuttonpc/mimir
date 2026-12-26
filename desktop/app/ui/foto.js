@@ -48,7 +48,7 @@ const toBase64 = (blob) => new Promise((done, fail) => {
 });
 
 /** Sohbetteki fotoğraflar: seçme, önizleme, balon ve tam ekran. */
-class Photos {
+class ChatPhotos {
   /** `target` açık sohbeti, `send` kaydedilmiş fotoğrafın yüklenmesini verir. */
   constructor(host, { target, send }) {
     Object.assign(this, { host, target, send, shown: new Map() });
@@ -138,7 +138,7 @@ class Photos {
     if (!node) {
       const { width, height } = m.photo;
       const scale = Math.min(1, 320 / width, 320 / height);
-      node = el('button', { type: 'button', className: 'photo', on: { click: () => this.open(node) } });
+      node = el('button', { type: 'button', className: 'chat-photo', on: { click: () => this.open(node) } });
       node.style.width = `${Math.max(72, Math.round(width * scale))}px`;
       node.style.aspectRatio = `${width} / ${height}`;
       node.dataset.id = m.id;
