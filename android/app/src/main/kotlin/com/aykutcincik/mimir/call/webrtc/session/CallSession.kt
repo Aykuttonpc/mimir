@@ -260,7 +260,7 @@ class CallSession(
         runCatching {
             sender.setTrack(track ?: idleTrack, false)
             val parameters = sender.parameters
-            parameters.degradationPreference = preference ?: RtpParameters.DegradationPreference.BALANCED
+            parameters.degradationPreference = preference ?: RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE
             sender.setParameters(parameters)
         }.onFailure { logger.e { "görüntü kanalı değişmedi: ${it.message}" } }
     }

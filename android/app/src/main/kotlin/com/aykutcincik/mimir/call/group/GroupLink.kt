@@ -79,7 +79,7 @@ class GroupLink(
 
     override fun send(plan: SendPlan) {
         if (closed || lines.size != 3) return
-        send(CAMERA, camera(), plan.camera, RtpParameters.DegradationPreference.BALANCED)
+        send(CAMERA, camera(), plan.camera, RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE)
         // Paylaşılan ekranda yazı okunabilsin: bant daralınca çözünürlük değil kare hızı düşer.
         send(SCREEN, screen(), plan.screen, RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION)
     }
