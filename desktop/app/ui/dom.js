@@ -21,14 +21,27 @@ const ICONS = {
 };
 
 function icon(name) {
+  return drawn(name, ICONS[name]);
+}
+
+function drawn(name, line) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('class', `icon-${name} glyph`);
   svg.setAttribute('aria-hidden', 'true');
   const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  path.setAttribute('d', ICONS[name]);
+  path.setAttribute('d', line);
   svg.append(path);
   return svg;
+}
+
+const MIC = 'M9 5.5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M8.5 21.5h7';
+
+/** Aramadaki mikrofon düğmesi: kapalıyken üstü çizili ve uyarı renginde. */
+function micButton(call) {
+  const label = call.muted ? 'Mikrofonu aç' : 'Mikrofonu kapat';
+  return el('button', { className: call.muted ? 'mic off' : 'mic', ariaPressed: String(call.muted), on: { click: () => call.toggleMute() } },
+    drawn('mikrofon', call.muted ? `${MIC}M4 3l16 18` : MIC), label);
 }
 
 const message = (e) => e?.message ?? String(e);

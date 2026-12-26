@@ -98,7 +98,7 @@ class PomodoroRoom {
     this.goalAsk = el('div', { className: 'goal ask' });
     this.cheers = el('div', { className: 'cheers' }, ...Object.entries(PomodoroRoom.CHEERS).map(([emoji, name]) =>
       el('button', { title: name, ariaLabel: `${name} gönder`, on: { click: () => this.#act('cheer', { emoji }) } }, icon(emoji))));
-    this.callSlot = el('div');
+    this.callSlot = el('div', { className: 'callslot' });
     this.race = el('ol', { className: 'race' });
     this.goalBar = el('div', { className: 'groupgoal' });
     this.plan = el('div', { className: 'plan' });

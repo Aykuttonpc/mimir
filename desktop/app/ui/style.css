@@ -27,6 +27,9 @@ button.icon { border: 0; padding: 4px 8px; font-size: 18px; }
 input, textarea { width: 100%; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; }
 .glyph { width: 1.2em; height: 1.2em; vertical-align: -.25em; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .row .glyph, .pick .glyph, .streak .glyph, .groupgoal .glyph { margin-right: .3em; }
+button.mic { display: inline-flex; align-items: center; justify-content: center; gap: 7px; font-weight: 600; }
+button.mic .glyph { width: 1.4em; height: 1.4em; flex: none; }
+button.mic.off, button.mic.off:hover { background: var(--error); border-color: var(--error); color: var(--bg); }
 .mark { font: 600 24px/1.2 Georgia, "Noto Serif", serif; }
 .quiet { color: var(--quiet); }
 .error { color: var(--error); font-size: 14px; }

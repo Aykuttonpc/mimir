@@ -241,7 +241,7 @@ function renderCall() {
   $('in-call').hidden = !active;
   if (active) {
     $('in-call').replaceChildren(el('strong', { textContent: `Aramadasın: ${active.title}` }), el('div', { className: 'pair' },
-      el('button', { textContent: voice.muted ? 'Sesi aç' : 'Sessize al', on: { click: () => voice.toggleMute() } }),
+      micButton(voice),
       el('button', { className: 'danger', textContent: 'Ayrıl', on: { click: () => voice.leave() } })));
   }
 }
