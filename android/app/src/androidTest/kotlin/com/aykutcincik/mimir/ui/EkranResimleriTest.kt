@@ -4,16 +4,13 @@ import android.content.Context
 import android.os.ParcelFileDescriptor
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -21,6 +18,9 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -54,16 +54,18 @@ import com.aykutcincik.mimir.ui.SahteVeri.Companion.GRUP
 import com.aykutcincik.mimir.ui.SahteVeri.Companion.ODA
 import com.aykutcincik.mimir.ui.SahteVeri.Companion.UZUN
 import com.aykutcincik.mimir.ui.SahteVeri.Companion.UZUN_AD
-import com.aykutcincik.mimir.ui.components.MimirBottomBar
 import com.aykutcincik.mimir.ui.components.MimirTab
+import com.aykutcincik.mimir.ui.components.MimirTabFrame
 import com.aykutcincik.mimir.ui.components.SecurityBanner
 import com.aykutcincik.mimir.ui.theme.MimirTheme
 import com.aykutcincik.mimir.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.AfterClass
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.BeforeClass
 import org.junit.Rule
@@ -244,6 +246,7 @@ class EkranResimleriTest {
             BEN to "Tamam, akşam okuyup not düşerim. Kaynakların bağlantısı: https://ornek.test/belgeler/cok-uzun-bir-adres/ikinci-bolum",
             BERK to "👍",
             BEN to "Akşam arayayım mı?",
+            duzenlenen = 3,
         )
         sohbetAc(DM_BERK, "berk", grup = false)
         cek("20-sohbet", buyuk = true)
@@ -264,7 +267,7 @@ class EkranResimleriTest {
         veri.cihazlar[BERK] = listOf("yeni telefon" to CryptoMachine.create(BERK))
         assertEquals(PeerTrust.IDENTITY_CHANGED, runBlocking { E2ee.security(BERK) }.trust)
         yaz(DM_BERK, BERK to "Selam, müsait misin?", BEN to "Evet, söyle")
-        sohbetAc(DM_BERK, "berk", grup = false)
+        sohbetAc(DM_BERK, "berk", grup = false, kilitli = false)
         bekle("güvenlik kodu değişti")
         cek("22-sohbet-guvenlik-seridi", buyuk = true)
     }
@@ -382,18 +385,18 @@ class EkranResimleriTest {
         assertTrue("şifreleme açılamadı", runBlocking { E2ee.sync(context, ANAHTAR, BEN) })
     }
 
-    private fun yaz(sohbet: String, vararg mesajlar: Pair<String, String>) {
+    private fun yaz(sohbet: String, vararg mesajlar: Pair<String, String>, duzenlenen: Int? = null) {
         val depo = checkNotNull(E2ee.storeOf(BEN))
         mesajlar.forEachIndexed { i, (kimden, metin) ->
             val mesaj = MessageDto(
                 id = SahteVeri.kimlik(1_000 + i), conversationId = sohbet, senderId = kimden, content = metin,
-                createdAt = SahteVeri.once(60L - i), editedAt = if (i == 1) SahteVeri.once(5) else null,
+                createdAt = SahteVeri.once(60L - i), editedAt = if (i == duzenlenen) SahteVeri.once(5) else null,
             )
             depo.messages.insert(StoredMessage(mesaj, false, 1_000L + i), depo)
         }
     }
 
-    private fun sohbetAc(sohbet: String, ad: String, grup: Boolean) {
+    private fun sohbetAc(sohbet: String, ad: String, grup: Boolean, kilitli: Boolean = !grup) {
         val baglanti = RealtimeClient(ANAHTAR)
         ac {
             ChatScreen(
@@ -406,7 +409,8 @@ class EkranResimleriTest {
         val akis = olaylar(baglanti)
         rule.waitUntil(BEKLEME_MS) { akis.subscriptionCount.value > 0 }
         akis.tryEmit(RealtimeClient.RealtimeEvent.Connected)
-        bekle(if (grup) "uçtan uca şifreli değil" else if (ad == "berk") "çevrimiçi" else "son görülme")
+        bekle(if (grup) "uçtan uca şifreli değil · " else if (ad == "berk") "çevrimiçi" else " dk önce")
+        if (kilitli) bekle(hasContentDescription("Uçtan uca şifreli", substring = true))
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -426,7 +430,7 @@ class EkranResimleriTest {
         }
     }
 
-    /** Alt çubuk ve boşluklar uygulamadaki çerçeveyle aynıdır. */
+    /** Çerçeve uygulamadakinin kendisidir; boşluk hatası resimde de görünür. */
     @Composable
     private fun Sekmede(secili: String, icerik: @Composable () -> Unit) {
         val sekmeler = listOf(
@@ -435,14 +439,37 @@ class EkranResimleriTest {
             MimirTab("Requests", "İstekler", Icons.Filled.Notifications, badge = 2),
             MimirTab("Profile", "Profilim", Icons.Filled.Person),
         )
-        Scaffold(bottomBar = { MimirBottomBar(tabs = sekmeler, selectedKey = secili, onSelect = {}) }) { bosluk ->
-            Column(modifier = Modifier.fillMaxSize().padding(bosluk)) { icerik() }
-        }
+        MimirTabFrame(tabs = sekmeler, selectedKey = secili, onSelect = {}) { icerik() }
     }
 
-    private fun bekle(metin: String) = rule.waitUntil(BEKLEME_MS) {
-        rule.onAllNodes(hasText(metin, substring = true)).fetchSemanticsNodes().isNotEmpty()
+    private fun bekle(metin: String) = bekle(hasText(metin, substring = true))
+
+    private fun bekle(aranan: SemanticsMatcher) = rule.waitUntil(BEKLEME_MS) {
+        rule.onAllNodes(aranan).fetchSemanticsNodes().isNotEmpty()
     }
+
+    /** Sistem penceresi ekranı örtüyorsa kapatmayı dener, kapanmıyorsa sınamayı düşürür. */
+    private fun odakBekle(ad: String) {
+        if (odakGeldi()) return
+        kabuk(PENCERELERI_KAPAT)
+        if (odakGeldi()) return
+        kabuk("am force-stop com.google.android.apps.nexuslauncher")
+        if (odakGeldi()) return
+        fail("$ad: ekranı başka bir pencere örtüyor: ${odaktaki()}")
+    }
+
+    private fun odakGeldi(): Boolean {
+        repeat(30) {
+            if (odakta()) return true
+            Thread.sleep(100)
+        }
+        return odakta()
+    }
+
+    private fun odakta(): Boolean = rule.runOnUiThread { rule.activity.hasWindowFocus() }
+
+    private fun odaktaki(): String =
+        kabuk("dumpsys window").lineSequence().firstOrNull { "mCurrentFocus" in it }?.trim() ?: "bilinmiyor"
 
     private fun kaydir() {
         rule.waitForIdle()
@@ -464,12 +491,19 @@ class EkranResimleriTest {
     }
 
     private fun cekBir(ad: String) {
+        // Dönen gösterge kaybolmadan çekilirse ekran yarım yüklenmiş görünür.
+        rule.waitUntil(BEKLEME_MS) {
+            rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
+                .fetchSemanticsNodes().isEmpty()
+        }
         rule.waitForIdle()
         // Sıralı belirme gecikmeleri sınama saatinde ilerlemez; elle ilerletilir.
         rule.mainClock.advanceTimeBy(1_000)
         rule.waitForIdle()
+        odakBekle(ad)
         Thread.sleep(400)
         kabuk("screencap -p $KLASOR/$ad.png")
+        assertTrue("$ad çekilirken başka bir pencere açıldı: ${odaktaki()}", odakta())
         val boyut = kabuk("stat -c %s $KLASOR/$ad.png").trim().toLongOrNull() ?: 0
         assertTrue("$ad çekilemedi", boyut > 1_000)
     }
@@ -481,11 +515,25 @@ class EkranResimleriTest {
         // Kabuğun klasörü: uygulama sınamadan sonra silinse de resimler kalır.
         private const val KLASOR = "/data/local/tmp/android-ekran"
 
+        private const val PENCERELERI_KAPAT = "am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS"
+
         @BeforeClass
         @JvmStatic
         fun klasoruAc() {
             kabuk("rm -rf $KLASOR")
             kabuk("mkdir -p $KLASOR")
+            // Sistem bu ayarı ancak yapılandırma değişince okur; gece kipi bunun için açılıp eski hâline alınır.
+            kabuk("settings put global hide_error_dialogs 1")
+            val gece = kabuk("cmd uimode night").substringAfter(':').trim().ifEmpty { "no" }
+            kabuk("cmd uimode night ${if (gece == "yes") "no" else "yes"}")
+            kabuk("cmd uimode night $gece")
+            kabuk(PENCERELERI_KAPAT)
+        }
+
+        @AfterClass
+        @JvmStatic
+        fun ayariGeriAl() {
+            kabuk("settings delete global hide_error_dialogs")
         }
 
         private fun kabuk(komut: String): String {
