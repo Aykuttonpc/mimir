@@ -82,6 +82,25 @@ public sealed class CallTests(TestServer server)
         Check((await room[1].StateAsync()).People.Count == 2, "geç gelen çıkış yeni oturumu düşürdü");
     }
 
+    /// <summary> Öteki cihazda açılan aramanın yerini aldığını istemci 404'ten anlar; yeniden başlatma bunu değiştirmemeli. </summary>
+    public async Task Yerini_kaptiran_oturum_404_alir()
+    {
+        using var room = await InCall(await server.RoomAsync(2), 2);
+        var (old, current) = (room[0].Session, Guid.NewGuid());
+        room[0].Session = current;
+        await room[0].JoinAsync();
+        for (var round = 0; round < 2; round++)
+        {
+            room[0].Session = old;
+            Check((await room[0].BeatAsync()).Status == HttpStatusCode.NotFound, "eski oturum hâlâ aramada sayılıyor");
+            room[0].Session = current;
+            Check((await room[0].BeatAsync()).Ok, "yeni oturum düştü");
+            if (round > 0) break;
+            await server.StopAsync();
+            await server.StartAsync();
+        }
+    }
+
     // ───── Kamera ve ekran ─────
 
     public async Task Kamera_ve_ekran_siniri_yarista_asilmaz()

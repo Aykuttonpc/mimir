@@ -23,11 +23,13 @@ public class GroupCallService(
     /// <summary> Kopan canlı bağlantı çoğunlukla bu sürede geri gelir; daha eski teklif işe yaramaz. </summary>
     private static readonly TimeSpan HoldFor = TimeSpan.FromSeconds(15);
     private const int MaxHeld = 32;
+    private static readonly TimeSpan NoteEvery = TimeSpan.FromMinutes(1);
 
-    private sealed record Entry(GroupCallParticipantDto Info, DateTime SeenAt);
+    private sealed record Entry(GroupCallParticipantDto Info, DateTime SeenAt, DateTime NotedAt = default);
     private readonly Dictionary<Guid, List<Entry>> _calls = [];
     private readonly Dictionary<Guid, List<(GroupCallSignalEvent Signal, DateTime At)>> _held = [];
-    private readonly HashSet<Guid> _telling = [];
+    /// <summary> Gruba haber verilecek aramalar; değer, giren ya da çıkan olduğunu söyler. </summary>
+    private readonly Dictionary<Guid, bool> _telling = [];
 
     public List<GroupCallParticipantDto> Participants(Guid conversation)
     {
@@ -47,22 +49,23 @@ public class GroupCallService(
             list.RemoveAll(e => e.Info.UserId == user);
             if (list.Count >= MaxParticipants) return (null, false);
             list.Add(new Entry(new GroupCallParticipantDto(user, username, session, false, false, false), DateTime.UtcNow));
-            return (Announce(conversation), opened);
+            return (Announce(conversation, peopleChanged: true), opened);
         }
     }
 
     /// <summary>
     /// Süreyi yeniler; kamera ve ekran burada istenir. Yer yoksa ötekiler işlenir, Refused dolar.
     /// Oturum artık aramada değilse State null; istemci yeniden katılmalıdır.
+    /// `Note` odadaki koltuğun da yenileneceğini söyler: her yenilemede yazmak katılmalarla veritabanı için yarışır.
     /// </summary>
-    public (GroupCallStateDto? State, string? Refused) Beat(Guid conversation, Guid user, Guid session, GroupCallBeatRequest req)
+    public (GroupCallStateDto? State, string? Refused, bool Note) Beat(Guid conversation, Guid user, Guid session, GroupCallBeatRequest req)
     {
         string? refused = null;
         lock (_calls)
         {
-            if (!_calls.TryGetValue(conversation, out var list)) return (null, null);
+            if (!_calls.TryGetValue(conversation, out var list)) return (null, null, false);
             var i = list.FindIndex(e => e.Info.UserId == user && e.Info.SessionId == session);
-            if (i < 0) return (null, null);
+            if (i < 0) return (null, null, false);
             var old = list[i].Info;
             var next = old with { Muted = req.Muted, Camera = req.Camera, Screen = req.Screen };
             if (next.Screen && !old.Screen && list.Exists(e => e.Info.Screen))
@@ -75,8 +78,10 @@ public class GroupCallService(
                 refused = "camera_full";
                 next = next with { Camera = false };
             }
-            list[i] = new Entry(next, DateTime.UtcNow);
-            return (next != old ? Announce(conversation) : new GroupCallStateDto(conversation, Participants(conversation)), refused);
+            var now = DateTime.UtcNow;
+            var note = now - list[i].NotedAt > NoteEvery;
+            list[i] = new Entry(next, now, note ? now : list[i].NotedAt);
+            return (next != old ? Announce(conversation) : new GroupCallStateDto(conversation, Participants(conversation)), refused, note);
         }
     }
 
@@ -102,20 +107,24 @@ public class GroupCallService(
     /// <summary> İki taraf da aramada değilse taşınmaz. Alıcının canlı bağlantısı kopuksa kısa süre bekletilir. </summary>
     public bool Signal(Guid conversation, Guid user, Guid session, Guid to, string payload)
     {
+        var signal = new GroupCallSignalEvent(conversation, user, session, to, payload);
+        Guid receiver;
         lock (_calls)
         {
             if (!InCall(conversation, session, user) || Find(conversation, to) is not { } target) return false;
-            var signal = new GroupCallSignalEvent(conversation, user, session, to, payload);
-            if (presence.IsOnline(target.UserId))
+            receiver = target.UserId;
+            // Bekleyeni varsa yenisi de bekler, yoksa öne geçerdi.
+            var waiting = _held.TryGetValue(receiver, out var signals);
+            if (waiting || !presence.IsOnline(receiver))
             {
-                Send([target.UserId], "GroupCallSignal", signal);
+                if (!waiting) _held[receiver] = signals = [];
+                if (signals!.Count >= MaxHeld) signals.RemoveAt(0);
+                signals.Add((signal, DateTime.UtcNow));
                 return true;
             }
-            if (!_held.TryGetValue(target.UserId, out var signals)) _held[target.UserId] = signals = [];
-            if (signals.Count >= MaxHeld) signals.RemoveAt(0);
-            signals.Add((signal, DateTime.UtcNow));
-            return true;
         }
+        Send([receiver], "GroupCallSignal", signal);
+        return true;
     }
 
     /// <summary> Kullanıcı çevrimiçi sayıldıktan sonra çağrılır; araya giren sinyal ya bekler ya doğrudan gider. </summary>
@@ -156,16 +165,19 @@ public class GroupCallService(
         {
             if (!_calls.TryGetValue(conversation, out var list) || list.RemoveAll(which) == 0) return;
             if (list.Count == 0) _calls.Remove(conversation);
-            Announce(conversation);
+            Announce(conversation, peopleChanged: true);
         }
     }
 
     /// <summary> Kilit içinde çağrılır. Aramadakiler veritabanına bakılmadan, gruptaki ötekiler arkadan öğrenir. </summary>
-    private GroupCallStateDto Announce(Guid conversation)
+    private GroupCallStateDto Announce(Guid conversation, bool peopleChanged = false)
     {
         var state = new GroupCallStateDto(conversation, Participants(conversation));
         Send(state.Participants.Select(p => p.UserId), "GroupCallChanged", state);
-        if (_telling.Add(conversation)) _ = Task.Run(() => TellMembersAsync(conversation));
+        // Birlikte girenler tek sorguda bildirilir; yoksa bu sorgular katılmalarla yarışır.
+        var pending = _telling.TryGetValue(conversation, out var changed);
+        _telling[conversation] = changed || peopleChanged;
+        if (!pending) _ = Task.Run(() => TellMembersAsync(conversation));
         return state;
     }
 
@@ -187,10 +199,13 @@ public class GroupCallService(
         }
         lock (_calls)
         {
-            _telling.Remove(conversation);
+            _telling.Remove(conversation, out var peopleChanged);
+            if (members is null) return;
             var state = new GroupCallStateDto(conversation, Participants(conversation));
             // Aramadakiler her değişikliği zaten aldı.
-            Send((members ?? []).Except(state.Participants.Select(p => p.UserId)), "GroupCallChanged", state);
+            Send(members.Except(state.Participants.Select(p => p.UserId)), "GroupCallChanged", state);
+            // Oda ekranı kimin aramada olduğunu da gösterir.
+            if (peopleChanged) Send(members, "PomodoroChanged", new PomodoroChangedEvent(conversation));
         }
     }
 

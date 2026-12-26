@@ -45,7 +45,6 @@ public class GroupCallController(
             calls.RemoveUser(id, Me);
             return NotFound();
         }
-        Later(s => s.GetRequiredService<PomodoroService>().AnnounceAsync(id));
         if (opened) TellOthers(id, Me, name);
         return Ok(state);
     }
@@ -55,9 +54,9 @@ public class GroupCallController(
     public IActionResult Beat(Guid id, Guid session, [FromBody] GroupCallBeatRequest req)
     {
         var me = Me;
-        var (state, refused) = calls.Beat(id, me, session, req);
+        var (state, refused, note) = calls.Beat(id, me, session, req);
         if (state is null) return NotFound();
-        Later(s => s.GetRequiredService<PomodoroService>().SeenAsync(id, me));
+        if (note) Later(s => s.GetRequiredService<PomodoroService>().SeenAsync(id, me));
         return refused switch
         {
             null => Ok(state),
@@ -67,10 +66,9 @@ public class GroupCallController(
     }
 
     [HttpDelete("{session:guid}")]
-    public async Task<IActionResult> Leave(Guid id, Guid session, CancellationToken ct)
+    public IActionResult Leave(Guid id, Guid session)
     {
         calls.Leave(id, Me, session);
-        if (await MemberName(id, ct) is not null) Later(s => s.GetRequiredService<PomodoroService>().AnnounceAsync(id));
         return NoContent();
     }
 
