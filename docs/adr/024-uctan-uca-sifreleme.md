@@ -64,7 +64,7 @@ zarfı taşısın.
 2. Sunucuda anahtar rehberi uç noktaları.
 3. UniFFI bağları; Android'de birebir sohbet.
 4. iOS'ta birebir sohbet.
-5. Gruplar (Megolm).
+5. Gruplar (MLS; bkz. `docs/yol-haritasi.md`).
 6. Eski mesajların silinmesi, sunucu anahtarlı şifrelemenin kaldırılması.
 
 ## 3. aşama notları (Android birebir sohbet)
@@ -73,11 +73,15 @@ zarfı taşısın.
   ve ardından gelen JSON zarfla (gönderen cihaz, hedef cihaz, tür, gövde)
   taşınır. Sunucu sözleşmesi değişmez; şifrelemeyi bilmeyen istemci bu metni
   olduğu gibi görür.
-- **Geçiş dönemi.** Karşı tarafın rehberde cihazı yoksa mesaj düz gider; böylece
-  güncellenmemiş istemcilerle konuşma sürer. Rehber okunamazsa ya da anahtar
-  doğrulanamazsa mesaj düz metne düşürülmez, gönderim durur. Bu düşüş yolu 6.
-  aşamada kaldırılır; o zamana kadar sunucu, cihaz listesini boş göstererek düz
-  gönderime zorlayabilir.
+- **Düz gönderim yok (2026-12-26).** Birebir mesaj şifrelenemiyorsa gönderilmez ve
+  kullanıcı uyarılır. Önceki sürümde karşı tarafın cihazı yoksa mesaj düz gidiyordu;
+  sunucu, cihaz listesini boş göstererek bunu zorlayabiliyordu. iOS şifrelemeye
+  geçene kadar birebir mesaj gönderemez, Android de iOS kullanıcısına gönderemez.
+- **Sohbet türü.** Türü sunucu bildirir. Cihaz, birebir açtığı sohbeti hatırlar ve
+  sonradan grup gösterilse de düz göndermez. Hiç açılmamış bir sohbetin türü için
+  hâlâ sunucuya güvenilir; bu, gruplar şifrelenince kapanır.
+- **Kalan açıklar.** Sunucu sahte bir cihaz anahtarı verebilir (parmak izi
+  karşılaştırması henüz yok) ve gelen düz mesaj ayrıca işaretlenmez.
 - **Tek etkin cihaz.** Giriş yapan cihaz, kullanıcının rehberdeki diğer
   cihazlarını kaldırır. iOS ve Android'i birlikte kullanan biri, iOS desteği
   gelene kadar şifreli mesajları yalnızca Android'de okur.

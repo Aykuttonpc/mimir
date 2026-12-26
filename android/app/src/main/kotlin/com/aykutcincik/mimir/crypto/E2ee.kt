@@ -66,6 +66,17 @@ object E2ee {
         Unit
     }
 
+    /** Sunucu bir sohbeti sonradan "grup" gösterip düz gönderime zorlayamasın diye cihazda tutulur. */
+    fun rememberDirect(context: Context, conversationId: String) {
+        directPrefs(context).edit().putBoolean(conversationId, true).apply()
+    }
+
+    fun isKnownDirect(context: Context, conversationId: String): Boolean =
+        directPrefs(context).getBoolean(conversationId, false)
+
+    private fun directPrefs(context: Context) =
+        context.getSharedPreferences("e2ee_direct", Context.MODE_PRIVATE)
+
     /** Karşı kullanıcıya şifreli gönderilebiliyor mu (rehberde cihazı var mı)? */
     suspend fun canEncryptTo(peerUserId: String): Boolean = withContext(Dispatchers.IO) {
         val s = session ?: return@withContext false
@@ -73,16 +84,19 @@ object E2ee {
     }
 
     /**
-     * Gönderilecek `content` değerini üretir. Karşı tarafın şifreleme cihazı yoksa
-     * (ör. henüz güncellenmemiş istemci) `null` döner ve mesaj düz gider.
+     * Gönderilecek `content` değerini üretir. Şifrelenemeyen mesaj için düz metin dönmez,
+     * [E2eeException] atılır: rehberi sunucu tutar, cihaz listesini boş gösterebilir.
      */
-    suspend fun encryptFor(peerUserId: String, plaintext: String): String? = withContext(Dispatchers.IO) {
-        val s = session ?: return@withContext null
+    suspend fun encryptFor(peerUserId: String, plaintext: String): String = withContext(Dispatchers.IO) {
+        val s = session ?: throw E2eeException("Bu cihazda şifreleme hazır değil. Mesaj gönderilmedi.")
         mutex.withLock {
             // Rehber okunamadıysa cihazı yok sayılmaz; yoksa ağ hatası mesajı düz gönderirdi.
             val devices = devicesOf(s, peerUserId, refresh = false)
-                ?: throw E2eeException("Şifreleme anahtarları alınamadı, tekrar dene")
-            val device = devices.lastOrNull() ?: return@withLock null
+                ?: throw E2eeException("Şifreleme anahtarları alınamadı. Mesaj gönderilmedi, tekrar dene.")
+            // Boş liste önbellekten gelmiş olabilir; karşı taraf bu arada cihaz kaydetmiş olabilir.
+            val device = devices.lastOrNull()
+                ?: devicesOf(s, peerUserId, refresh = true)?.lastOrNull()
+                ?: throw E2eeException("Karşı tarafın şifreleme destekli bir cihazı yok. Mesaj gönderilmedi.")
             try {
                 if (!s.machine.hasSession(device.curve25519)) {
                     val claimed = (s.api.claim(peerUserId, device.deviceId) as? ApiResult.Success)?.value

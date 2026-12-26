@@ -69,7 +69,7 @@ struct FriendsView: View {
             }
             .navigationTitle("Arkadaşlar")
             .navigationDestination(item: $openChat) { chat in
-                ChatView(conversationId: chat.conversationId, title: chat.title)
+                ChatView(conversationId: chat.conversationId, title: chat.title, isGroup: false)
             }
             .refreshable { await load() }
             .task { await load() }

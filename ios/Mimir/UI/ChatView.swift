@@ -3,6 +3,7 @@ import SwiftUI
 struct ChatView: View {
     let conversationId: String
     let title: String
+    let isGroup: Bool
 
     @EnvironmentObject private var session: Session
     @State private var messages: [MessageDto] = []
@@ -25,10 +26,35 @@ struct ChatView: View {
                 if let last { proxy.scrollTo(last, anchor: .bottom) }
             }
         }
-        .safeAreaInset(edge: .bottom) { composer }
+        .safeAreaInset(edge: .bottom) {
+            if canSendPlaintext { composer } else { sendingClosedNotice }
+        }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .task { await poll() }
+        .task {
+            if !isGroup { UserDefaults.standard.set(true, forKey: directKey) }
+            await poll()
+        }
+    }
+
+    private var directKey: String { "direct_\(conversationId)" }
+
+    // Türü sunucu bildirir; bu cihazın birebir bildiği sohbet sonradan grup gösterilse de düz gönderilmez.
+    private var canSendPlaintext: Bool {
+        isGroup && !UserDefaults.standard.bool(forKey: directKey)
+    }
+
+    private var sendingClosedNotice: some View {
+        VStack(spacing: 4) {
+            ErrorText(message: error)
+            Label("Birebir mesajlar iPhone'da henüz şifrelenemiyor. Şifresiz gönderilmediği için yazma kapalı.",
+                  systemImage: "lock.slash")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding()
+        .background(.bar)
     }
 
     private var composer: some View {
@@ -80,7 +106,7 @@ struct ChatView: View {
 
     private func send() async {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
+        guard canSendPlaintext, !text.isEmpty else { return }
         isSending = true
         defer { isSending = false }
         do {
