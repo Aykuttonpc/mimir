@@ -61,7 +61,7 @@ jobs:
           test -s "$data/Library/Application Support/Mimir/mimir.db"
           xcrun simctl spawn "$id" launchctl list | grep com.aykutcincik.mimir
           cat "$data/Documents/oda.json"
-          jq -e '.secure and .call and .id == "function"' "$data/Documents/oda.json"
+          jq -e '.secure and .call and .picture and .id == "function"' "$data/Documents/oda.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

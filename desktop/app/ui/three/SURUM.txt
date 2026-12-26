@@ -1,0 +1,8 @@
+three 0.185.1
+Kaynak: https://registry.npmjs.org/three/-/three-0.185.1.tgz
+sha512-5aojFCXKwnjBRZvUnt3WFfEcvUJgkN5LlijRFN95hMy8WVkG4I0QNcJE+OuWvuJ0bOdStrbfXn0pkd6/QyiAlg==
+
+build/three.module.min.js, build/three.core.min.js ve LICENSE olduğu gibi.
+examples/jsm altından addons/ içine: loaders/GLTFLoader.js, utils/BufferGeometryUtils.js, utils/SkeletonUtils.js.
+Tek değişiklik: bu üç dosyada `from 'three'`, `from '../../three.module.min.js'` oldu (paketleyici ve importmap yok).
+0.185, küçültülmüş (.min.js) dosyaları pakette bulunan son sürümlerden; 0.187 ve 0.188'de yalnızca büyük dosyalar var.

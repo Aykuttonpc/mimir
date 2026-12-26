@@ -17,8 +17,7 @@ targets:
       # Oda ve grup araması ekranı PC ile aynı dosyalardır.
       - path: ../desktop/app/ui
         name: Oda
-        includes: [room.html, style.css, room.css, dom.js, call.js, room.js, phone.js, odul/*.webp]
-        excludes: [odul/kuyu-buyuk.webp]
+        includes: [room.html, style.css, room.css, dom.js, call.js, room.js, phone.js, "odul/*.webp"]
         buildPhase: resources
     info:
       path: Info.plist
