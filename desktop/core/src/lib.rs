@@ -6,6 +6,7 @@ pub mod background;
 mod client;
 pub mod commands;
 pub mod realtime;
+mod room;
 mod store;
 
 pub use client::{Client, ConversationView, DeviceView, Friend, FriendRequest, Me, MessageView, SecurityView, SyncResult};
@@ -50,6 +51,8 @@ fn describe(code: &str) -> String {
         "already_friends" => "Zaten arkadaşsınız.",
         "cannot_friend_self" => "Kendi kodunu kullanamazsın.",
         "too_many_devices" => "Bu hesapta çok fazla cihaz var. Kullanmadıklarını kaldır.",
+        "call_full" => "Arama dolu. En fazla 8 kişi konuşabilir.",
+        "invalid_time" => "Plan saati geçmişte ya da çok ileride.",
         "" => "Sunucu isteği reddetti.",
         other => return format!("Sunucu isteği reddetti ({other})."),
     }

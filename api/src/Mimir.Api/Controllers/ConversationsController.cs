@@ -7,7 +7,9 @@ using Mimir.Api.Contracts;
 using Mimir.Api.Data;
 using Mimir.Api.Domain;
 using Mimir.Api.Hubs;
+using Mimir.Api.Services.Calls;
 using Mimir.Api.Services.Conversations;
+using Mimir.Api.Services.Pomodoro;
 using Mimir.Api.Services.Security;
 
 namespace Mimir.Api.Controllers;
@@ -27,6 +29,8 @@ public class ConversationsController : ControllerBase
     private readonly IConversationService _convs;
     private readonly IFriendshipChecker _friends;
     private readonly IHubContext<DmHub> _hub;
+    private readonly PomodoroService _pomodoro;
+    private readonly GroupCallService _calls;
     private readonly ILogger<ConversationsController> _logger;
 
     public ConversationsController(
@@ -35,6 +39,8 @@ public class ConversationsController : ControllerBase
         IConversationService convs,
         IFriendshipChecker friends,
         IHubContext<DmHub> hub,
+        PomodoroService pomodoro,
+        GroupCallService calls,
         ILogger<ConversationsController> logger)
     {
         _db = db;
@@ -42,6 +48,8 @@ public class ConversationsController : ControllerBase
         _convs = convs;
         _friends = friends;
         _hub = hub;
+        _pomodoro = pomodoro;
+        _calls = calls;
         _logger = logger;
     }
 
@@ -142,7 +150,8 @@ public class ConversationsController : ControllerBase
                 // Teslim edilen mesaj sunucuda kalmadığı için sıralama sohbetin son hareketine düşer.
                 LastMessageAt: last?.CreatedAt ?? c.LastActivityAt,
                 LastMessageFromMe: last?.SenderId == me,
-                UnreadCount: unread
+                UnreadCount: unread,
+                Pomodoro: c.IsPomodoro
             ));
         }
 
@@ -191,7 +200,8 @@ public class ConversationsController : ControllerBase
             CreatedById: conv.CreatedById,
             CreatedAt: conv.CreatedAt,
             LastActivityAt: conv.LastActivityAt,
-            Members: memberDtos
+            Members: memberDtos,
+            Pomodoro: conv.IsPomodoro
         ));
     }
 
@@ -239,8 +249,10 @@ public class ConversationsController : ControllerBase
             Name = type == ConversationType.Group ? req.Name!.Trim() : null,
             CreatedById = me,
             LastActivityAt = DateTime.UtcNow,
+            IsPomodoro = type == ConversationType.Group && req.Pomodoro,
         };
         _db.Conversations.Add(conv);
+        if (conv.IsPomodoro) _db.PomodoroRooms.Add(new PomodoroRoom { ConversationId = conv.Id });
 
         // Members — me Owner, diğerleri Member
         _db.ConversationMembers.Add(new ConversationMember
@@ -327,6 +339,7 @@ public class ConversationsController : ControllerBase
             if (existing.LeftAt is null) return Conflict(new { error = "already_member" });
             // Re-join — soft-leave'i geri al
             existing.LeftAt = null;
+            existing.CanRunTimer = false;
             existing.JoinedAt = DateTime.UtcNow;
             existing.Role = ConversationMemberRole.Member;
         }
@@ -389,6 +402,9 @@ public class ConversationsController : ControllerBase
 
         target.LeftAt = DateTime.UtcNow;
         await _db.SaveChangesAsync(ct);
+
+        await _pomodoro.LeaveAsync(id, userId, ct);
+        await _calls.RemoveUserAsync(id, userId, ct);
 
         // Çıkarılan kişi artık üye değildir ama bunu öğrenmesi gerekir.
         await _hub.Clients.Groups([.. await _convs.GetLiveGroupsAsync(id, ct), $"user-{userId}"])

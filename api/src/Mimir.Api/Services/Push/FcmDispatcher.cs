@@ -51,6 +51,9 @@ public class FcmDispatcher : IPushDispatcher
     public Task SendIncomingCallSignalAsync(Guid recipientUserId, CancellationToken ct = default) =>
         SendInternalAsync(recipientUserId, new Dictionary<string, string> { ["type"] = "callOffer" }, ct);
 
+    public Task SendPomodoroSignalAsync(Guid recipientUserId, CancellationToken ct = default) =>
+        SendInternalAsync(recipientUserId, new Dictionary<string, string> { ["type"] = "pomodoro" }, ct);
+
     private async Task SendInternalAsync(
         Guid recipientUserId,
         Dictionary<string, string> data,

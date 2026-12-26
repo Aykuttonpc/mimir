@@ -58,6 +58,10 @@ fn on_update(app: &AppHandle, update: Update) {
         // İçerik ve gönderen yazılmaz: bildirimler kilit ekranında ve geçmişte görünür.
         let _ = app.notification().builder().title("Mimir").body("Yeni mesaj").show();
     }
+    if let Update::Notice { title, text, held, .. } = &update {
+        let body = if *held > 0 { format!("{text} Odaktayken {held} mesaj geldi.") } else { text.clone() };
+        let _ = app.notification().builder().title(title).body(body).show();
+    }
     let _ = app.emit("update", update);
 }
 

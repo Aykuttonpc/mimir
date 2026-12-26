@@ -78,7 +78,8 @@ public record ConversationDto(
     string? LastMessageContent,
     DateTime? LastMessageAt,
     bool LastMessageFromMe,
-    int UnreadCount
+    int UnreadCount,
+    bool Pomodoro = false
 );
 
 public record ConversationMemberDto(
@@ -96,13 +97,15 @@ public record ConversationDetailDto(
     Guid CreatedById,
     DateTime CreatedAt,
     DateTime? LastActivityAt,
-    List<ConversationMemberDto> Members
+    List<ConversationMemberDto> Members,
+    bool Pomodoro = false
 );
 
 public record CreateConversationRequest(
     [Required] string Type,                         // "Dm" | "Group"
     [StringLength(100, MinimumLength = 1)] string? Name,
-    [Required, MinLength(1)] List<Guid> MemberIds   // self hariç
+    [Required, MinLength(1)] List<Guid> MemberIds,  // self hariç
+    bool Pomodoro = false
 );
 
 public record RenameConversationRequest(

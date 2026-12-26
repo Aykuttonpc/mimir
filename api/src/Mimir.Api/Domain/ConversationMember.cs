@@ -17,6 +17,9 @@ public class ConversationMember
 
     /// <summary> Soft-leave. Null = aktif üye. </summary>
     public DateTime? LeftAt { get; set; }
+
+    /// <summary> Yöneticinin sayacı yönetme yetkisi verdiği üye. </summary>
+    public bool CanRunTimer { get; set; }
 }
 
 public enum ConversationMemberRole

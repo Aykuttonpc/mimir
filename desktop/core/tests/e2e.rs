@@ -19,6 +19,18 @@ fn device(username: &str) -> (Client, Arc<Store>) {
     (client, store)
 }
 
+/// Sınamalar arası paylaşılan oturum: giriş uçları dakikada on denemeyle sınırlı.
+fn shared(username: &str) -> Arc<Client> {
+    static CLIENTS: std::sync::Mutex<Vec<(String, Arc<Client>)>> = std::sync::Mutex::new(Vec::new());
+    let mut clients = CLIENTS.lock().unwrap();
+    if let Some((_, client)) = clients.iter().find(|(name, _)| name == username) {
+        return client.clone();
+    }
+    let client = Arc::new(device(username).0);
+    clients.push((username.to_owned(), client.clone()));
+    client
+}
+
 fn id(client: &Client) -> String {
     client.me().unwrap().id
 }
@@ -151,7 +163,7 @@ fn birebir_mesajlasma() {
 #[ignore = "çalışan bir sunucu ister"]
 fn yonetici_davet_eder_ve_uye_onaylar() {
     let (admin, _) = device("yonetici");
-    let (ayse, _) = device("ayse");
+    let ayse = shared("ayse");
     assert!(admin.me().unwrap().is_admin);
     assert!(!ayse.me().unwrap().is_admin);
     assert!(ayse.pending_users().is_err(), "yetkiyi sunucu denetlemeli");
@@ -189,8 +201,8 @@ fn yonetici_davet_eder_ve_uye_onaylar() {
 #[test]
 #[ignore = "çalışan bir sunucu ister"]
 fn canli_olay_gelir_ve_acik_arama_reddedilir() {
-    let (cem, _) = device("cem");
-    let (burak, _) = device("burak");
+    let cem = shared("cem");
+    let burak = shared("burak");
     let base = burak.base().to_owned();
     let token = burak.access_token().unwrap();
     let connected = Arc::new(AtomicBool::new(false));
@@ -250,4 +262,146 @@ fn hub(client: &Client, method: &str, to: &str, payload: &str) {
     socket.send(Message::text(format!("{call}\u{1e}"))).unwrap();
     while !socket.read().unwrap().into_text().unwrap().contains("\"invocationId\":\"1\"") {}
     let _ = socket.close(None);
+}
+
+/// Oda: saat herkeste aynı, yarış turla birlikte ilerler, yetki sunucuda denetlenir.
+#[test]
+#[ignore = "çalışan bir sunucu ister"]
+fn pomodoro_odasi() {
+    let ayse = shared("ayse");
+    let burak = shared("burak");
+    let cem = shared("cem");
+    let room = ayse.create_group("Çalışma", &[id(&burak)], true).unwrap();
+    let plain = ayse.create_group("Sohbet", &[id(&burak)], false).unwrap();
+    let find = |c: &Client, id: &str| c.conversations().unwrap().into_iter().find(|v| v.id == id).unwrap();
+    burak.refresh_conversations().unwrap();
+    assert!(find(&burak, &room).pomodoro && !find(&burak, &plain).pomodoro);
+
+    let act = |c: &Client, action: &str, value: Value| c.room(&room, action, value);
+    let state = |c: &Client| act(c, "state", Value::Null).unwrap();
+    assert!(act(&cem, "state", Value::Null).is_err(), "üye olmayan odayı göremez");
+    assert!(ayse.room(&plain, "join", Value::Null).is_err(), "sıradan grupta oda yoktur");
+    assert!(act(&burak, "start", Value::Null).is_err(), "odada oturmayan başlatamaz");
+
+    act(&burak, "join", Value::Null).unwrap();
+    let s = act(&burak, "start", Value::Null).unwrap();
+    assert_eq!((s["phase"].as_str(), s["round"].as_u64()), (Some("Focus"), Some(1)));
+    act(&burak, "goal", json!({ "goal": "Deneme çöz" })).unwrap();
+    std::thread::sleep(Duration::from_millis(2100));
+    let s = act(&ayse, "join", Value::Null).unwrap();
+    let gap = s["secondsLeft"].as_i64().unwrap() - state(&burak)["secondsLeft"].as_i64().unwrap();
+    assert!((0..=1).contains(&gap) && s["secondsLeft"].as_i64().unwrap() < 1500);
+    assert_eq!(s["seats"][0]["goal"], "Deneme çöz");
+    assert_eq!(s["race"][0]["username"], "burak");
+    assert!(s["race"][0]["seconds"].as_i64().unwrap() >= 2);
+    assert_eq!(s["race"][0]["streakDays"], 1);
+
+    // Odaktayken gelen mesaj kaydedilir ama haber verilmez
+    ayse.send(&room, "sessiz").unwrap();
+    assert_eq!(burak.sync().unwrap().received, 0);
+    assert_eq!(bodies(&burak, &room), ["sessiz"]);
+    ayse.send(&plain, "sesli").unwrap();
+    assert_eq!(burak.sync().unwrap().received, 1);
+
+    // Yetki
+    assert!(act(&burak, "pause", Value::Null).is_err());
+    assert!(act(&burak, "manager", json!({ "userId": id(&burak), "canRunTimer": true })).is_err());
+    act(&ayse, "manager", json!({ "userId": id(&burak), "canRunTimer": true })).unwrap();
+    let s = act(&burak, "pause", Value::Null).unwrap();
+    assert_eq!(s["paused"], true);
+    let left = s["secondsLeft"].as_i64().unwrap();
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(state(&ayse)["secondsLeft"].as_i64(), Some(left));
+    assert_eq!(act(&burak, "start", Value::Null).unwrap()["paused"], false);
+
+    // Mola, sonra yeni tur; hedef yeni turda temizlenir
+    let s = act(&burak, "skip", Value::Null).unwrap();
+    assert_eq!(s["phase"], "ShortBreak");
+    let s = act(&burak, "goalResult", json!({ "done": true })).unwrap();
+    assert!(s["seats"].as_array().unwrap().iter().any(|v| v["goalDone"] == true));
+    let s = act(&burak, "skip", Value::Null).unwrap();
+    assert_eq!((s["phase"].as_str(), s["round"].as_u64()), (Some("Focus"), Some(2)));
+    assert!(s["seats"].as_array().unwrap().iter().all(|v| v["goal"].is_null()));
+
+    act(&burak, "settings", json!({ "focusMinutes": 50, "shortBreakMinutes": 10, "longBreakMinutes": 20, "roundsPerSet": 2, "weeklyGoalMinutes": 600 })).unwrap();
+    assert!(act(&burak, "settings", json!({ "focusMinutes": 0, "shortBreakMinutes": 10, "longBreakMinutes": 20, "roundsPerSet": 2, "weeklyGoalMinutes": 0 })).is_err());
+    assert_eq!(act(&burak, "skip", Value::Null).unwrap()["phase"], "LongBreak");
+
+    // Son kişi çıkınca sayaç durur, kazanılan süre kalır
+    act(&ayse, "leave", Value::Null).unwrap();
+    let s = act(&burak, "leave", Value::Null).unwrap();
+    assert_eq!((s["phase"].as_str(), s["seated"].as_bool()), (Some("Idle"), Some(false)));
+    assert!(s["groupSeconds"].as_i64().unwrap() >= 2);
+
+    // Plan saati gelince, odada biri varsa kendiliğinden başlar
+    let soon = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64 + 2500;
+    act(&ayse, "plan", json!({ "atMs": soon, "rounds": 1 })).unwrap();
+    let s = act(&burak, "vote", json!({ "joining": true })).unwrap();
+    assert_eq!(s["plan"]["joining"].as_array().unwrap().len(), 2);
+    act(&burak, "join", Value::Null).unwrap();
+    std::thread::sleep(Duration::from_secs(5));
+    let s = state(&burak);
+    assert_eq!((s["phase"].as_str(), s["stopAfterRound"].as_u64()), (Some("Focus"), Some(1)));
+    assert!(s["plan"].is_null());
+    assert_eq!(act(&burak, "skip", Value::Null).unwrap()["phase"], "Idle");
+
+    assert!(act(&burak, "cheer", json!({ "emoji": "🔥" })).is_ok());
+    assert!(act(&burak, "cheer", json!({ "emoji": "istenmeyen metin" })).is_err());
+
+    // Gruptan çıkarılan odadan da kalkar
+    let (status, _) = raw(&ayse, "DELETE", &format!("api/conversations/{room}/members/{}", id(&burak)), Value::Null);
+    assert_eq!(status, 204);
+    assert!(state(&ayse)["seats"].as_array().unwrap().is_empty());
+    assert!(act(&burak, "state", Value::Null).is_err());
+}
+
+/// Arama: katılanlar görünür, bağlantı bilgisi yalnızca karşı tarafın cihazında açılır.
+#[test]
+#[ignore = "çalışan bir sunucu ister"]
+fn grup_aramasi() {
+    use mimir_client::background::{run, Update};
+    let ayse = shared("ayse");
+    let burak = shared("burak");
+    let cem = shared("cem");
+    ayse.start().unwrap();
+    let group = ayse.create_group("Arama", &[id(&burak)], false).unwrap();
+    let (first, second) = ("11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222");
+    let offer = json!({ "type": "offer", "sdp": "v=0" });
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let (tx, rx) = std::sync::mpsc::channel();
+    let worker = {
+        let (burak, stop) = (burak.clone(), stop.clone());
+        std::thread::spawn(move || run(&burak, &stop, move |u| drop(tx.send(u))))
+    };
+    let wait = |want: &dyn Fn(&Update) -> bool| loop {
+        let update = rx.recv_timeout(Duration::from_secs(20)).expect("beklenen haber gelmedi");
+        if want(&update) {
+            return update;
+        }
+    };
+    wait(&|u| *u == Update::Online);
+
+    assert!(cem.join_call(&group, first).is_err(), "üye olmayan katılamaz");
+    ayse.join_call(&group, first).unwrap();
+    wait(&|u| matches!(u, Update::Notice { kind, .. } if kind == "call"));
+    assert!(ayse.signal_call(&group, first, &id(&burak), second, &offer).is_err(), "karşı taraf aramada değil");
+    let state = burak.join_call(&group, second).unwrap();
+    assert_eq!(state["participants"].as_array().unwrap().len(), 2);
+
+    ayse.signal_call(&group, first, &id(&burak), second, &offer).unwrap();
+    let Update::Signal { signal } = wait(&|u| matches!(u, Update::Signal { .. })) else { unreachable!() };
+    assert_eq!((&signal["signal"], signal["fromSession"].as_str()), (&offer, Some(first)));
+
+    let path = format!("api/groups/{group}/call/{first}/signal");
+    assert_eq!(raw(&ayse, "POST", &path, json!({ "toSessionId": second, "payload": "v=0 açık" })).0, 400);
+
+    burak.beat_call(&group, second, true).unwrap();
+    assert_eq!(ayse.group_call(&group).unwrap()["participants"][1]["muted"], true);
+    burak.leave_call(&group, second).unwrap();
+    assert_eq!(ayse.group_call(&group).unwrap()["participants"].as_array().unwrap().len(), 1);
+    assert!(burak.beat_call(&group, second, false).is_err());
+    ayse.leave_call(&group, first).unwrap();
+    stop.store(true, Ordering::Relaxed);
+    worker.join().unwrap();
 }

@@ -1,0 +1,146 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.EntityFrameworkCore;
+using Mimir.Api.Contracts;
+using Mimir.Api.Data;
+using Mimir.Api.Domain;
+using Mimir.Api.Hubs;
+using Mimir.Api.Services.Conversations;
+using Mimir.Api.Services.Pomodoro;
+
+namespace Mimir.Api.Controllers;
+
+/// <summary> Pomodoro grubunun odası. Bütün yazma uçları güncel oda durumunu döner. </summary>
+[ApiController]
+[Route("api/pomodoro")]
+[Authorize]
+public class PomodoroController(
+    MimirDbContext db,
+    IConversationService convs,
+    PomodoroService rooms,
+    RoomPulse pulse,
+    IHubContext<DmHub> hub) : ControllerBase
+{
+    // Serbest metin kabul edilmez: tezahürat herkesin ekranında uçuşur.
+    private static readonly string[] Cheers = ["🔥", "💪", "👏", "🍅", "☕", "🚀"];
+
+    private Guid Me => Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub")!);
+
+    // GET /api/pomodoro/notice — push ile uyanan telefon son oda bildirimini alır
+    [HttpGet("notice")]
+    public IActionResult Notice() => pulse.NoticeOf(Me) is { } notice ? Ok(notice) : NoContent();
+
+    [HttpGet("{id:guid}")]
+    public Task<IActionResult> State(Guid id, CancellationToken ct) => Reply(id, ct);
+
+    // POST /api/pomodoro/{id}/seen — oda ekranı açıkken düzenli gelir
+    [HttpPost("{id:guid}/seen")]
+    public async Task<IActionResult> Seen(Guid id, CancellationToken ct)
+    {
+        await rooms.SeenAsync(id, Me, ct);
+        return await Reply(id, ct);
+    }
+
+    [HttpPost("{id:guid}/seat")]
+    public Task<IActionResult> Join(Guid id, CancellationToken ct) => AsMember(id, () => rooms.JoinAsync(id, Me, ct), ct);
+
+    [HttpDelete("{id:guid}/seat")]
+    public Task<IActionResult> Leave(Guid id, CancellationToken ct) => AsMember(id, () => rooms.LeaveAsync(id, Me, ct), ct);
+
+    [HttpPut("{id:guid}/goal")]
+    public Task<IActionResult> Goal(Guid id, [FromBody] PomodoroGoalRequest req, CancellationToken ct) =>
+        AsMember(id, () => rooms.GoalAsync(id, Me, req.Goal, ct), ct);
+
+    [HttpPut("{id:guid}/goal/result")]
+    public Task<IActionResult> GoalResult(Guid id, [FromBody] PomodoroGoalResultRequest req, CancellationToken ct) =>
+        AsMember(id, () => rooms.GoalResultAsync(id, Me, req.Done, ct), ct);
+
+    // Boş duran sayacı odadaki herkes başlatabilir; oda yöneticiyi beklemesin.
+    [HttpPost("{id:guid}/start")]
+    public async Task<IActionResult> Start(Guid id, CancellationToken ct)
+    {
+        var idle = await db.PomodoroRooms.AnyAsync(r => r.ConversationId == id && r.Phase == PomodoroPhase.Idle, ct);
+        var seated = await db.PomodoroSeats.AnyAsync(s => s.ConversationId == id && s.UserId == Me, ct);
+        return idle && seated
+            ? await AsMember(id, () => rooms.StartAsync(id, ct), ct)
+            : await AsManager(id, () => rooms.StartAsync(id, ct), ct);
+    }
+
+    [HttpPost("{id:guid}/pause")]
+    public Task<IActionResult> Pause(Guid id, CancellationToken ct) => AsManager(id, () => rooms.PauseAsync(id, ct), ct);
+
+    [HttpPost("{id:guid}/skip")]
+    public Task<IActionResult> Skip(Guid id, CancellationToken ct) => AsManager(id, () => rooms.SkipAsync(id, ct), ct);
+
+    [HttpPost("{id:guid}/stop")]
+    public Task<IActionResult> Stop(Guid id, CancellationToken ct) => AsManager(id, () => rooms.StopAsync(id, ct), ct);
+
+    [HttpPut("{id:guid}/settings")]
+    public Task<IActionResult> Settings(Guid id, [FromBody] PomodoroSettingsRequest req, CancellationToken ct) =>
+        AsManager(id, () => rooms.SettingsAsync(id, req, ct), ct);
+
+    [HttpPut("{id:guid}/plan")]
+    public async Task<IActionResult> Plan(Guid id, [FromBody] PomodoroPlanRequest req, CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow;
+        if (req.AtMs < now.AddMinutes(-1).ToUnixTimeMilliseconds() || req.AtMs > now.AddDays(30).ToUnixTimeMilliseconds())
+            return BadRequest(new { error = "invalid_time" });
+        return await AsManager(id, () => rooms.PlanAsync(id, Me, req, ct), ct);
+    }
+
+    [HttpDelete("{id:guid}/plan")]
+    public Task<IActionResult> CancelPlan(Guid id, CancellationToken ct) => AsManager(id, () => rooms.PlanAsync(id, Me, null, ct), ct);
+
+    [HttpPut("{id:guid}/plan/vote")]
+    public Task<IActionResult> Vote(Guid id, [FromBody] PomodoroVoteRequest req, CancellationToken ct) =>
+        AsMember(id, () => rooms.VoteAsync(id, Me, req.Joining, ct), ct);
+
+    // Sayacı kimlerin yöneteceğini yalnızca grup yöneticisi seçer.
+    [HttpPut("{id:guid}/managers/{userId:guid}")]
+    public async Task<IActionResult> Manager(Guid id, Guid userId, [FromBody] PomodoroManagerRequest req, CancellationToken ct)
+    {
+        if (await convs.GetActiveMemberAsync(id, Me, ct) is not { } me) return NotFound();
+        if (me.Role == ConversationMemberRole.Member) return Forbid();
+        if (await convs.GetActiveMemberAsync(id, userId, ct) is not { } target) return NotFound();
+        target.CanRunTimer = req.CanRunTimer;
+        await db.SaveChangesAsync(ct);
+        await rooms.AnnounceAsync(id, ct);
+        return await Reply(id, ct);
+    }
+
+    [HttpPost("{id:guid}/cheer")]
+    [EnableRateLimiting("room-cheer")]
+    public async Task<IActionResult> Cheer(Guid id, [FromBody] PomodoroCheerRequest req, CancellationToken ct)
+    {
+        if (!Cheers.Contains(req.Emoji)) return BadRequest(new { error = "invalid_emoji" });
+        if (!await IsRoomMember(id, ct)) return NotFound();
+        var name = await db.Users.Where(u => u.Id == Me).Select(u => u.Username).FirstAsync(ct);
+        await hub.Clients.Groups(await convs.GetLiveGroupsAsync(id, ct))
+            .SendAsync("PomodoroCheer", new PomodoroCheerEvent(id, Me, name, req.Emoji), ct);
+        return NoContent();
+    }
+
+    private async Task<bool> IsRoomMember(Guid id, CancellationToken ct) =>
+        await convs.GetActiveMemberAsync(id, Me, ct) is not null &&
+        await db.PomodoroRooms.AnyAsync(r => r.ConversationId == id, ct);
+
+    private async Task<IActionResult> AsMember(Guid id, Func<Task> action, CancellationToken ct)
+    {
+        if (!await IsRoomMember(id, ct)) return NotFound();
+        await action();
+        return await Reply(id, ct);
+    }
+
+    private async Task<IActionResult> AsManager(Guid id, Func<Task> action, CancellationToken ct)
+    {
+        if (await convs.GetActiveMemberAsync(id, Me, ct) is not { } me) return NotFound();
+        if (me.Role == ConversationMemberRole.Member && !me.CanRunTimer) return Forbid();
+        return await AsMember(id, action, ct);
+    }
+
+    private async Task<IActionResult> Reply(Guid id, CancellationToken ct) =>
+        await rooms.StateAsync(id, Me, ct) is { } state ? Ok(state) : NotFound();
+}

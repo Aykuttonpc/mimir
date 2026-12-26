@@ -43,6 +43,23 @@ pub fn dispatch(client: &Client, command: &str, args: &Value) -> Result<Value> {
         }
         "approveOwnDevice" => out(client.approve_own_device(&text("deviceId")?, &text("curve25519")?)?),
         "removeOwnDevice" => out(client.remove_own_device(&text("deviceId")?)?),
+        "createGroup" => {
+            let members: Vec<String> = arg(args, "members")?;
+            out(client.create_group(&text("name")?, &members, arg(args, "pomodoro")?)?)
+        }
+        "room" => out(client.room(&text("conversationId")?, &text("action")?, args["value"].clone())?),
+        "turnCredentials" => out(client.turn_credentials()?),
+        "groupCall" => out(client.group_call(&text("conversationId")?)?),
+        "joinCall" => out(client.join_call(&text("conversationId")?, &text("session")?)?),
+        "beatCall" => out(client.beat_call(&text("conversationId")?, &text("session")?, arg(args, "muted")?)?),
+        "leaveCall" => out(client.leave_call(&text("conversationId")?, &text("session")?)?),
+        "signalCall" => out(client.signal_call(
+            &text("conversationId")?,
+            &text("session")?,
+            &text("toUser")?,
+            &text("toSession")?,
+            &args["signal"],
+        )?),
         other => Err(Error::BadCommand(other.to_owned())),
     }
 }

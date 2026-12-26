@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use serde::Serialize;
+use serde_json::Value;
 
 use crate::realtime::{listen, Event};
 use crate::{Client, Error};
@@ -19,6 +20,17 @@ pub enum Update {
     /// Yerel kayıt değişti; arayüz listeyi yeniden okur.
     Changed { received: u32, blocked: Vec<String> },
     Friends,
+    /// Pomodoro odası değişti; açık ekran durumu yeniden okur.
+    #[serde(rename_all = "camelCase")]
+    Room { conversation_id: String },
+    /// Oda bildirimi. `held`: odak boyunca susturulan mesaj sayısı.
+    #[serde(rename_all = "camelCase")]
+    Notice { conversation_id: String, kind: String, title: String, text: String, held: u32 },
+    Cheer { cheer: Value },
+    /// Aramadakilerin güncel listesi.
+    Call { state: Value },
+    /// Çözülmüş bağlantı bilgisi.
+    Signal { signal: Value },
 }
 
 const IDLE: Duration = Duration::from_secs(1);
@@ -79,13 +91,36 @@ fn session(client: &Client, stop: &AtomicBool, on_update: &impl Fn(Update), conn
                 pull(client, on_update)
             }
             Event::Idle => Ok(()),
-            Event::Server(name, _) => match name.as_str() {
+            Event::Server(name, value) => match name.as_str() {
                 "MessageReceived" | "MessageEdited" | "MessageDeleted" => pull(client, on_update),
                 "ConversationMemberAdded" | "ConversationMemberRemoved" | "ConversationRenamed" | "ConversationRead" => {
                     client.refresh_conversations().map(|_| on_update(Update::Changed { received: 0, blocked: vec![] }))
                 }
                 "PresenceChanged" => {
                     on_update(Update::Friends);
+                    Ok(())
+                }
+                "PomodoroChanged" => {
+                    on_update(Update::Room { conversation_id: text(&value, "conversationId") });
+                    Ok(())
+                }
+                "PomodoroCheer" => {
+                    on_update(Update::Cheer { cheer: value });
+                    Ok(())
+                }
+                "RoomNotice" => {
+                    on_update(notice(client, &value));
+                    Ok(())
+                }
+                "GroupCallChanged" => {
+                    on_update(Update::Call { state: value });
+                    Ok(())
+                }
+                "GroupCallSignal" => {
+                    // Çözülemeyen tek sinyal bağlantıyı düşürmesin; arayan yeniden dener.
+                    if let Ok(Some(signal)) = client.open_signal(value) {
+                        on_update(Update::Signal { signal });
+                    }
                     Ok(())
                 }
                 _ => Ok(()),
@@ -100,6 +135,25 @@ fn session(client: &Client, stop: &AtomicBool, on_update: &impl Fn(Update), conn
         }
     });
     failure.map_or(outcome, Err)
+}
+
+fn text(value: &Value, field: &str) -> String {
+    value[field].as_str().unwrap_or_default().to_owned()
+}
+
+fn notice(client: &Client, value: &Value) -> Update {
+    let conversation_id = text(value, "conversationId");
+    let kind = text(value, "kind");
+    let held = match kind.as_str() {
+        // Durum okununca odak süresi kadar sessizlik başlar.
+        "focus" => {
+            let _ = client.room(&conversation_id, "state", Value::Null);
+            0
+        }
+        "plan" | "call" => 0,
+        _ => client.take_held(&conversation_id),
+    };
+    Update::Notice { conversation_id, kind, title: text(value, "title"), text: text(value, "text"), held }
 }
 
 fn pull(client: &Client, on_update: &impl Fn(Update)) -> Result<(), Error> {

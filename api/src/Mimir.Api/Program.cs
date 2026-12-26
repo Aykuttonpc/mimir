@@ -102,6 +102,10 @@ builder.Services.AddSingleton<IPushDispatcher, FcmDispatcher>();
 // Presence tracker (Sprint #11) — in-memory, single-instance MVP. Multi-replica → Redis.
 builder.Services.AddSingleton<PresenceTracker>();
 builder.Services.AddSingleton<Mimir.Api.Services.Calls.PendingCallStore>();
+builder.Services.AddSingleton<Mimir.Api.Services.Calls.GroupCallService>();
+builder.Services.AddSingleton<Mimir.Api.Services.Pomodoro.RoomPulse>();
+builder.Services.AddScoped<Mimir.Api.Services.Pomodoro.PomodoroService>();
+builder.Services.AddHostedService<Mimir.Api.Services.Pomodoro.RoomClock>();
 builder.Services.AddHostedService<Mimir.Api.Services.Conversations.MessagePurgeService>();
 
 // ─────────────────────────── Rate Limit (T-014) ─────────────────
@@ -143,6 +147,8 @@ builder.Services.AddRateLimiter(opts =>
     opts.AddPolicy("friend-request",       ctx => ByIp(ctx, 5,  TimeSpan.FromMinutes(1)));
     opts.AddPolicy("friend-code-create",   ctx => ByUser(ctx, 20, TimeSpan.FromMinutes(1)));
     opts.AddPolicy("friend-code-redeem",   ctx => ByUser(ctx, 10, TimeSpan.FromMinutes(1)));
+    opts.AddPolicy("room-cheer",           ctx => ByUser(ctx, 60, TimeSpan.FromMinutes(1)));
+    opts.AddPolicy("call-signal",          ctx => ByUser(ctx, 120, TimeSpan.FromMinutes(1)));
     opts.AddPolicy("keys-write",           ctx => ByUser(ctx, 20, TimeSpan.FromMinutes(1)));
     // Sıkı tutulur: bir arkadaş karşı tarafın tek kullanımlık anahtarlarını tüketemesin.
     opts.AddPolicy("keys-claim",           ctx => ByUser(ctx, 20, TimeSpan.FromMinutes(1)));
