@@ -1,12 +1,8 @@
 package com.aykutcincik.mimir.ui.components
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -14,15 +10,14 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 
-// Mimir butonları — spring scale on press, pill shape, modern hissi.
+private val ButtonPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp)
 
+/** Ekranın ana eylemi. Bir ekranda tek dolu düğme olur. */
 @Composable
 fun MimirPrimaryButton(
     text: String,
@@ -31,28 +26,15 @@ fun MimirPrimaryButton(
     enabled: Boolean = true,
     leadingIcon: (@Composable () -> Unit)? = null,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.96f else 1f,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = 600f),
-        label = "btn-scale",
-    )
-
     Button(
         onClick = onClick,
-        modifier = modifier.scale(scale),
+        modifier = modifier.heightIn(min = 48.dp),
         enabled = enabled,
-        shape = MaterialTheme.shapes.extraLarge,
-        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
-        interactionSource = interactionSource,
+        shape = MaterialTheme.shapes.medium,
+        contentPadding = ButtonPadding,
     ) {
-        Row {
-            if (leadingIcon != null) {
-                leadingIcon()
-            }
-            Text(text, style = MaterialTheme.typography.labelLarge)
-        }
+        if (leadingIcon != null) leadingIcon()
+        Text(text, style = MaterialTheme.typography.labelLarge)
     }
 }
 
@@ -63,20 +45,14 @@ fun MimirSecondaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.96f else 1f,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = 600f),
-        label = "btn-scale",
-    )
+    val cs = MaterialTheme.colorScheme
     OutlinedButton(
         onClick = onClick,
-        modifier = modifier.scale(scale),
+        modifier = modifier.heightIn(min = 48.dp),
         enabled = enabled,
-        shape = MaterialTheme.shapes.extraLarge,
-        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
-        interactionSource = interactionSource,
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.dp, if (enabled) cs.outline else cs.outlineVariant),
+        contentPadding = ButtonPadding,
     ) {
         Text(text, style = MaterialTheme.typography.labelLarge)
     }
@@ -95,6 +71,10 @@ fun MimirTextLink(
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
         colors = ButtonDefaults.textButtonColors(contentColor = color),
     ) {
-        Text(text, style = MaterialTheme.typography.labelLarge)
+        Text(
+            text,
+            style = MaterialTheme.typography.labelLarge,
+            textDecoration = TextDecoration.Underline,
+        )
     }
 }

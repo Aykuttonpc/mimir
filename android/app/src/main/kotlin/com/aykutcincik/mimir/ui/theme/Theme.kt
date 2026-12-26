@@ -2,6 +2,7 @@ package com.aykutcincik.mimir.ui.theme
 
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -14,53 +15,47 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
-private val LightScheme = lightColorScheme(
-    primary = LightPrimary,
-    onPrimary = LightOnPrimary,
-    primaryContainer = LightPrimaryContainer,
-    onPrimaryContainer = LightOnPrimaryContainer,
-    secondary = LightSecondary,
-    onSecondary = LightOnSecondary,
-    secondaryContainer = LightSecondaryContainer,
-    onSecondaryContainer = LightOnSecondaryContainer,
-    tertiary = LightTertiary,
-    onTertiary = LightOnTertiary,
-    tertiaryContainer = LightTertiaryContainer,
-    onTertiaryContainer = LightOnTertiaryContainer,
-    background = LightBackground,
-    onBackground = LightOnBackground,
-    surface = LightSurface,
-    onSurface = LightOnSurface,
-    surfaceVariant = LightSurfaceVariant,
-    onSurfaceVariant = LightOnSurfaceVariant,
-    outline = LightOutline,
-    error = LightError,
-    onError = LightOnError,
+private fun ColorScheme.with(p: Palette) = copy(
+    primary = p.primary,
+    onPrimary = p.onPrimary,
+    primaryContainer = p.mine,
+    onPrimaryContainer = p.text,
+    inversePrimary = p.mine,
+    secondary = p.accent,
+    onSecondary = p.onAccent,
+    secondaryContainer = p.hover,
+    onSecondaryContainer = p.text,
+    tertiary = p.ok,
+    onTertiary = p.onOk,
+    tertiaryContainer = p.warnBg,
+    onTertiaryContainer = p.warnText,
+    background = p.bg,
+    onBackground = p.text,
+    surface = p.panel,
+    onSurface = p.text,
+    surfaceVariant = p.raised,
+    onSurfaceVariant = p.quiet,
+    // Yükseklik tonu mavi karıştırmasın; yüzeyler paletteki renkte kalsın.
+    surfaceTint = p.panel,
+    inverseSurface = p.text,
+    inverseOnSurface = p.bg,
+    error = p.error,
+    onError = p.onError,
+    errorContainer = p.errorBg,
+    onErrorContainer = p.text,
+    outline = p.edge,
+    outlineVariant = p.line,
+    surfaceBright = p.hover,
+    surfaceDim = p.bg,
+    surfaceContainerLowest = p.bg,
+    surfaceContainerLow = p.panel,
+    surfaceContainer = p.raised,
+    surfaceContainerHigh = p.raised,
+    surfaceContainerHighest = p.hover,
 )
 
-private val DarkScheme = darkColorScheme(
-    primary = DarkPrimary,
-    onPrimary = DarkOnPrimary,
-    primaryContainer = DarkPrimaryContainer,
-    onPrimaryContainer = DarkOnPrimaryContainer,
-    secondary = DarkSecondary,
-    onSecondary = DarkOnSecondary,
-    secondaryContainer = DarkSecondaryContainer,
-    onSecondaryContainer = DarkOnSecondaryContainer,
-    tertiary = DarkTertiary,
-    onTertiary = DarkOnTertiary,
-    tertiaryContainer = DarkTertiaryContainer,
-    onTertiaryContainer = DarkOnTertiaryContainer,
-    background = DarkBackground,
-    onBackground = DarkOnBackground,
-    surface = DarkSurface,
-    onSurface = DarkOnSurface,
-    surfaceVariant = DarkSurfaceVariant,
-    onSurfaceVariant = DarkOnSurfaceVariant,
-    outline = DarkOutline,
-    error = DarkError,
-    onError = DarkOnError,
-)
+private val LightScheme = lightColorScheme().with(LightPalette)
+private val DarkScheme = darkColorScheme().with(DarkPalette)
 
 @Composable
 fun MimirTheme(
