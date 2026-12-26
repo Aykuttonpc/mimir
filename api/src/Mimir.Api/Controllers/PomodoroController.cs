@@ -52,11 +52,45 @@ public class PomodoroController(
 
     [HttpPut("{id:guid}/goal")]
     public Task<IActionResult> Goal(Guid id, [FromBody] PomodoroGoalRequest req, CancellationToken ct) =>
-        AsMember(id, () => rooms.GoalAsync(id, Me, req.Goal, ct), ct);
+        AsMember(id, () => rooms.GoalAsync(id, Me, req.Goal, req.TaskId, ct), ct);
 
     [HttpPut("{id:guid}/goal/result")]
     public Task<IActionResult> GoalResult(Guid id, [FromBody] PomodoroGoalResultRequest req, CancellationToken ct) =>
         AsMember(id, () => rooms.GoalResultAsync(id, Me, req.Done, ct), ct);
+
+    // ───── Kişinin kendi listesi: yalnızca Me'nin kayıtlarına dokunur ─────
+
+    [HttpPut("{id:guid}/lesson")]
+    public Task<IActionResult> PickLesson(Guid id, [FromBody] PomodoroPickLessonRequest req, CancellationToken ct) =>
+        AsMember(id, () => rooms.PickLessonAsync(id, Me, req.LessonId, ct), ct);
+
+    [HttpPost("{id:guid}/lessons")]
+    public Task<IActionResult> AddLesson(Guid id, [FromBody] PomodoroLessonRequest req, CancellationToken ct) =>
+        AsMember(id, () => rooms.ListAsync(id, Me, (list, _) => list.AddLessonAsync(Me, req.Name, ct), ct), ct);
+
+    [HttpPut("{id:guid}/lessons/{lessonId:guid}")]
+    public Task<IActionResult> RenameLesson(Guid id, Guid lessonId, [FromBody] PomodoroLessonRequest req, CancellationToken ct) =>
+        AsMember(id, () => rooms.ListAsync(id, Me, (list, _) => list.RenameLessonAsync(Me, lessonId, req.Name, ct), ct), ct);
+
+    [HttpDelete("{id:guid}/lessons/{lessonId:guid}")]
+    public Task<IActionResult> DeleteLesson(Guid id, Guid lessonId, CancellationToken ct) =>
+        AsMember(id, () => rooms.ListAsync(id, Me, (list, _) => list.DeleteLessonAsync(Me, lessonId, ct), ct), ct);
+
+    [HttpPost("{id:guid}/tasks")]
+    public Task<IActionResult> AddTask(Guid id, [FromBody] PomodoroTaskRequest req, CancellationToken ct) =>
+        AsMember(id, () => rooms.ListAsync(id, Me, (list, _) => list.AddTaskAsync(Me, req.Text, req.LessonId, ct), ct), ct);
+
+    [HttpPut("{id:guid}/tasks/{taskId:guid}")]
+    public Task<IActionResult> TickTask(Guid id, Guid taskId, [FromBody] PomodoroTaskDoneRequest req, CancellationToken ct) =>
+        AsMember(id, () => rooms.ListAsync(id, Me, (list, now) => list.TickAsync(Me, taskId, req.Done, now, ct), ct), ct);
+
+    [HttpDelete("{id:guid}/tasks/{taskId:guid}")]
+    public Task<IActionResult> DeleteTask(Guid id, Guid taskId, CancellationToken ct) =>
+        AsMember(id, () => rooms.ListAsync(id, Me, (list, _) => list.DeleteTaskAsync(Me, taskId, ct), ct), ct);
+
+    [HttpPost("{id:guid}/tasks/clear")]
+    public Task<IActionResult> ClearTasks(Guid id, [FromBody] PomodoroClearTasksRequest req, CancellationToken ct) =>
+        AsMember(id, () => rooms.ListAsync(id, Me, (list, _) => list.ClearDoneAsync(Me, req.LessonId, ct), ct), ct);
 
     // Kişinin kendi günlük çalışma hedefi; 0 hedefi kaldırır.
     [HttpPut("{id:guid}/daily-goal")]
@@ -139,6 +173,17 @@ public class PomodoroController(
         if (!await IsRoomMember(id, ct)) return NotFound();
         await action();
         return await Reply(id, ct);
+    }
+
+    private async Task<IActionResult> AsMember(Guid id, Func<Task<string?>> action, CancellationToken ct)
+    {
+        if (!await IsRoomMember(id, ct)) return NotFound();
+        return await action() switch
+        {
+            null => await Reply(id, ct),
+            LessonService.Gone => NotFound(new { error = LessonService.Gone }),
+            var error => BadRequest(new { error }),
+        };
     }
 
     private async Task<IActionResult> AsManager(Guid id, Func<Task> action, CancellationToken ct)

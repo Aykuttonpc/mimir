@@ -24,7 +24,7 @@ targets:
       # Oda ekranı PC ile aynı dosyalardır.
       - path: ../desktop/app/ui
         name: Oda
-        includes: [room.html, style.css, room.css, dom.js, room.js, levels.js, phone.js, "odul/*.webp"]
+        includes: [room.html, style.css, room.css, dom.js, room.js, levels.js, lessons.js, phone.js, "odul/*.webp"]
         buildPhase: resources
     info:
       path: Info.plist

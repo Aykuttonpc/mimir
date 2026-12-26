@@ -102,6 +102,13 @@ class PomodoroRoom {
       el('button', { title: name, ariaLabel: `${name} gönder`, on: { click: () => this.#act('cheer', { emoji }) } }, icon(emoji))));
     this.callSlot = el('div', { className: 'callslot' });
     this.levels = new LevelPanel(this.host, async (minutes) => await this.#act('dailyGoal', { minutes }) ? '' : this.error.textContent);
+    this.lessons = new LessonPanel(this.host, async (action, value) => {
+      const saved = await this.#act(action, value);
+      const error = this.error.textContent;
+      // Hata listenin yanında yazar; sayacın altında ikinci kez görünmesin.
+      this.#say('');
+      return saved ? '' : error || 'Kaydedilemedi, yeniden dene.';
+    });
     this.race = el('ol', { className: 'race' });
     this.goalBar = el('div', { className: 'groupgoal' });
     this.podium = this.#podium();
@@ -120,7 +127,7 @@ class PomodoroRoom {
     this.root.classList.add('room');
     this.root.replaceChildren(
       el('section', { className: 'stage' }, this.sky, this.dial, this.controls, this.error, this.levels.news, this.seats, this.goalForm, this.goalAsk, this.cheers, this.callSlot),
-      el('section', { className: 'side' }, this.levels.node,
+      el('section', { className: 'side' }, this.lessons.node, this.levels.node,
         el('h3', { textContent: 'Haftalık yarış' }), this.podium, this.race, this.goalBar, this.trophy,
         el('h3', { textContent: 'Sıradaki oturum' }), this.plan,
         el('h3', { textContent: 'Odada neler oldu' }), this.feed, this.tools, el('div', { className: 'tools' }, this.bell)),
@@ -223,6 +230,7 @@ class PomodoroRoom {
     this.raceAt = Date.now();
     const extra = this.#running() ? Math.floor((Date.now() - this.loadedAt) / 1000) : 0;
     this.levels.render(s, extra);
+    this.lessons.render(s, extra);
     const rows = s.race.map((r) => ({ ...r, seconds: r.seconds + (r.seated ? extra : 0) })).sort((a, b) => b.seconds - a.seconds);
     const top = Math.max(1, rows[0]?.seconds ?? 1);
     this.race.replaceChildren(...rows.map((r, i) => {

@@ -6,13 +6,13 @@ using Mimir.Api.Domain;
 namespace Mimir.Api.Services.Pomodoro;
 
 /// <summary> Odak defterini puana, seriye ve bonusa çevirir. Yazan çağrılar <see cref="PomodoroService"/> kilidinin içinden gelir. </summary>
-public class LevelService(MimirDbContext db, RoomPulse pulse)
+public class LevelService(MimirDbContext db, RoomPulse pulse, LessonService lessons)
 {
     private static readonly TimeSpan LocalOffset = TimeSpan.FromHours(3);
 
     public static DateOnly Today(DateTime utc) => DateOnly.FromDateTime(utc + LocalOffset);
     public static DateTime StartOf(DateOnly day) => DateTime.SpecifyKind(day.ToDateTime(TimeOnly.MinValue), DateTimeKind.Utc) - LocalOffset;
-    private static DateOnly Monday(DateOnly day) => day.AddDays(-(((int)day.DayOfWeek + 6) % 7));
+    public static DateOnly Monday(DateOnly day) => day.AddDays(-(((int)day.DayOfWeek + 6) % 7));
 
     // ───── Okuma ─────
 
@@ -62,11 +62,13 @@ public class LevelService(MimirDbContext db, RoomPulse pulse)
             var before = LevelRules.LevelOf(level.Points);
             var days = await db.PomodoroDays.Where(d => d.UserId == user).ToDictionaryAsync(d => d.Day, ct);
             var rows = await db.PomodoroFocus.AsNoTracking().Where(f => f.UserId == user && f.Id > level.CountedId).OrderBy(f => f.EndedAt).ToListAsync(ct);
+            var byLesson = new Dictionary<(Guid, DateOnly), int>();
             foreach (var row in rows)
             {
-                Credit(level, days, row);
+                Credit(level, days, byLesson, row);
                 level.CountedId = Math.Max(level.CountedId, row.Id);
             }
+            await lessons.CreditAsync(byLesson, ct);
             var met = days.GetValueOrDefault(Today(now)) is { GoalMet: false } today && Meets(today);
             foreach (var day in days.Values.Where(d => !d.GoalMet && Meets(d)))
             {
@@ -84,7 +86,7 @@ public class LevelService(MimirDbContext db, RoomPulse pulse)
 
     private static bool Meets(PomodoroDay d) => d.GoalMinutes > 0 && d.Seconds >= d.GoalMinutes * 60;
 
-    private void Credit(PomodoroLevel level, Dictionary<DateOnly, PomodoroDay> days, PomodoroFocus row)
+    private void Credit(PomodoroLevel level, Dictionary<DateOnly, PomodoroDay> days, Dictionary<(Guid, DateOnly), int> byLesson, PomodoroFocus row)
     {
         var from = row.EndedAt.AddSeconds(-row.Seconds);
         if (from < level.CountedUntil) from = level.CountedUntil;
@@ -94,7 +96,9 @@ public class LevelService(MimirDbContext db, RoomPulse pulse)
             var midnight = StartOf(date.AddDays(1));
             var to = midnight < row.EndedAt ? midnight : row.EndedAt;
             if (!days.TryGetValue(date, out var day)) days[date] = day = NewDay(level, date);
-            day.Seconds = Math.Min(LevelRules.DayCap, day.Seconds + (int)(to - from).TotalSeconds);
+            var seconds = Math.Min(LevelRules.DayCap - day.Seconds, (int)(to - from).TotalSeconds);
+            day.Seconds += seconds;
+            if (row.LessonId is { } lesson && seconds > 0) byLesson[(lesson, date)] = byLesson.GetValueOrDefault((lesson, date)) + seconds;
             from = to;
         }
         if (row.EndedAt > level.CountedUntil) level.CountedUntil = row.EndedAt;

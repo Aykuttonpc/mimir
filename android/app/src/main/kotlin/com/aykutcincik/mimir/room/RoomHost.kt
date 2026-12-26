@@ -45,7 +45,7 @@ object RoomHost {
     private val FILES = mapOf(
         "room.html" to "text/html", "style.css" to "text/css", "room.css" to "text/css",
         "dom.js" to "text/javascript", "room.js" to "text/javascript", "levels.js" to "text/javascript",
-        "phone.js" to "text/javascript",
+        "lessons.js" to "text/javascript", "phone.js" to "text/javascript",
     )
     private val PICTURE = Regex("odul/[a-z-]+\\.webp")
 
@@ -235,6 +235,10 @@ object RoomHost {
             is ApiResult.Error -> throw RoomError(
                 r.message ?: when (r.errorKey) {
                     "invalid_time" -> "Plan saati geçmişte ya da çok ileride."
+                    "list_item_gone" -> "Bu ders ya da hedef artık listende yok."
+                    "invalid_name" -> "Boş bırakılamaz."
+                    "too_many_lessons" -> "En çok 20 ders ekleyebilirsin."
+                    "too_many_tasks" -> "En çok 200 hedef tutabilirsin. Bitenleri silip yer aç."
                     else -> if (r.code == 429) "Çok hızlı gidiyorsun, biraz bekle." else "Sunucu isteği reddetti (${r.code})."
                 },
                 r.errorKey,
@@ -261,6 +265,14 @@ object RoomHost {
             "goal" -> "PUT" to "/goal"
             "goalResult" -> "PUT" to "/goal/result"
             "dailyGoal" -> "PUT" to "/daily-goal"
+            "pickLesson" -> "PUT" to "/lesson"
+            "addLesson" -> "POST" to "/lessons"
+            "renameLesson" -> "PUT" to "/lessons/${value?.getString("lessonId")}"
+            "deleteLesson" -> "DELETE" to "/lessons/${value?.getString("lessonId")}"
+            "addTask" -> "POST" to "/tasks"
+            "tickTask" -> "PUT" to "/tasks/${value?.getString("taskId")}"
+            "deleteTask" -> "DELETE" to "/tasks/${value?.getString("taskId")}"
+            "clearTasks" -> "POST" to "/tasks/clear"
             "start", "pause", "skip", "stop", "cheer" -> "POST" to "/$action"
             "settings", "plan" -> "PUT" to "/$action"
             "cancelPlan" -> "DELETE" to "/plan"
@@ -268,7 +280,7 @@ object RoomHost {
             "manager" -> "PUT" to "/managers/${value?.getString("userId")}"
             else -> throw RoomError("Bilinmeyen eylem: $action")
         }
-        return send(method, "api/pomodoro/$conversation$path", value)
+        return send(method, "api/pomodoro/$conversation$path", value.takeIf { method != "DELETE" })
     }
 
     // ───── Canlı olaylar ─────

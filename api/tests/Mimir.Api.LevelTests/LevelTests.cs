@@ -8,7 +8,7 @@ using Mimir.Api.Services.Pomodoro;
 
 namespace Mimir.Api.LevelTests;
 
-public class LevelTests(TestServer server)
+public partial class LevelTests(TestServer server)
 {
     // Türkiye saatiyle çarşamba öğlen; gün ve hafta sınırı sınamanın çalıştığı saate bağlı kalmasın.
     private static readonly DateTime Noon = new(2026, 1, 14, 9, 0, 0, DateTimeKind.Utc);
@@ -295,7 +295,7 @@ public class LevelTests(TestServer server)
         string[] old = ["conversationId", "phase", "round", "roundsPerSet", "stopAfterRound", "secondsLeft", "phaseSeconds", "paused",
             "focusMinutes", "shortBreakMinutes", "longBreakMinutes", "canManage", "isAdmin", "seated", "seats", "race", "groupSeconds",
             "weeklyGoalMinutes", "champion", "plan", "feed", "members"];
-        Equal(string.Join(",", old.Append("levels")), string.Join(",", state.EnumerateObject().Select(p => p.Name)), "alanlar");
+        Equal(string.Join(",", old.Append("levels").Append("lessons")), string.Join(",", state.EnumerateObject().Select(p => p.Name)), "alanlar");
         Equal(1, Mine(state).GetProperty("level").GetInt32(), "yeni kullanıcı");
     }
 

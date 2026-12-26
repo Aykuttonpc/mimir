@@ -129,6 +129,37 @@
 .badges .locked strong { font-weight: 400; color: var(--quiet); }
 .badges .here strong { color: var(--accent); }
 
+.lessons, .lessonlist, .lesson .body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.lessons > .quiet, .lessons small { font-size: 13px; color: var(--quiet); }
+.lessons .goal { width: 100%; }
+.lessons .goal button { flex: none; }
+.lessonempty, .lessonnews { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; background: var(--panel); }
+.lessonempty .glyph { flex: none; width: 48px; height: 48px; }
+.lessonnews p { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--ok); }
+.lesson { border-radius: 14px; background: var(--panel); }
+.lesson.chosen { box-shadow: inset 3px 0 var(--accent); }
+.lesson > summary { padding: 12px 14px; border-radius: 14px; cursor: pointer; }
+.lesson summary:hover { background: var(--hover); }
+.lesson > summary small { display: block; padding-left: 1.1em; font-variant-numeric: tabular-nums; }
+.lesson .head { display: inline-flex; vertical-align: top; align-items: baseline; gap: 10px; width: calc(100% - 1.4em); }
+.lesson .head strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.lesson .count { font-size: 13px; color: var(--quiet); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.lesson .body { padding: 2px 14px 14px; }
+.lesson ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.lesson ul:empty { display: none; }
+.lesson li { display: flex; align-items: center; gap: 6px; }
+.lesson li label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 36px; cursor: pointer; }
+.lesson li label span { min-width: 0; overflow-wrap: anywhere; }
+.lesson li small { display: block; color: var(--accent); }
+.lesson li input { flex: none; width: 20px; height: 20px; margin: 0; }
+.lesson .pickgoal { flex: none; padding-inline: 10px; font-size: 13px; }
+.lesson li .icon { flex: none; }
+.finished > summary { padding: 6px 0; border-radius: 10px; font-size: 13px; color: var(--quiet); cursor: pointer; }
+.finished li .text { color: var(--quiet); text-decoration: line-through; }
+.finished > button { margin-top: 8px; }
+.lessons small.now { color: var(--accent); }
+.roomsheet .what { overflow-wrap: anywhere; }
+
 @media (max-width: 860px) { .room { grid-template-columns: minmax(0, 1fr); } }
 @keyframes appear { from { opacity: 0; } }
 @keyframes breathe { 50% { box-shadow: 0 0 34px color-mix(in srgb, var(--glow) 45%, transparent); } }
@@ -152,3 +183,6 @@ body.phone { overflow: auto; padding: env(safe-area-inset-top) env(safe-area-ins
 body.phone .room { overflow: visible; padding: 16px; }
 body.phone button { min-height: 44px; }
 body.phone input { font-size: 16px; }
+body.phone .lesson li label, body.phone .finished > summary { min-height: 44px; }
+body.phone .finished > summary { padding-block: 11px; }
+body.phone .lesson li .icon { width: 44px; }
