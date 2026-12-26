@@ -272,6 +272,21 @@ public class ConversationsController : ControllerBase
         }
         await _db.SaveChangesAsync(ct);
 
+        // Yeni grup, ilk mesajı beklemeden herkesin listesinde görünsün.
+        if (type == ConversationType.Group)
+        {
+            var names = await _db.Users.AsNoTracking()
+                .Where(u => distinctMembers.Contains(u.Id))
+                .ToDictionaryAsync(u => u.Id, u => u.Username, ct);
+            foreach (var (userId, username) in names)
+            {
+                var member = new ConversationMemberDto(
+                    userId, username, ConversationMemberRole.Member.ToString(), DateTime.UtcNow, null);
+                await _hub.Clients.Group($"user-{userId}")
+                    .SendAsync("ConversationMemberAdded", new ConversationMemberAddedEvent(conv.Id, member), ct);
+            }
+        }
+
         _logger.LogDebug("Conversation created: {ConvId} type={Type} byUser={UserId}",
             conv.Id, conv.Type, me);
 

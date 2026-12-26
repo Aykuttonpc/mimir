@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Mimir</title>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="room.css">
 </head>
 <body>
   <main id="problem" class="center" hidden>
@@ -40,7 +41,8 @@
       </header>
       <input id="search" type="search" placeholder="Ara (Ctrl+K)" aria-label="Sohbet ya da kişi ara">
       <nav id="list" aria-label="Sohbetler ve kişiler"></nav>
-      <button id="add-friend" class="wide">Kişi ekle</button>
+      <div id="in-call" class="in-call" hidden></div>
+      <div class="pair"><button id="add-friend">Kişi ekle</button><button id="add-group">Yeni grup</button></div>
     </aside>
 
     <section id="chat">
@@ -50,6 +52,10 @@
           <h2 id="chat-title"></h2>
           <button id="chat-lock" class="lock"></button>
         </header>
+        <nav id="tabs" class="tabs" hidden><button id="tab-room">Oda</button><button id="tab-chat">Sohbet</button></nav>
+        <div id="call-slot" hidden></div>
+        <div id="room" hidden></div>
+        <div id="talk">
         <div id="banner" class="banner" hidden><span id="banner-text"></span><button id="banner-go">İncele</button></div>
         <div id="messages" role="log" aria-live="polite" tabindex="0"></div>
         <div id="editing" class="editing" hidden><span>Mesajı düzenliyorsun</span><button id="edit-cancel">Vazgeç</button></div>
@@ -58,11 +64,15 @@
           <textarea id="draft" rows="1" maxlength="4000" placeholder="Mesaj yaz" aria-label="Mesaj"></textarea>
           <button class="primary">Gönder</button>
         </form>
+        </div>
       </div>
     </section>
   </div>
 
   <dialog id="sheet"><div id="sheet-body"></div></dialog>
+  <script src="dom.js"></script>
+  <script src="call.js"></script>
+  <script src="room.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

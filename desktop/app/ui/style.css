@@ -39,7 +39,9 @@ input, textarea { width: 100%; background: var(--raised); border: 1px solid var(
 aside { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; padding: 14px 10px 10px; min-height: 0; }
 aside header { display: flex; align-items: baseline; gap: 10px; padding: 0 6px; }
 .net { flex: 1; font-size: 13px; color: var(--quiet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wide { width: 100%; }
+.pair { display: flex; gap: 8px; }
+.pair button { flex: 1; }
+.in-call { display: grid; gap: 8px; padding: 10px; border-radius: 10px; background: var(--raised); font-size: 14px; }
 #list { flex: 1; overflow-y: auto; min-height: 0; }
 #list h3 { font-size: 13px; font-weight: 600; color: var(--quiet); padding: 14px 8px 4px; }
 .row { width: 100%; display: grid; grid-template-columns: 1fr auto; gap: 1px 10px; text-align: left; border: 0; padding: 9px 8px; }
@@ -52,7 +54,12 @@ aside header { display: flex; align-items: baseline; gap: 10px; padding: 0 6px; 
 .request div { display: flex; gap: 8px; }
 
 #chat, #open-chat { min-width: 0; min-height: 0; height: 100%; }
-#open-chat { display: flex; flex-direction: column; }
+#open-chat, #talk { display: flex; flex-direction: column; }
+#talk { flex: 1; min-height: 0; }
+#call-slot { padding: 10px 20px 0; }
+.tabs { display: flex; gap: 4px; padding: 8px 20px 0; }
+.tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; }
+.tabs button[aria-current="true"] { border-color: var(--accent); font-weight: 600; }
 #open-chat > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--line); }
 #chat-title { font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lock { font-size: 13px; white-space: nowrap; }
@@ -91,3 +98,7 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
 .token { font-size: 14px; letter-spacing: 0; overflow-wrap: anywhere; }
 .invite { display: grid; gap: 10px; }
 .invite input[type="number"] { width: 5em; }
+.pick { display: flex; align-items: center; gap: 10px; padding: 5px 0; }
+.pick input { width: 18px; height: 18px; flex: none; }
+.pick small { display: block; color: var(--quiet); }
+.picks { max-height: 34vh; overflow-y: auto; }

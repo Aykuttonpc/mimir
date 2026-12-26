@@ -7,17 +7,8 @@ const call = (command, args = {}) => invoke('call', { command, args });
 
 const state = {
   me: null, conversations: [], friends: [], requests: [],
-  open: null, messages: [], editing: null, blocked: new Set(), trust: null,
+  open: null, messages: [], editing: null, blocked: new Set(), trust: null, tab: 'room', calls: new Map(),
 };
-
-// Bütün metin textContent ile yazılır; karşı taraftan gelen hiçbir şey HTML olarak yorumlanmaz.
-function el(tag, props = {}, ...children) {
-  const { on, ...rest } = props;
-  const node = Object.assign(document.createElement(tag), rest);
-  for (const [name, handler] of Object.entries(on ?? {})) node.addEventListener(name, handler);
-  node.append(...children.filter((c) => c != null));
-  return node;
-}
 
 const time = (ms) => new Date(ms).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
 const day = (ms) => {
@@ -27,13 +18,16 @@ const day = (ms) => {
   if (days === 1) return 'Dün';
   return date.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: date.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
 };
-const message = (e) => e?.message ?? String(e);
 
 function show(view) {
   // Güncelleme ekranının üstüne başka ekran açılmaz.
   if (state.outdated) view = 'update';
   for (const id of ['problem', 'update', 'login', 'app']) $(id).hidden = id !== view;
 }
+
+const host = { call, get me() { return state.me; } };
+const voice = new GroupCall(host, () => renderCall());
+const room = new PomodoroRoom($('room'), host, voice);
 
 // ───── Zorunlu güncelleme ─────
 
@@ -132,9 +126,9 @@ function renderList() {
 
 function chatRow(c) {
   const row = el('button', { className: 'row', on: { click: () => openChat(c.id) } },
-    el('strong', { textContent: c.title }),
+    el('strong', { textContent: c.pomodoro ? `🍅 ${c.title}` : c.title }),
     el('time', { textContent: c.lastAtMs ? (day(c.lastAtMs) === 'Bugün' ? time(c.lastAtMs) : day(c.lastAtMs)) : '' }),
-    el('span', { className: 'last', textContent: c.lastText ?? 'Henüz mesaj yok' }),
+    el('span', { className: 'last', textContent: state.calls.get(c.id)?.length ? `🎙 ${state.calls.get(c.id).length} kişi aramada` : c.lastText ?? 'Henüz mesaj yok' }),
     c.unread ? el('span', { className: 'count', textContent: c.unread, ariaLabel: `${c.unread} okunmamış` }) : null);
   row.setAttribute('aria-current', String(c.id === state.open?.id));
   return row;
@@ -181,8 +175,45 @@ async function openChat(id) {
   await loadMessages(true);
   renderList();
   renderTrust();
-  $('draft').focus();
   if (chat.direct && chat.peer) checkTrust(chat);
+  selectTab(chat.pomodoro ? state.tab : 'chat');
+  if (!chat.direct) {
+    const reply = await call('groupCall', { conversationId: id }).catch(() => null);
+    if (reply) { state.calls.set(id, reply.participants); renderCall(); renderList(); }
+  }
+}
+
+function selectTab(tab) {
+  const { id, title, pomodoro } = state.open;
+  if (pomodoro) state.tab = tab;
+  $('tabs').hidden = !pomodoro;
+  $('tab-room').setAttribute('aria-current', String(tab === 'room'));
+  $('tab-chat').setAttribute('aria-current', String(tab === 'chat'));
+  $('room').hidden = tab !== 'room';
+  $('talk').hidden = tab === 'room';
+  if (tab === 'room') room.open(id, title);
+  else { room.close(); $('messages').scrollTop = $('messages').scrollHeight; $('draft').focus(); }
+  renderCall();
+}
+$('tab-room').addEventListener('click', () => selectTab('room'));
+$('tab-chat').addEventListener('click', () => selectTab('chat'));
+
+function renderCall() {
+  const chat = state.open;
+  const inRoom = !$('room').hidden;
+  if (inRoom) room.renderCall();
+  $('call-slot').hidden = !chat || chat.direct || inRoom;
+  if (!$('call-slot').hidden) {
+    $('call-slot').replaceChildren(callBar(voice, state.calls.get(chat.id) ?? [], chat.id, chat.title, (text) => { $('chat-error').textContent = text; }));
+  }
+  // Başka sohbete geçince de arama elinin altında kalsın.
+  const active = voice.active;
+  $('in-call').hidden = !active;
+  if (active) {
+    $('in-call').replaceChildren(el('strong', { textContent: `Aramadasın: ${active.title}` }), el('div', { className: 'pair' },
+      el('button', { textContent: voice.muted ? 'Sesi aç' : 'Sessize al', on: { click: () => voice.toggleMute() } }),
+      el('button', { className: 'danger', textContent: 'Ayrıl', on: { click: () => voice.leave() } })));
+  }
 }
 
 async function loadMessages(toEnd = false) {
@@ -198,7 +229,7 @@ async function loadMessages(toEnd = false) {
   state.messages = [...kept, ...rows];
   renderMessages();
   if (atEnd) box.scrollTop = box.scrollHeight;
-  if (document.hasFocus()) markRead(id);
+  if (document.hasFocus() && !$('talk').hidden) markRead(id);
 }
 
 async function markRead(id) {
@@ -402,6 +433,7 @@ $('open-account').addEventListener('click', async () => {
       className: 'danger', textContent: 'Çıkış yap',
       on: {
         click: () => confirmSheet('Çıkış yap', 'Bu bilgisayardaki mesajlar kalıcı olarak silinir. Telefonundakiler durur.', 'Çık ve sil', async () => {
+          await voice.leave();
           await call('logout');
           location.reload();
         }),
@@ -477,6 +509,35 @@ $('add-friend').addEventListener('click', () => {
   input.focus();
 });
 
+$('add-group').addEventListener('click', () => {
+  if (!state.friends.length) return notice('Yeni grup', 'Önce kişi eklemelisin.');
+  const name = el('input', { placeholder: 'Grubun adı', ariaLabel: 'Grubun adı', maxLength: 100, required: true });
+  const pomodoro = el('input', { type: 'checkbox' });
+  const people = state.friends.map((f) => ({ id: f.userId, box: el('input', { type: 'checkbox' }), name: f.username }));
+  const error = el('p', { className: 'error' });
+  const form = el('form', {
+    id: 'group-form', className: 'invite', on: {
+      submit: async (event) => {
+        event.preventDefault();
+        const members = people.filter((p) => p.box.checked).map((p) => p.id);
+        if (!members.length) { error.textContent = 'En az bir kişi seç.'; return; }
+        try {
+          const id = await call('createGroup', { name: name.value.trim(), members, pomodoro: pomodoro.checked });
+          state.conversations = await call('conversations');
+          $('sheet').close();
+          await openChat(id);
+        } catch (e) { error.textContent = message(e); }
+      },
+    },
+  }, name, el('label', { className: 'pick' }, pomodoro, el('span', { textContent: '🍅 Pomodoro grubu' },
+    el('small', { textContent: 'Ortak sayaç, hep açık çalışma odası ve haftalık yarış' }))),
+  el('div', { className: 'picks' }, ...people.map((p) => el('label', { className: 'pick' }, p.box, p.name))), error);
+  const go = el('button', { className: 'primary', textContent: 'Kur' });
+  go.setAttribute('form', 'group-form');
+  sheet('Yeni grup', form, actions(go));
+  name.focus();
+});
+
 // ───── Pencereler ─────
 
 const actions = (...buttons) => el('div', { className: 'actions' },
@@ -500,11 +561,18 @@ listen('update', async ({ payload }) => {
   if (payload.type === 'upgradeRequired') { outdated(); return checkVersion(); }
   if (payload.type === 'online' && state.outdated) return location.reload();
   if (!state.me) return;
+  voice.update(payload);
+  room.update(payload);
   switch (payload.type) {
     case 'online': $('net').textContent = ''; loadPeople(); break;
     case 'offline': $('net').textContent = 'Bağlanılıyor…'; $('net').title = payload.message; break;
     case 'signedOut': location.reload(); break;
     case 'friends': loadPeople(); break;
+    case 'call':
+      state.calls.set(payload.state.conversationId, payload.state.participants);
+      renderCall();
+      renderList();
+      break;
     case 'changed':
       payload.blocked.forEach((user) => state.blocked.add(user));
       state.conversations = await call('conversations');
@@ -514,7 +582,7 @@ listen('update', async ({ payload }) => {
   }
 });
 
-window.addEventListener('focus', () => { if (state.open) markRead(state.open.id); });
+window.addEventListener('focus', () => { if (state.open && !$('talk').hidden) markRead(state.open.id); });
 window.addEventListener('keydown', (event) => {
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && state.me) {
     event.preventDefault();

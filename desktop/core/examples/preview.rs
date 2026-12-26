@@ -80,11 +80,11 @@ fn serve(mut stream: TcpStream, client: &Client, updates: &Mutex<Vec<Value>>) ->
             ("application/json", json!(all.get(after..).unwrap_or_default()).to_string())
         }
         "/bridge.js" => ("text/javascript", BRIDGE.to_owned()),
-        "/style.css" => ("text/css", std::fs::read_to_string(format!("{ui}/style.css")).ok()?),
-        "/app.js" => ("text/javascript", std::fs::read_to_string(format!("{ui}/app.js")).ok()?),
+        name if name.ends_with(".css") => ("text/css", std::fs::read_to_string(format!("{ui}{name}")).ok()?),
+        name if name.ends_with(".js") => ("text/javascript", std::fs::read_to_string(format!("{ui}{name}")).ok()?),
         _ => {
             let page = std::fs::read_to_string(format!("{ui}/index.html")).ok()?;
-            ("text/html", page.replace("<script src=\"app.js\">", "<script src=\"bridge.js\"></script><script src=\"app.js\">"))
+            ("text/html", page.replace("<script src=\"dom.js\">", "<script src=\"bridge.js\"></script><script src=\"dom.js\">"))
         }
     };
     write!(
