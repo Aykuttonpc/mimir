@@ -47,6 +47,12 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      # Aynı numarayla çıkan APK telefonlara güncelleme olarak görünmezdi.
+      - name: Release version
+        run: |
+          perl -pi -e 's/(versionName = "\d+\.\d+)\.\d+"/$1.$ENV{GITHUB_RUN_NUMBER}"/; s/versionCode = \d+/"versionCode = ".(100 + $ENV{GITHUB_RUN_NUMBER})/e' app/build.gradle.kts
+          grep -E 'version(Code|Name) = ' app/build.gradle.kts
+
       - name: Read versionName
         id: ver
         run: |
