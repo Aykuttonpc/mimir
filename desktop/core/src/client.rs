@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use mimir_crypto::group_flow::{is_group_envelope, GroupCore};
 use mimir_crypto::{
     is_sealed, ApprovedBy, CallCore, ClaimedKey, CryptoError, CryptoMachine, DirectoryDevice, GroupMachine, Item, ItemKind,
     PeerTrust, SignedOneTimeKey,
@@ -12,7 +13,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::api::{now_ms, parse_ms, Api, VersionView};
-use crate::group::{is_group_envelope, GroupSync};
 use crate::room::Quiet;
 use crate::store::{Row, Store, Stored};
 use crate::{Error, Result};
@@ -215,6 +215,7 @@ pub(crate) struct Session {
     pub(crate) me: Me,
     pub(crate) machine: Arc<CryptoMachine>,
     pub(crate) groups: Arc<GroupMachine>,
+    pub(crate) flow: GroupCore,
 }
 
 pub struct Client {
@@ -225,7 +226,8 @@ pub struct Client {
     /// Şifreleme durumunu değiştiren işler sırayla yürür: diske eski durum yazılmasın.
     work: Mutex<()>,
     pub(crate) quiet: Mutex<Quiet>,
-    pub(crate) group_sync: Mutex<GroupSync>,
+    /// Gönderirken yapılan eşitlemede gelen mesajlar; bir sonraki `sync` bildirir.
+    carried: Mutex<SyncResult>,
     /// Bu cihazın şu an içinde olduğu grup araması.
     pub(crate) call_session: Mutex<Option<String>>,
     pub(crate) call: Mutex<Option<(CallCore, Instant)>>,
@@ -240,7 +242,7 @@ impl Client {
             directory_age: Mutex::new(HashMap::new()),
             work: Mutex::new(()),
             quiet: Mutex::default(),
-            group_sync: Mutex::default(),
+            carried: Mutex::default(),
             call_session: Mutex::default(),
             call: Mutex::default(),
         };
@@ -308,7 +310,7 @@ impl Client {
         self.api.set_device_id(None);
         *self.session.lock().unwrap() = None;
         self.directory_age.lock().unwrap().clear();
-        *self.group_sync.lock().unwrap() = GroupSync::default();
+        *self.carried.lock().unwrap() = SyncResult::default();
         self.store.wipe()
     }
 
@@ -322,7 +324,8 @@ impl Client {
             }
         };
         let groups = GroupMachine::restore(machine.clone(), self.store.parts()?, self.store.key())?;
-        *self.session.lock().unwrap() = Some(Arc::new(Session { me, machine, groups }));
+        let flow = GroupCore::new(machine.clone(), groups.clone(), self.store.key());
+        *self.session.lock().unwrap() = Some(Arc::new(Session { me, machine, groups, flow }));
         Ok(())
     }
 
@@ -528,13 +531,15 @@ impl Client {
     pub fn sync(&self) -> Result<SyncResult> {
         let _guard = self.lock();
         let session = self.session()?;
-        let mut result = SyncResult::default();
-        self.sync_all(&session, &mut result)?;
-        result.received += std::mem::take(&mut self.group_sync.lock().unwrap().carried);
+        // Önceki turda bekleyenler artık onaylanmış olabilir; bu tur yeniden sayar.
+        self.carried.lock().unwrap().blocked.clear();
+        let waiting = self.sync_all(&session)?;
+        let mut result = std::mem::take(&mut *self.carried.lock().unwrap());
+        result.blocked.extend(waiting.into_iter().filter(|u| !result.blocked.contains(u)).collect::<Vec<_>>());
         Ok(result)
     }
 
-    pub(crate) fn drain_pages(&self, session: &Session, result: &mut SyncResult) -> Result<()> {
+    pub(crate) fn drain_pages(&self, session: &Session) -> Result<()> {
         let mut after = 0;
         loop {
             let path = format!("api/messages/pending?limit={PAGE}&after={after}");
@@ -547,14 +552,15 @@ impl Client {
             for row in &pending {
                 match self.receive(session, row) {
                     Ok(new) => {
-                        result.received += u32::from(new);
+                        self.carried.lock().unwrap().received += u32::from(new);
                         done.push(row.seq);
                     }
                     // Mesaj sunucuda bekler; öteki sohbetlerin mesajlarını durdurmaz.
                     Err(Error::NeedsApproval) => {
                         // Grupta onay bekleyen, mesajı yazan olmayabilir; onu grup eşitlemesi bildirir.
-                        if !is_group_envelope(&row.content) && !result.blocked.contains(&row.sender_id) {
-                            result.blocked.push(row.sender_id.clone());
+                        let blocked = &mut self.carried.lock().unwrap().blocked;
+                        if !is_group_envelope(&row.content) && !blocked.contains(&row.sender_id) {
+                            blocked.push(row.sender_id.clone());
                         }
                     }
                     Err(e) => {
@@ -766,12 +772,12 @@ impl Client {
                 return outcome;
             }
             // Grup biz öğrenmeden şifreliye çevrilmiş.
-            self.sync_quietly(session)?;
+            self.sync_all(session)?;
             if !session.groups.is_encrypted(conversation) {
                 return outcome;
             }
         }
-        self.post_to_group(session, item, post)
+        self.post_to_group(session, &item, post)
     }
 
     fn seal(&self, session: &Session, item: Item) -> Result<String> {
@@ -992,7 +998,7 @@ impl Client {
         for curve in curves {
             session.machine.trust_device(user.to_owned(), curve.clone())?;
         }
-        self.recheck_groups();
+        session.flow.recheck();
         self.persist(&session.machine)
     }
 

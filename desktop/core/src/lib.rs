@@ -11,7 +11,7 @@ mod room;
 mod store;
 
 pub use client::{Client, ConversationView, DeviceView, Friend, FriendRequest, Me, MessageView, SecurityView, SyncResult};
-pub use group::{GroupBlocker, GroupMember, GroupSecurityView};
+pub use mimir_crypto::group_flow::{GroupBlocker, GroupMember, GroupSecurityView};
 pub use mimir_crypto::PeerTrust;
 pub use store::Store;
 

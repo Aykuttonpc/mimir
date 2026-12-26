@@ -59,7 +59,7 @@ pub fn dispatch(client: &Client, command: &str, args: &Value) -> Result<Value> {
         "leaveGroup" => out(client.leave_group(&text("conversationId")?)?),
         "group" => out(client.group(&text("conversationId")?)?),
         "renameGroup" => out(client.rename_group(&text("conversationId")?, &text("name")?)?),
-        "addMember" => out(client.add_member(&text("conversationId")?, &text("userId")?)?),
+        "addMember" => out(client.add_members(&text("conversationId")?, &[text("userId")?])?),
         "deleteGroup" => out(client.delete_group(&text("conversationId")?)?),
         "removeFriend" => out(client.remove_friend(&text("userId")?)?),
         "changePassword" => out(client.change_password(&text("current")?, &text("new")?)?),
