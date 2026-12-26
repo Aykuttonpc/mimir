@@ -30,6 +30,11 @@ pub fn dispatch(client: &Client, command: &str, args: &Value) -> Result<Value> {
         "acceptFriend" => out(client.accept_friend(&text("id")?)?),
         "rejectFriend" => out(client.reject_friend(&text("id")?)?),
         "addFriend" => out(client.add_friend(&text("input")?)?),
+        "pendingUsers" => out(client.pending_users()?),
+        "decideUser" => out(client.decide_user(&text("userId")?, arg(args, "approve")?)?),
+        "invitations" => out(client.invitations()?),
+        "createInvitation" => out(client.create_invitation(&text("note")?, arg(args, "days")?)?),
+        "revokeInvitation" => out(client.revoke_invitation(&text("id")?)?),
         "security" => out(client.security(&text("userId")?)?),
         "trustDevices" => {
             let curves: Vec<String> = arg(args, "curves")?;

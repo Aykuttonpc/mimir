@@ -2,14 +2,14 @@ import SwiftUI
 
 struct ConversationsView: View {
     @EnvironmentObject private var session: Session
-    @State private var conversations: [ConversationDto] = []
+    @State private var conversations: [Conversation] = []
     @State private var error: String?
     @State private var loaded = false
 
     var body: some View {
         NavigationStack {
             List {
-                ErrorText(message: error)
+                ErrorText(message: error ?? session.offline)
                 ForEach(conversations) { conversation in
                     NavigationLink(value: conversation) {
                         ConversationRow(conversation: conversation)
@@ -22,18 +22,18 @@ struct ConversationsView: View {
                 }
             }
             .navigationTitle("Sohbetler")
-            .navigationDestination(for: ConversationDto.self) { conversation in
-                ChatView(conversationId: conversation.id, title: conversation.displayName,
-                         isGroup: conversation.isGroup)
+            .navigationDestination(for: Conversation.self) { conversation in
+                ChatView(conversationId: conversation.id, title: conversation.title,
+                         peer: conversation.peer, direct: conversation.direct)
             }
-            .refreshable { await load() }
-            .task { await load() }
+            .refreshable { await load("refreshConversations") }
+            .task(id: session.revision) { await load("conversations") }
         }
     }
 
-    private func load() async {
+    private func load(_ command: String) async {
         do {
-            conversations = try await session.api.get("api/conversations")
+            conversations = try await session.core.call(command)
             error = nil
         } catch is CancellationError {
         } catch {
@@ -44,14 +44,14 @@ struct ConversationsView: View {
 }
 
 private struct ConversationRow: View {
-    let conversation: ConversationDto
+    let conversation: Conversation
 
     var body: some View {
         HStack {
             VStack(alignment: .leading, spacing: 4) {
-                Text(conversation.displayName).font(.headline)
-                if let last = conversation.lastMessageContent {
-                    Text((conversation.lastMessageFromMe ? "Sen: " : "") + last)
+                Text(conversation.title).font(.headline)
+                if let last = conversation.lastText {
+                    Text(last)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -59,11 +59,11 @@ private struct ConversationRow: View {
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 4) {
-                Text(Timestamp.short(conversation.lastMessageAt))
+                Text(Timestamp.short(conversation.lastAtMs))
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                if conversation.unreadCount > 0 {
-                    Text("\(conversation.unreadCount)")
+                if conversation.unread > 0 {
+                    Text("\(conversation.unread)")
                         .font(.caption2.bold())
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3)

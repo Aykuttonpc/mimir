@@ -39,7 +39,7 @@ struct LoginView: View {
         isBusy = true
         defer { isBusy = false }
         do {
-            try await session.login(usernameOrEmail: username.trimmingCharacters(in: .whitespaces), password: password)
+            try await session.login(username: username.trimmingCharacters(in: .whitespaces), password: password)
         } catch {
             self.error = error.localizedDescription
         }
@@ -47,7 +47,6 @@ struct LoginView: View {
 }
 
 struct RegisterView: View {
-    @EnvironmentObject private var session: Session
     @State private var invitation = ""
     @State private var email = ""
     @State private var username = ""
@@ -97,7 +96,7 @@ struct RegisterView: View {
         error = nil
         defer { isBusy = false }
         do {
-            let response = try await session.register(RegisterRequest(
+            let response = try await APIClient.register(RegisterRequest(
                 invitationToken: invitation.trimmingCharacters(in: .whitespacesAndNewlines),
                 email: email.trimmingCharacters(in: .whitespaces),
                 username: username.trimmingCharacters(in: .whitespaces),

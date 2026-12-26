@@ -149,6 +149,45 @@ fn birebir_mesajlasma() {
 
 #[test]
 #[ignore = "çalışan bir sunucu ister"]
+fn yonetici_davet_eder_ve_uye_onaylar() {
+    let (admin, _) = device("yonetici");
+    let (ayse, _) = device("ayse");
+    assert!(admin.me().unwrap().is_admin);
+    assert!(!ayse.me().unwrap().is_admin);
+    assert!(ayse.pending_users().is_err(), "yetkiyi sunucu denetlemeli");
+
+    let invite = admin.create_invitation("deneme", 3).unwrap();
+    let listed = admin.invitations().unwrap();
+    assert_eq!(listed[0].status, "Active");
+    assert_eq!(listed[0].note.as_deref(), Some("deneme"));
+    assert_eq!(listed[0].expires_at_ms, invite.expires_at_ms);
+
+    let name = format!("yeni{}", std::process::id());
+    let (status, _) = raw(
+        &admin,
+        "POST",
+        "api/auth/register",
+        json!({ "invitationToken": invite.token, "username": name, "email": format!("{name}@example.com"),
+                "password": env("MIMIR_TEST_PASSWORD") }),
+    );
+    assert_eq!(status, 200);
+    let used = admin.invitations().unwrap();
+    assert_eq!((used[0].status.as_str(), used[0].redeemed_by.as_deref()), ("Used", Some(name.as_str())));
+
+    // E-posta doğrulanmadan kimse onay listesine düşmez; düşen varsa onaylanınca listeden çıkar.
+    for user in admin.pending_users().unwrap() {
+        admin.decide_user(&user.id, true).unwrap();
+    }
+    assert!(admin.pending_users().unwrap().is_empty());
+
+    admin.create_invitation("", 1).unwrap();
+    let id = admin.invitations().unwrap()[0].id.clone();
+    admin.revoke_invitation(&id).unwrap();
+    assert_eq!(admin.invitations().unwrap()[0].status, "Expired");
+}
+
+#[test]
+#[ignore = "çalışan bir sunucu ister"]
 fn canli_olay_gelir_ve_acik_arama_reddedilir() {
     let (cem, _) = device("cem");
     let (burak, _) = device("burak");

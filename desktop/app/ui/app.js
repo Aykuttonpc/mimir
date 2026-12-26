@@ -230,7 +230,7 @@ function bubble(m, named) {
   if (m.status === 'failed') actions.style.opacity = 1;
   return el('div', { className: `msg${m.mine ? ' mine' : ''}` },
     named ? el('div', { className: 'who', textContent: name }) : null,
-    el('div', { className: 'body', textContent: m.body }),
+    el('div', { className: 'body', textContent: m.status === 'unreadable' ? 'Bu mesaj bu cihazda açılamıyor.' : m.body }),
     el('div', { className: 'meta' }, actions, el('span', { textContent: status + (m.edited ? ' · düzenlendi' : '') })));
 }
 
@@ -378,7 +378,7 @@ $('open-account').addEventListener('click', async () => {
       d.thisDevice ? 'Bu bilgisayar' : d.trusted ? 'Onaylı' : 'Tanımıyorsan kaldır, seninse onayla',
       d.trusted ? null : el('button', { textContent: 'Onayla', on: { click: again('approveOwnDevice', { deviceId: d.deviceId, curve25519: d.curve25519 }) } }),
       d.thisDevice ? null : el('button', { className: 'danger', textContent: 'Kaldır', on: { click: again('removeOwnDevice', { deviceId: d.deviceId }) } }))),
-    actions(el('button', {
+    actions(me.isAdmin ? el('button', { textContent: 'Yönetim', on: { click: () => adminSheet() } }) : null, el('button', {
       className: 'danger', textContent: 'Çıkış yap',
       on: {
         click: () => confirmSheet('Çıkış yap', 'Bu bilgisayardaki mesajlar kalıcı olarak silinir. Telefonundakiler durur.', 'Çık ve sil', async () => {
@@ -388,6 +388,55 @@ $('open-account').addEventListener('click', async () => {
       },
     })));
 });
+
+// ───── Yönetim ─────
+
+const until = (ms) => new Date(ms).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' });
+
+async function adminSheet(created) {
+  let pending, invitations;
+  try {
+    [pending, invitations] = await Promise.all([call('pendingUsers'), call('invitations')]);
+  } catch (e) { return notice('Yönetim bilgisi alınamadı', message(e)); }
+  const again = (command, args) => async () => {
+    try { await call(command, args); } catch (e) { return notice('İşlem yapılamadı', message(e)); }
+    adminSheet();
+  };
+  const row = (title, note, ...buttons) => el('div', { className: 'device' },
+    el('div', { textContent: title }, el('small', { textContent: note })), ...buttons);
+  const status = (i) => ({
+    Active: `${until(i.expiresAtMs)} tarihine kadar geçerli`, Used: `${i.redeemedBy ?? 'Biri'} kullandı`, Expired: 'Geçersiz',
+  })[i.status] ?? i.status;
+
+  const note = el('input', { placeholder: 'Kimin için? (isteğe bağlı)', ariaLabel: 'Davet notu', maxLength: 255 });
+  const days = el('input', { type: 'number', min: 1, max: 30, value: 7, required: true });
+  const error = el('p', { className: 'error' });
+  const form = el('form', {
+    className: 'invite', on: {
+      submit: async (event) => {
+        event.preventDefault();
+        try { adminSheet(await call('createInvitation', { note: note.value, days: Number(days.value) })); } catch (e) { error.textContent = message(e); }
+      },
+    },
+  }, note, el('label', { textContent: 'Kaç gün geçerli ' }, days), error, el('button', { className: 'primary', textContent: 'Davet oluştur' }));
+
+  sheet('Yönetim',
+    created ? el('p', { textContent: `Davet kodu yalnızca şimdi görünür. ${until(created.expiresAtMs)} tarihine kadar geçerli:` }) : null,
+    created ? el('div', { className: 'code token', textContent: created.token }) : null,
+    el('h3', { textContent: `Onay bekleyenler (${pending.length})` }),
+    pending.length ? null : el('p', { className: 'quiet', textContent: 'Bekleyen kullanıcı yok.' }),
+    ...pending.map((u) => row(u.username, u.email,
+      el('button', { className: 'primary', textContent: 'Onayla', on: { click: again('decideUser', { userId: u.id, approve: true }) } }),
+      el('button', {
+        className: 'danger', textContent: 'Reddet',
+        on: { click: () => confirmSheet('Başvuruyu reddet', `${u.username} hesabını kullanamaz.`, 'Reddet', again('decideUser', { userId: u.id, approve: false })) },
+      }))),
+    el('h3', { textContent: 'Yeni davet' }), form,
+    invitations.length ? el('h3', { textContent: 'Davetler' }) : null,
+    ...invitations.map((i) => row(i.note || 'Notsuz davet', status(i),
+      i.status === 'Active' ? el('button', { className: 'danger', textContent: 'İptal et', on: { click: again('revokeInvitation', { id: i.id }) } }) : null)),
+    actions());
+}
 
 $('add-friend').addEventListener('click', () => {
   const input = el('input', { placeholder: 'Anahtar ya da davet bağlantısı', ariaLabel: 'Anahtar ya da davet bağlantısı' });
@@ -411,7 +460,7 @@ $('add-friend').addEventListener('click', () => {
 // ───── Pencereler ─────
 
 const actions = (...buttons) => el('div', { className: 'actions' },
-  el('button', { textContent: 'Kapat', on: { click: () => $('sheet').close() } }), ...buttons);
+  el('button', { textContent: 'Kapat', on: { click: () => $('sheet').close() } }), ...buttons.filter(Boolean));
 
 function sheet(title, ...children) {
   $('sheet-body').replaceChildren(el('h2', { textContent: title }), ...children.filter(Boolean));

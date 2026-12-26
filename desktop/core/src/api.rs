@@ -10,7 +10,11 @@ use serde_json::{json, Value};
 use crate::store::Store;
 use crate::{Error, Result};
 
-const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// iPhone derlemesi kendi sürümünü verir; sunucu en düşük sürümü uygulamanınkiyle karşılaştırır.
+const VERSION: &str = match option_env!("MIMIR_APP_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
 const TOKENS: &str = "tokens";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -19,6 +19,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+      - name: Build shared core
+        run: ./build-core.sh
+
       - name: Install XcodeGen
         run: brew install xcodegen
 

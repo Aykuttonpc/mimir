@@ -88,3 +88,6 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
 .device small { display: block; color: var(--quiet); }
 .actions { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
 @media (max-width: 620px) { #app { grid-template-columns: 190px 1fr; } }
+.token { font-size: 14px; letter-spacing: 0; overflow-wrap: anywhere; }
+.invite { display: grid; gap: 10px; }
+.invite input[type="number"] { width: 5em; }

@@ -22,7 +22,7 @@ pub enum Error {
     UpgradeRequired,
     #[error("{}", describe(.1))]
     Refused(u16, String),
-    #[error("Bu bilgisayardaki mesajlar başka bir hesaba ait. Önce o hesaptan çıkış yap.")]
+    #[error("Bu cihazdaki mesajlar başka bir hesaba ait. Önce o hesaptan çıkış yap.")]
     OtherAccount,
     #[error("Yerel veriler okunamadı: {0}")]
     Storage(String),

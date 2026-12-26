@@ -5,10 +5,16 @@ on:
     branches: [main]
     paths:
       - 'ios/**'
+      - 'crypto/**'
+      - 'desktop/core/**'
+      - 'desktop/ios/**'
       - '.github/workflows/ios-build.yml'
   pull_request:
     paths:
       - 'ios/**'
+      - 'crypto/**'
+      - 'desktop/core/**'
+      - 'desktop/ios/**'
   workflow_dispatch:
 
 jobs:
@@ -19,6 +25,11 @@ jobs:
         working-directory: ios
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+      - name: Build shared core
+        run: ./build-core.sh
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Generate project
@@ -31,4 +42,26 @@ jobs:
             -scheme Mimir \
             -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' \
-            CODE_SIGNING_ALLOWED=NO | tail -n 200
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= | tail -n 200
+      # Uygulama açılıyor, anahtarını saklıyor ve şifreli kaydını kuruyor mu?
+      - name: Launch in simulator
+        run: |
+          set -euo pipefail
+          id=$(xcrun simctl list devices available -j | jq -r '[.devices[][]|select(.name|startswith("iPhone"))][-1].udid')
+          xcrun simctl boot "$id"
+          xcrun simctl bootstatus "$id" -b >/dev/null
+          xcrun simctl install "$id" build/Build/Products/Debug-iphonesimulator/Mimir.app
+          xcrun simctl launch "$id" com.aykutcincik.mimir
+          sleep 15
+          xcrun simctl io "$id" screenshot ekran.png
+          data=$(xcrun simctl get_app_container "$id" com.aykutcincik.mimir data)
+          test -s "$data/Library/Application Support/Mimir/mimir.db"
+          xcrun simctl spawn "$id" launchctl list | grep com.aykutcincik.mimir
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-ekran
+          path: ios/ekran.png
+          retention-days: 7
+          if-no-files-found: ignore

@@ -31,6 +31,35 @@ pub struct Me {
     pub id: String,
     pub username: String,
     pub friend_key: Option<String>,
+    /// Yalnızca panelin görünmesini belirler; yetkiyi sunucu denetler.
+    #[serde(default)]
+    pub is_admin: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingUser {
+    pub id: String,
+    pub username: String,
+    pub email: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Invitation {
+    pub id: String,
+    pub note: Option<String>,
+    pub expires_at_ms: i64,
+    pub redeemed_by: Option<String>,
+    /// Active, Used ya da Expired
+    pub status: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewInvitation {
+    pub token: String,
+    pub expires_at_ms: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -232,7 +261,7 @@ impl Client {
         Ok(me)
     }
 
-    /// Cihazı sunucudan kaldırır ve bu bilgisayardaki her şeyi siler.
+    /// Cihazı sunucudan kaldırır ve bu cihazdaki her şeyi siler.
     pub fn logout(&self) -> Result<()> {
         let _guard = self.lock();
         if let Ok(session) = self.session() {
@@ -728,6 +757,57 @@ impl Client {
         } else {
             self.api.send("POST", "api/friends/requests", Some(json!({ "friendKey": code }))).map(|_| ())
         }
+    }
+
+    // ───────────── Yönetim ─────────────
+
+    pub fn pending_users(&self) -> Result<Vec<PendingUser>> {
+        self.api.call("GET", "api/admin/users/pending", None)
+    }
+
+    pub fn decide_user(&self, user: &str, approve: bool) -> Result<()> {
+        let decision = if approve { "approve" } else { "reject" };
+        self.api.send("POST", &format!("api/admin/users/{user}/approve"), Some(json!({ "decision": decision }))).map(|_| ())
+    }
+
+    pub fn invitations(&self) -> Result<Vec<Invitation>> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Row {
+            id: String,
+            note: Option<String>,
+            expires_at: String,
+            redeemed_by_username: Option<String>,
+            status: String,
+        }
+        let rows: Vec<Row> = self.api.call("GET", "api/admin/invitations", None)?;
+        Ok(rows
+            .into_iter()
+            .map(|r| Invitation {
+                id: r.id,
+                note: r.note,
+                expires_at_ms: parse_ms(&r.expires_at),
+                redeemed_by: r.redeemed_by_username,
+                status: r.status,
+            })
+            .collect())
+    }
+
+    /// Davet kodu yalnızca bu yanıtta gelir; sunucu özetini saklar.
+    pub fn create_invitation(&self, note: &str, days: u32) -> Result<NewInvitation> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Created {
+            token: String,
+            expires_at: String,
+        }
+        let body = json!({ "note": note.trim(), "expiryDays": days });
+        let created: Created = self.api.call("POST", "api/admin/invitations", Some(body))?;
+        Ok(NewInvitation { token: created.token, expires_at_ms: parse_ms(&created.expires_at) })
+    }
+
+    pub fn revoke_invitation(&self, id: &str) -> Result<()> {
+        self.api.send("DELETE", &format!("api/admin/invitations/{id}"), None).map(|_| ())
     }
 
     // ───────────── Güvenlik ─────────────

@@ -2,100 +2,78 @@ import Foundation
 
 @MainActor
 final class Session: ObservableObject {
-    @Published private(set) var me: MeDto?
+    @Published private(set) var me: Me?
     @Published private(set) var isRestoring = true
+    @Published private(set) var startupError: String?
+    @Published private(set) var offline: String?
+    /// Yerel kayıt her değiştiğinde artar; açık ekranlar buna göre yeniden okur.
+    @Published private(set) var revision = 0
+    /// Onaylanmamış cihazdan mesajı bekleyen kişiler.
+    @Published private(set) var blocked: Set<String> = []
 
-    let api = APIClient()
+    private var opened: Core?
 
-    private var tokens: AuthResponse?
-    private var refreshTask: Task<Bool, Never>?
-    private static let tokenAccount = "tokens"
-
-    init() {
-        api.accessToken = { [weak self] in self?.currentAccessToken }
-        api.refresh = { [weak self] in await self?.refreshTokens() ?? false }
+    var core: Core {
+        get throws {
+            guard let opened else { throw CoreError(code: "startup", message: startupError ?? "Kayıt açılmadı.") }
+            return opened
+        }
     }
-
-    // APIClient ana aktör dışından okur; değer yalnızca ana aktörde yazılır.
-    private nonisolated(unsafe) var currentAccessToken: String?
 
     func restore() async {
+        guard opened == nil else { return }
         defer { isRestoring = false }
-        guard let data = Keychain.load(Self.tokenAccount),
-              let saved = try? JSONDecoder().decode(AuthResponse.self, from: data) else { return }
-        setTokens(saved)
-        await loadMe()
-    }
-
-    func login(usernameOrEmail: String, password: String) async throws {
-        let auth: AuthResponse = try await api.post(
-            "api/auth/login",
-            body: LoginRequest(usernameOrEmail: usernameOrEmail, password: password),
-            auth: false
-        )
-        setTokens(auth)
-        me = try await api.get("api/me")
-    }
-
-    func register(_ request: RegisterRequest) async throws -> RegisterResponse {
-        try await api.post("api/auth/register", body: request, auth: false)
-    }
-
-    func logout() async {
-        if let refreshToken = tokens?.refreshToken {
-            try? await api.send("POST", "api/auth/logout", body: RefreshRequest(refreshToken: refreshToken), auth: false)
+        // Eski sürümün oturumu; çekirdek kendi oturumunu şifreli kayıtta tutar.
+        Keychain.delete("tokens")
+        Core.onUpdate = { [weak self] update in
+            Task { @MainActor in self?.apply(update) }
         }
-        clear()
-    }
-
-    private func loadMe() async {
         do {
-            me = try await api.get("api/me")
-        } catch let error as APIError where error.status == 401 {
-            clear()
+            let core = try await Task.detached { try Core() }.value
+            opened = core
+            startupError = nil
+            me = try await core.query("me")
         } catch {
-            // Ağ yokken oturumu düşürme; kullanıcı yeniden deneyebilir.
+            startupError = error.localizedDescription
         }
     }
 
-    private func refreshTokens() async -> Bool {
-        if let running = refreshTask { return await running.value }
-        guard let refreshToken = tokens?.refreshToken else { return false }
-
-        let task = Task<Bool, Never> { [api] in
-            do {
-                let auth: AuthResponse = try await api.post(
-                    "api/auth/refresh",
-                    body: RefreshRequest(refreshToken: refreshToken),
-                    auth: false
-                )
-                self.setTokens(auth)
-                return true
-            } catch let error as APIError where error.status == 400 || error.status == 401 {
-                self.clear()
-                return false
-            } catch {
-                return false
-            }
-        }
-        refreshTask = task
-        let result = await task.value
-        refreshTask = nil
-        return result
-    }
-
-    private func setTokens(_ auth: AuthResponse) {
-        tokens = auth
-        currentAccessToken = auth.accessToken
-        if let data = try? JSONEncoder().encode(auth) {
-            Keychain.save(data, account: Self.tokenAccount)
+    func eraseAndRestart() async {
+        do {
+            try Core.erase()
+            await restore()
+        } catch {
+            startupError = error.localizedDescription
         }
     }
 
-    private func clear() {
-        tokens = nil
-        currentAccessToken = nil
+    func login(username: String, password: String) async throws {
+        me = try await core.call("login", ["username": username, "password": password])
+    }
+
+    func logout() async throws {
+        try await core.run("logout")
         me = nil
-        Keychain.delete(Self.tokenAccount)
+        blocked = []
+    }
+
+    func approved(_ user: String) {
+        blocked.remove(user)
+    }
+
+    func changed() {
+        revision += 1
+    }
+
+    private func apply(_ update: CoreUpdate) {
+        switch update {
+        case .online: offline = nil
+        case .offline(let message): offline = message
+        case .signedOut: me = nil
+        case .friends: revision += 1
+        case .changed(let waiting):
+            blocked.formUnion(waiting)
+            revision += 1
+        }
     }
 }

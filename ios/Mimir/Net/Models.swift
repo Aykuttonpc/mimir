@@ -1,19 +1,5 @@
 import Foundation
 
-struct LoginRequest: Encodable {
-    let usernameOrEmail: String
-    let password: String
-}
-
-struct AuthResponse: Codable {
-    let accessToken: String
-    let accessExpiresAt: String
-    let refreshToken: String
-    let refreshExpiresAt: String
-    let username: String
-    let isAdmin: Bool
-}
-
 struct RegisterRequest: Encodable {
     let invitationToken: String
     let email: String
@@ -27,79 +13,85 @@ struct RegisterResponse: Decodable {
     let message: String
 }
 
-struct RefreshRequest: Encodable {
-    let refreshToken: String
+struct ApiErrorBody: Decodable {
+    let error: String
 }
 
-struct MeDto: Decodable {
+struct Me: Decodable {
+    let id: String
+    let username: String
+    let friendKey: String?
+    let isAdmin: Bool
+}
+
+struct PendingUser: Decodable, Identifiable {
     let id: String
     let username: String
     let email: String
-    let isAdmin: Bool
-    let friendKey: String?
 }
 
-struct ConversationDto: Decodable, Identifiable, Hashable {
+struct Invitation: Decodable, Identifiable {
     let id: String
-    let type: String
-    let name: String?
-    let otherUserId: String?
-    let otherUsername: String?
-    let lastMessageContent: String?
-    let lastMessageAt: String?
-    let lastMessageFromMe: Bool
-    let unreadCount: Int
-
-    var isGroup: Bool { type.caseInsensitiveCompare("Group") == .orderedSame }
-    var displayName: String { name ?? otherUsername ?? "(silinmiş)" }
+    let note: String?
+    let expiresAtMs: Int64
+    let redeemedBy: String?
+    /// Active, Used, Expired
+    let status: String
 }
 
-struct MessageDto: Decodable, Identifiable, Equatable {
+struct NewInvitation: Decodable {
+    let token: String
+    let expiresAtMs: Int64
+}
+
+struct Conversation: Decodable, Identifiable, Hashable {
     let id: String
-    let conversationId: String
-    let senderId: String
-    let content: String
-    let createdAt: String
-    let editedAt: String?
-    let deletedAt: String?
+    let title: String
+    let direct: Bool
+    let peer: String?
+    let lastText: String?
+    let lastAtMs: Int64?
+    let unread: Int
 }
 
-struct SendMessageRequest: Encodable {
-    let content: String
-}
-
-struct CreateConversationRequest: Encodable {
-    let type: String
-    let name: String?
-    let memberIds: [String]
-}
-
-struct CreateConversationResponse: Decodable {
+struct Message: Decodable, Identifiable, Equatable {
     let id: String
-    let type: String
+    let sender: String
+    let mine: Bool
+    let body: String
+    /// sending, sent, failed, received, unreadable
+    let status: String
+    let edited: Bool
+    let createdAtMs: Int64
 }
 
-struct FriendDto: Decodable, Identifiable {
+struct Friend: Decodable, Identifiable {
     let userId: String
     let username: String
-    let isOnline: Bool?
+    let isOnline: Bool
     var id: String { userId }
 }
 
-struct FriendRequestDto: Decodable, Identifiable {
+struct FriendRequest: Decodable, Identifiable {
     let id: String
-    let otherUserId: String
     let otherUsername: String
     let direction: String
-    let status: String
 
     var isIncoming: Bool { direction.caseInsensitiveCompare("Incoming") == .orderedSame }
 }
 
-struct SendFriendRequestRequest: Encodable {
-    let friendKey: String
+struct Device: Decodable, Identifiable {
+    let deviceId: String
+    let curve25519: String
+    let label: String
+    let trusted: Bool
+    let thisDevice: Bool
+    var id: String { deviceId }
 }
 
-struct ApiErrorBody: Decodable {
-    let error: String
+struct Security: Decodable {
+    /// none, trusted, newDevice, changed
+    let trust: String
+    let safetyNumber: String?
+    let devices: [Device]
 }
