@@ -1,0 +1,4 @@
+module MimirCore {
+    header "MimirCore.h"
+    export *
+}

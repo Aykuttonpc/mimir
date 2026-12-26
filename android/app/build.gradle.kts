@@ -37,8 +37,8 @@ android {
         applicationId = "com.aykutcincik.mimir"
         minSdk = 24
         targetSdk = 34
-        versionCode = 25
-        versionName = "1.4.0"
+        versionCode = 26
+        versionName = "1.5.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -97,12 +97,24 @@ android {
     // src/uniffi: crypto/build-android.sh'in ürettiği Kotlin bağları (depoya girmez).
     sourceSets["main"].java.srcDirs("src/main/kotlin", "src/uniffi/kotlin")
 
+    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("room-assets"))
+
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
 }
+
+// Oda ve grup araması ekranı PC ile aynı dosyalardır; kopyası depoya girmez.
+val copyRoomPages = tasks.register<Sync>("copyRoomPages") {
+    from(rootProject.file("../desktop/app/ui")) {
+        include("room.html", "style.css", "room.css", "dom.js", "call.js", "room.js", "phone.js")
+        into("room")
+    }
+    into(layout.buildDirectory.dir("room-assets"))
+}
+tasks.named("preBuild") { dependsOn(copyRoomPages) }
 
 dependencies {
     implementation(project(":data"))

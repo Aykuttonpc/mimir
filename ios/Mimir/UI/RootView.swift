@@ -6,6 +6,10 @@ struct RootView: View {
     var body: some View {
         if session.isRestoring {
             ProgressView()
+        } else if let problem = session.startupError {
+            StartupProblemView(message: problem)
+        } else if session.isOutdated {
+            UpdateView()
         } else if session.me == nil {
             LoginView()
         } else {
@@ -17,7 +21,25 @@ struct RootView: View {
                 SettingsView()
                     .tabItem { Label("Ayarlar", systemImage: "gearshape") }
             }
+            .safeAreaInset(edge: .top, spacing: 0) { ActiveCallBar() }
         }
+    }
+}
+
+private struct UpdateView: View {
+    @Environment(\.openURL) private var openURL
+    @EnvironmentObject private var session: Session
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Text("Güncelleme gerekli").font(.headline)
+            Text("Bu sürüm artık çalışmıyor. TestFlight'tan yeni sürümü kur; mesajların ve oturumun yerinde kalır.")
+                .multilineTextAlignment(.center)
+            Button("TestFlight'ı aç") { openURL(URL(string: "itms-beta://")!) }
+                .buttonStyle(.borderedProminent)
+            Button("Yeniden dene") { Task { await session.checkVersion() } }
+        }
+        .padding()
     }
 }
 
@@ -33,21 +55,29 @@ struct ErrorText: View {
     }
 }
 
-enum Timestamp {
-    private static let parser: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime]
-        return f
-    }()
+/// Kayıt açılamıyorsa tek çıkış yolu onu silmektir; bu ayrıca onaylanır.
+private struct StartupProblemView: View {
+    let message: String
+    @EnvironmentObject private var session: Session
+    @State private var asks = false
 
-    /// Sunucu 7 haneli kesir gönderir; ayrıştırıcı bunu kabul etmediği için kesir atılır.
-    static func date(_ iso: String) -> Date? {
-        let trimmed = iso.replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression)
-        return parser.date(from: trimmed)
+    var body: some View {
+        VStack(spacing: 16) {
+            Text("Mesajlar açılamadı").font(.headline)
+            Text(message).multilineTextAlignment(.center)
+            Button("Bu iPhone'daki verileri sil", role: .destructive) { asks = true }
+        }
+        .padding()
+        .confirmationDialog("Bu iPhone'daki mesajlar kalıcı olarak silinir.", isPresented: $asks, titleVisibility: .visible) {
+            Button("Sil ve yeniden başla", role: .destructive) { Task { await session.eraseAndRestart() } }
+        }
     }
+}
 
-    static func short(_ iso: String?) -> String {
-        guard let iso, let date = date(iso) else { return "" }
+enum Timestamp {
+    static func short(_ milliseconds: Int64?) -> String {
+        guard let milliseconds else { return "" }
+        let date = Date(timeIntervalSince1970: Double(milliseconds) / 1000)
         if Calendar.current.isDateInToday(date) {
             return date.formatted(date: .omitted, time: .shortened)
         }

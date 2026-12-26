@@ -8,6 +8,7 @@ using Mimir.Api.Data;
 using Mimir.Api.Domain;
 using Mimir.Api.Hubs;
 using Mimir.Api.Services.Conversations;
+using Mimir.Api.Services.Pomodoro;
 using Mimir.Api.Services.Push;
 using Mimir.Api.Services.Security;
 
@@ -28,6 +29,8 @@ public class MessagesController : ControllerBase
     private readonly IHubContext<DmHub> _hub;
     private readonly IConversationService _conversations;
     private readonly IPushDispatcher _push;
+    private readonly PomodoroService _pomodoro;
+    private readonly RoomPulse _pulse;
     private readonly ILogger<MessagesController> _logger;
 
     public MessagesController(
@@ -36,6 +39,8 @@ public class MessagesController : ControllerBase
         IHubContext<DmHub> hub,
         IConversationService conversations,
         IPushDispatcher push,
+        PomodoroService pomodoro,
+        RoomPulse pulse,
         ILogger<MessagesController> logger)
     {
         _db = db;
@@ -43,6 +48,8 @@ public class MessagesController : ControllerBase
         _hub = hub;
         _conversations = conversations;
         _push = push;
+        _pomodoro = pomodoro;
+        _pulse = pulse;
         _logger = logger;
     }
 
@@ -202,8 +209,14 @@ public class MessagesController : ControllerBase
 
         // FCM signal — offline cihazları uyandır (sender hariç)
         var memberIds = await _conversations.GetMemberIdsAsync(conversationId, ct);
+        var focusing = await _pomodoro.FocusingAsync(conversationId, ct);
         foreach (var memberId in memberIds.Where(id => id != me))
         {
+            if (focusing.Contains(memberId))
+            {
+                _pulse.Hold(conversationId, memberId);
+                continue;
+            }
             await _push.SendNewMessageSignalAsync(memberId, me, conversationId, ct);
         }
 

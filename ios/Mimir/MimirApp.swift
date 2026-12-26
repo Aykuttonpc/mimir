@@ -9,6 +9,9 @@ struct MimirApp: App {
             RootView()
                 .environmentObject(session)
                 .task { await session.restore() }
+            #if DEBUG
+                .task { if ProcessInfo.processInfo.environment["MIMIR_ODA_DENETIMI"] != nil { await RoomHost.shared.check() } }
+            #endif
         }
     }
 }

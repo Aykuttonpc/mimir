@@ -77,6 +77,12 @@ services:
       MinAppVersion__Android: ${MIN_APP_VERSION_ANDROID:-0.1.0}
       LatestAppVersion__Android: ${LATEST_APP_VERSION_ANDROID:-0.1.0}
       AppDownloadUrl__Android: ${APP_DOWNLOAD_URL_ANDROID:-}
+      MinAppVersion__Ios: ${MIN_APP_VERSION_IOS:-0.1.0}
+      LatestAppVersion__Ios: ${LATEST_APP_VERSION_IOS:-0.0.0}
+      AppDownloadUrl__Ios: ${APP_DOWNLOAD_URL_IOS:-}
+      MinAppVersion__Desktop: ${MIN_APP_VERSION_DESKTOP:-0.1.0}
+      LatestAppVersion__Desktop: ${LATEST_APP_VERSION_DESKTOP:-0.0.0}
+      AppDownloadUrl__Desktop: ${APP_DOWNLOAD_URL_DESKTOP:-}
       Firebase__ServiceAccountPath: /app/secrets/fcm-service-account.json   # ADR-017
       Turn__Host: ${TURN_HOST:-}                # Sprint #12 — coturn external hostname
       Turn__Realm: ${TURN_REALM:-mimir}

@@ -115,6 +115,7 @@ data class ConversationDto(
     @SerialName("lastMessageAt") val lastMessageAt: String? = null,
     @SerialName("lastMessageFromMe") val lastMessageFromMe: Boolean,
     @SerialName("unreadCount") val unreadCount: Int,
+    @SerialName("pomodoro") val pomodoro: Boolean = false,
 ) {
     val isGroup: Boolean get() = type.equals("Group", ignoreCase = true)
     val displayName: String get() = name ?: otherUsername ?: "(silinmiş)"
@@ -149,6 +150,7 @@ data class ConversationDetailDto(
     @SerialName("createdAt") val createdAt: String,
     @SerialName("lastActivityAt") val lastActivityAt: String? = null,
     @SerialName("members") val members: List<ConversationMemberDto>,
+    @SerialName("pomodoro") val pomodoro: Boolean = false,
 )
 
 @Serializable
@@ -156,6 +158,7 @@ data class CreateConversationRequest(
     @SerialName("type") val type: String,                  // "Dm" | "Group"
     @SerialName("name") val name: String? = null,
     @SerialName("memberIds") val memberIds: List<String>,
+    @SerialName("pomodoro") val pomodoro: Boolean = false,
 )
 
 @Serializable

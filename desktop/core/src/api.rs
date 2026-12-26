@@ -10,8 +10,30 @@ use serde_json::{json, Value};
 use crate::store::Store;
 use crate::{Error, Result};
 
-const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// iPhone derlemesi kendi sürümünü verir; sunucu en düşük sürümü uygulamanınkiyle karşılaştırır.
+const VERSION: &str = match option_env!("MIMIR_APP_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+const PLATFORM: &str = if cfg!(target_os = "ios") { "ios" } else { "desktop" };
 const TOKENS: &str = "tokens";
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VersionView {
+    pub current: String,
+    pub latest: String,
+    /// Sunucu bu sürümü artık kabul etmiyor.
+    pub required: bool,
+}
+
+fn older(a: &str, b: &str) -> bool {
+    let parts = |v: &str| {
+        let mut n = v.split('.').map(|p| p.parse::<u32>().unwrap_or(0));
+        [(); 3].map(|_| n.next().unwrap_or(0))
+    };
+    parts(a) < parts(b)
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -65,6 +87,18 @@ impl Api {
         self.store.put(TOKENS, &tokens)?;
         *self.tokens.lock().unwrap() = Some(tokens);
         Ok(())
+    }
+
+    /// Giriş gerektirmez; eski sürüm daha giriş ekranında durdurulur.
+    pub fn version(&self) -> Result<VersionView> {
+        let (status, reply) = self.raw("GET", &format!("api/app/version?platform={PLATFORM}"), None, None)?;
+        let reply = check(status, reply)?;
+        let text = |name: &str| reply[name].as_str().unwrap_or("0.0.0").to_owned();
+        Ok(VersionView {
+            current: VERSION.to_owned(),
+            latest: text("latestVersion"),
+            required: older(VERSION, &text("minSupportedVersion")),
+        })
     }
 
     pub fn signed_in(&self) -> bool {
@@ -125,7 +159,7 @@ impl Api {
             .method(method)
             .uri(format!("{}{path}", self.base))
             .header("X-App-Version", VERSION)
-            .header("X-App-Platform", if cfg!(target_os = "ios") { "ios" } else { "desktop" });
+            .header("X-App-Platform", PLATFORM);
         if let Some(token) = token {
             request = request.header("Authorization", format!("Bearer {token}"));
         }
@@ -173,4 +207,17 @@ pub fn parse_ms(text: &str) -> i64 {
 
 pub fn now_ms() -> i64 {
     (time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000) as i64
+}
+
+#[cfg(test)]
+mod tests {
+    use super::older;
+
+    #[test]
+    fn surum_sayi_olarak_karsilastirilir() {
+        assert!(older("0.9.0", "0.10.0"));
+        assert!(older("1.4", "1.4.1"));
+        assert!(!older("0.1.0", "0.1.0"));
+        assert!(!older("1.0.0", "0.9.9"));
+    }
 }

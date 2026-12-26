@@ -1,0 +1,354 @@
+'use strict';
+
+/* Pomodoro odası. PC penceresi, Android ve iPhone aynı dosyayı kullanır. */
+class PomodoroRoom {
+  static CHEERS = { ates: 'Ateş', cekic: 'Mjölnir', kuzgun: 'Kuzgun', boynuz: 'Gjallarhorn', kuyu: 'Bilgelik kuyusu', gemi: 'Drakkar' };
+  static PHASES = { Idle: 'Hazır', Focus: 'Odak', ShortBreak: 'Mola', LongBreak: 'Uzun mola' };
+
+  constructor(root, host, call) {
+    this.host = host;
+    this.call = call;
+    this.root = root;
+    this.participants = [];
+    this.#build();
+    setInterval(() => this.#tick(), 250);
+    setInterval(() => { if (!document.hidden && this.state?.seated) this.#load('seen'); }, 240000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && this.id) this.#load(this.state?.seated ? 'seen' : 'state'); });
+  }
+
+  async open(id, title) {
+    if (this.id !== id) {
+      this.state = null;
+      this.title = title;
+      this.participants = [];
+      this.known = null;
+      this.root.classList.remove('ready');
+      this.goal.value = '';
+    }
+    this.id = id;
+    await this.#load(this.state?.seated ? 'seen' : 'state');
+    const call = await this.host.call('groupCall', { conversationId: id }).catch(() => null);
+    if (call && this.id === id) { this.participants = call.participants; this.renderCall(); }
+  }
+
+  close() { this.id = null; }
+
+  update(payload) {
+    // Oda ekranı kapalıyken de duyulmalı; bu yüzden ses çizime değil habere bağlı.
+    if (payload.type === 'notice' && ['focus', 'break', 'done'].includes(payload.kind)) this.#chime(payload.kind === 'focus');
+    if (payload.type === 'room' && payload.conversationId === this.id) {
+      clearTimeout(this.pending);
+      this.pending = setTimeout(() => this.#load('state'), 120);
+    }
+    if (payload.type === 'cheer' && payload.cheer.conversationId === this.id) this.#float(payload.cheer.emoji, payload.cheer.username);
+    if (payload.type === 'call' && payload.state.conversationId === this.id) { this.participants = payload.state.participants; this.renderCall(); }
+    if (payload.type === 'online' && this.id) this.#load('state');
+  }
+
+  // ───── Veri ─────
+
+  async #load(action) {
+    const id = this.id;
+    if (!id) return;
+    try {
+      const state = await this.host.call('room', { conversationId: id, action, value: null });
+      if (this.id === id) this.#apply(state);
+    } catch (e) { if (this.id === id) this.#say(message(e)); }
+  }
+
+  async #act(action, value = null) {
+    const id = this.id;
+    this.#say('');
+    try {
+      const state = await this.host.call('room', { conversationId: id, action, value });
+      if (state && this.id === id) this.#apply(state);
+      return true;
+    } catch (e) {
+      this.#say(message(e));
+      return false;
+    }
+  }
+
+  #say(text) { this.error.textContent = text; }
+
+  #apply(state) {
+    const before = this.state;
+    this.state = state;
+    this.loadedAt = Date.now();
+    this.asked = false;
+    if (before && before.phase !== state.phase && state.seated) this.#celebrate(before);
+    this.#render();
+  }
+
+  // ───── Kurulum ─────
+
+  #build() {
+    const button = (label, run, className = '') => el('button', { className, textContent: label, on: { click: run } });
+    this.error = el('p', { className: 'error', role: 'alert' });
+    this.phase = el('div', { className: 'phase' });
+    this.clock = el('div', { className: 'clock', role: 'timer' });
+    this.round = el('div', { className: 'round' });
+    this.dial = el('div', { className: 'dial' }, el('div', { className: 'face' }, this.phase, this.clock, this.round));
+    this.sky = el('div', { className: 'sky', ariaHidden: 'true' });
+    this.controls = el('div', { className: 'controls' });
+    this.seats = el('div', { className: 'seats' });
+    this.goal = el('input', { maxLength: 120, placeholder: 'Bu turda ne bitireceksin?', ariaLabel: 'Bu turun hedefi' });
+    this.goalForm = el('form', { className: 'goal', on: { submit: (e) => { e.preventDefault(); this.goal.blur(); this.#act('goal', { goal: this.goal.value }); } } },
+      this.goal, el('button', { textContent: 'Yaz' }));
+    this.goalAsk = el('div', { className: 'goal ask' });
+    this.cheers = el('div', { className: 'cheers' }, ...Object.entries(PomodoroRoom.CHEERS).map(([emoji, name]) =>
+      el('button', { title: name, ariaLabel: `${name} gönder`, on: { click: () => this.#act('cheer', { emoji }) } }, icon(emoji))));
+    this.callSlot = el('div');
+    this.race = el('ol', { className: 'race' });
+    this.goalBar = el('div', { className: 'groupgoal' });
+    this.plan = el('div', { className: 'plan' });
+    this.feed = el('ul', { className: 'feed' });
+    this.tools = el('div', { className: 'tools' }, button('Oturum planla', () => this.#planForm()), button('Süreler ve hedef', () => this.#settingsForm()), button('Sayacı kim yönetsin', () => this.#managerForm()));
+    this.bell = button('', () => {
+      localStorage.setItem('oda-sessiz', PomodoroRoom.silent ? '0' : '1');
+      this.#bell();
+      this.host.bell?.(PomodoroRoom.silent);
+      this.#chime(true);
+    });
+    this.#bell();
+    this.dialog = el('dialog', { className: 'roomsheet' });
+    this.root.classList.add('room');
+    this.root.replaceChildren(
+      el('section', { className: 'stage' }, this.sky, this.dial, this.controls, this.error, this.seats, this.goalForm, this.goalAsk, this.cheers, this.callSlot),
+      el('section', { className: 'side' },
+        el('h3', { textContent: 'Haftalık yarış' }), this.race, this.goalBar,
+        el('h3', { textContent: 'Sıradaki oturum' }), this.plan,
+        el('h3', { textContent: 'Odada neler oldu' }), this.feed, this.tools, el('div', { className: 'tools' }, this.bell)),
+      this.dialog);
+  }
+
+  // ───── Çizim ─────
+
+  #left() {
+    const s = this.state;
+    return s.paused || s.phase === 'Idle' ? s.secondsLeft : Math.max(0, s.secondsLeft - (Date.now() - this.loadedAt) / 1000);
+  }
+
+  #running() { return this.state.phase === 'Focus' && !this.state.paused; }
+
+  #tick() {
+    const s = this.state;
+    if (!s || !this.id) return;
+    const left = s.phase === 'Idle' ? s.focusMinutes * 60 : Math.ceil(this.#left());
+    const text = `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`;
+    if (this.clock.textContent !== text) this.clock.textContent = text;
+    const done = s.phase === 'Idle' ? 0 : 1 - this.#left() / s.phaseSeconds;
+    this.dial.style.setProperty('--done', `${Math.min(1, Math.max(0, done)) * 360}deg`);
+    // Haber gelmediyse (bağlantı kopukken) süre dolunca durum yeniden sorulur.
+    if (left === 0 && !s.paused && !this.asked) {
+      this.asked = true;
+      setTimeout(() => this.#load('state'), 1500);
+    }
+    if (this.#running() && Date.now() - (this.raceAt ?? 0) > 15000) this.#renderRace();
+  }
+
+  #render() {
+    const s = this.state;
+    const button = (label, run, className = '') => el('button', { className, textContent: label, on: { click: run } });
+    this.root.classList.add('ready');
+    this.root.dataset.phase = s.phase;
+    this.root.dataset.paused = s.paused;
+    this.phase.textContent = s.paused ? 'Duraklatıldı' : PomodoroRoom.PHASES[s.phase];
+    this.round.textContent = s.phase === 'Idle'
+      ? (s.seats.length ? 'Başlatmaya hazır' : 'Oda açık, ilk gelen sen ol')
+      : s.stopAfterRound ? `${s.round}. tur, toplam ${s.stopAfterRound}`
+        : s.phase === 'Focus' ? `${s.round}. tur · uzun molaya ${s.roundsPerSet - ((s.round - 1) % s.roundsPerSet)} tur` : `${s.round}. tur bitti`;
+
+    const controls = [];
+    if (!s.seated) controls.push(button(s.phase === 'Focus' ? 'Gel, tura katıl' : 'Odaya gir', () => this.#act('join'), 'primary big'));
+    else {
+      if (s.phase === 'Idle') controls.push(button('Turu başlat', () => this.#act('start'), 'primary big'));
+      else if (s.canManage) {
+        controls.push(s.paused ? button('Devam et', () => this.#act('start'), 'primary') : button('Duraklat', () => this.#act('pause')));
+        controls.push(button(s.phase === 'Focus' ? 'Molaya geç' : 'Molayı bitir', () => this.#act('skip')));
+      }
+      controls.push(button('Odadan ayrıl', () => this.#act('leave')));
+    }
+    this.controls.replaceChildren(...controls);
+
+    const mine = s.seats.find((p) => p.userId === this.host.me.id);
+    const resting = s.phase === 'ShortBreak' || s.phase === 'LongBreak';
+    this.goalForm.hidden = !s.seated || resting;
+    if (document.activeElement !== this.goal) this.goal.value = mine?.goal ?? '';
+    this.goalAsk.hidden = !(resting && mine?.goal);
+    this.goalAsk.replaceChildren(el('span', { textContent: `Hedefin: ${mine?.goal ?? ''}` }),
+      ...(mine?.goalDone == null
+        ? [button('Bitti ✅', () => this.#act('goalResult', { done: true }), 'primary'), button('Bitmedi', () => this.#act('goalResult', { done: false }))]
+        : [el('strong', { textContent: mine.goalDone ? 'Bitirdin. Kuyudan bir yudum hak ettin.' : 'Sonraki tura kaldı' })]));
+    this.cheers.hidden = !s.seated;
+    this.tools.hidden = !s.canManage;
+    this.tools.lastChild.hidden = !s.isAdmin;
+
+    this.renderCall();
+    this.#renderRace();
+    this.#renderPlan();
+    this.feed.replaceChildren(...(s.feed.length ? s.feed.map((f) => el('li', {},
+      el('time', { textContent: new Date(f.atMs).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }) }), f.text))
+      : [el('li', { className: 'quiet', textContent: 'Bugün henüz hareket yok.' })]));
+    this.#tick();
+  }
+
+  /** Ses durumu saniyede birkaç kez değişir; yalnızca masalar ve arama çubuğu yenilenir. */
+  renderCall() {
+    const s = this.state;
+    if (!s) return;
+    const voices = new Map(this.participants.map((p) => [p.userId, p]));
+    const known = this.known;
+    this.known = new Set(s.seats.map((p) => p.userId));
+    this.seats.replaceChildren(...s.seats.map((p) => {
+      const voice = voices.get(p.userId);
+      const speaking = voice && this.call.speaking(p.userId);
+      return el('div', { className: `seat${speaking ? ' speaking' : ''}${known && !known.has(p.userId) ? ' new' : ''}` },
+        avatar(p.username, s.phase === 'Focus' ? 'goz' : s.phase === 'Idle' ? null : 'boynuz'),
+        el('strong', { textContent: p.username + (voice ? (voice.muted ? ' 🔇' : ' 🎙') : '') }),
+        el('small', { textContent: `bugün ${duration(p.todaySeconds)}` }),
+        p.goal ? el('span', { className: 'bubble', textContent: (p.goalDone ? '✅ ' : p.goalDone === false ? '⏳ ' : '') + p.goal }) : null);
+    }));
+    if (!s.seats.length) this.seats.append(el('p', { className: 'quiet', textContent: 'Şu an kimse yok. Girince arkadaşların seni burada görür.' }));
+    this.callSlot.replaceChildren(callBar(this.call, this.participants, this.id, this.title, (text) => this.#say(text)));
+  }
+
+  #renderRace() {
+    const s = this.state;
+    this.raceAt = Date.now();
+    const extra = this.#running() ? Math.floor((Date.now() - this.loadedAt) / 1000) : 0;
+    const rows = s.race.map((r) => ({ ...r, seconds: r.seconds + (r.seated ? extra : 0) })).sort((a, b) => b.seconds - a.seconds);
+    const top = Math.max(1, rows[0]?.seconds ?? 1);
+    this.race.replaceChildren(...rows.map((r, i) => {
+      const lane = el('div', { className: 'lane' }, el('span', { className: r.seated && s.phase === 'Focus' ? 'runner sailing' : 'runner' }, icon('gemi')));
+      lane.style.setProperty('--at', r.seconds / top);
+      return el('li', { className: r.userId === this.host.me.id ? 'me' : '' },
+        el('div', { className: 'racer' }, el('span', { className: `rank rank${i + 1}` }, r.seconds ? ['goz', 'kuzgun', 'boynuz'].map(icon)[i] ?? `${i + 1}.` : '–'),
+          el('strong', { textContent: r.username }),
+          r.streakDays > 1 ? el('span', { className: 'streak' }, icon('ates'), `${r.streakDays} gün`) : null,
+          el('span', { className: 'total', textContent: duration(r.seconds) })), lane);
+    }));
+    const total = rows.reduce((sum, r) => sum + r.seconds, 0);
+    const goal = s.weeklyGoalMinutes * 60;
+    const bar = el('div', { className: 'bar' });
+    bar.style.setProperty('--at', goal ? Math.min(1, total / goal) : 0);
+    this.goalBar.replaceChildren(...[
+      goal ? el('p', { textContent: total >= goal ? `Haftalık hedef tamam: ${duration(total)}` : `Grup hedefi: ${duration(total)} / ${duration(goal)}` })
+        : el('p', { textContent: `Bu hafta birlikte ${duration(total)}` }),
+      goal ? bar : null,
+      s.champion ? el('p', { className: 'quiet' }, icon('goz'), `Geçen haftanın birincisi ${s.champion.username}, ${duration(s.champion.seconds)}`) : null].filter(Boolean));
+  }
+
+  #renderPlan() {
+    const s = this.state;
+    if (!s.plan) return this.plan.replaceChildren(el('p', { className: 'quiet', textContent: 'Planlı oturum yok. Oda her zaman açık.' }));
+    const at = new Date(s.plan.atMs).toLocaleString('tr-TR', { weekday: 'long', hour: '2-digit', minute: '2-digit' });
+    this.plan.replaceChildren(
+      el('strong', { textContent: `${at} · ${s.plan.rounds} tur` }),
+      el('p', { textContent: s.plan.joining.length ? `Geliyor: ${s.plan.joining.join(', ')}` : 'Henüz katılan yok' }),
+      el('div', { className: 'controls' },
+        el('button', { className: s.plan.mine ? '' : 'primary', textContent: s.plan.mine ? 'Gelemiyorum' : 'Katılıyorum', on: { click: () => this.#act('vote', { joining: !s.plan.mine }) } }),
+        s.canManage ? el('button', { className: 'danger', textContent: 'Planı iptal et', on: { click: () => this.#act('cancelPlan') } }) : null));
+  }
+
+  // ───── Canlılık ─────
+
+  #float(emoji, name) {
+    if (!Object.hasOwn(ICONS, emoji)) return;
+    const node = el('span', { className: 'floating' }, icon(emoji), el('small', { textContent: name }));
+    node.style.left = `${10 + Math.random() * 75}%`;
+    node.addEventListener('animationend', () => node.remove());
+    this.sky.append(node);
+  }
+
+  #celebrate(before) {
+    if (before.phase === 'Focus') for (let i = 0; i < 14; i++) setTimeout(() => this.#float(['kuyu', 'kuzgun', 'ates'][i % 3], ''), i * 90);
+  }
+
+  static get silent() { return localStorage.getItem('oda-sessiz') === '1'; }
+
+  /** Odak başlarken yükselen, mola başlarken alçalan üç nota; bakmadan ayırt edilir. */
+  #chime(focus) {
+    if (PomodoroRoom.silent) return;
+    try {
+      const audio = this.audio ??= new AudioContext();
+      audio.resume();
+      const notes = focus ? [523, 659, 784] : [784, 659, 523];
+      [...notes, ...notes].forEach((hz, i) => {
+        const tone = audio.createOscillator(), gain = audio.createGain(), at = audio.currentTime + i * 0.2 + (i > 2 ? 0.4 : 0);
+        tone.frequency.value = hz;
+        gain.gain.setValueAtTime(0.25, at);
+        gain.gain.exponentialRampToValueAtTime(0.001, at + 0.5);
+        tone.connect(gain).connect(audio.destination);
+        tone.start(at);
+        tone.stop(at + 0.5);
+      });
+    } catch { /* Ses çalınamazsa ekran ve bildirim yeter. */ }
+  }
+
+  #bell() {
+    this.bell.textContent = PomodoroRoom.silent ? '🔕 Mola sesi kapalı' : '🔔 Mola sesi açık';
+  }
+
+  // ───── Formlar ─────
+
+  #form(title, fields, label, save) {
+    const error = el('p', { className: 'error' });
+    this.dialog.replaceChildren(el('form', {
+      on: { submit: async (e) => { e.preventDefault(); if (await save()) this.dialog.close(); else error.textContent = this.error.textContent; } },
+    }, el('h2', { textContent: title }), ...fields, error, el('div', { className: 'actions' },
+      el('button', { type: 'button', textContent: 'Kapat', on: { click: () => this.dialog.close() } }),
+      label ? el('button', { className: 'primary', textContent: label }) : null)));
+    if (!this.dialog.open) this.dialog.showModal();
+  }
+
+  #settingsForm() {
+    const s = this.state;
+    const number = (value, min, max) => el('input', { type: 'number', min, max, value, required: true, inputMode: 'numeric' });
+    const inputs = { focusMinutes: number(s.focusMinutes, 1, 180), shortBreakMinutes: number(s.shortBreakMinutes, 1, 60), longBreakMinutes: number(s.longBreakMinutes, 1, 90), roundsPerSet: number(s.roundsPerSet, 2, 12) };
+    const goal = number(Math.round(s.weeklyGoalMinutes / 60), 0, 1000);
+    const preset = (label, focus, short, long) => el('button', { type: 'button', textContent: label, on: { click: () => { inputs.focusMinutes.value = focus; inputs.shortBreakMinutes.value = short; inputs.longBreakMinutes.value = long; } } });
+    const row = (label, input) => el('label', { className: 'field' }, el('span', { textContent: label }), input);
+    this.#form('Süreler ve hedef', [
+      el('div', { className: 'controls' }, preset('25 / 5', 25, 5, 15), preset('50 / 10', 50, 10, 20)),
+      row('Odak (dakika)', inputs.focusMinutes), row('Kısa mola', inputs.shortBreakMinutes), row('Uzun mola', inputs.longBreakMinutes),
+      row('Kaç turda bir uzun mola', inputs.roundsPerSet), row('Grubun haftalık hedefi (saat, 0 = yok)', goal),
+      el('p', { className: 'quiet', textContent: 'Süren tur bozulmaz, yeni süreler bir sonrakinde başlar.' }),
+    ], 'Kaydet', () => this.#act('settings', { ...Object.fromEntries(Object.entries(inputs).map(([k, v]) => [k, Number(v.value)])), weeklyGoalMinutes: Number(goal.value) * 60 }));
+  }
+
+  #planForm() {
+    const soon = new Date(Date.now() + 36e5);
+    soon.setMinutes(0, 0, 0);
+    const local = new Date(soon - soon.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
+    const at = el('input', { type: 'datetime-local', value: local, required: true });
+    const rounds = el('input', { type: 'number', min: 1, max: 24, value: 4, required: true, inputMode: 'numeric' });
+    this.#form('Oturum planla', [
+      el('label', { className: 'field' }, el('span', { textContent: 'Ne zaman' }), at),
+      el('label', { className: 'field' }, el('span', { textContent: 'Kaç tur' }), rounds),
+      el('p', { className: 'quiet', textContent: 'Gruptakilere sorulur. Saati gelince odada biri varsa sayaç kendiliğinden başlar.' }),
+    ], 'Planla', () => this.#act('plan', { atMs: new Date(at.value).getTime(), rounds: Number(rounds.value) }));
+  }
+
+  #managerForm() {
+    this.#form('Sayacı kim yönetsin', this.state.members.map((m) => el('label', { className: 'field check' },
+      el('span', { textContent: m.username + (m.isAdmin ? ' (yönetici)' : '') }),
+      el('input', {
+        type: 'checkbox', checked: m.isAdmin || m.canRunTimer, disabled: m.isAdmin,
+        on: { change: (e) => this.#act('manager', { userId: m.userId, canRunTimer: e.target.checked }) },
+      }))), null, () => true);
+  }
+}
+
+function duration(seconds) {
+  const minutes = Math.floor(seconds / 60);
+  return minutes < 60 ? `${minutes} dk` : `${Math.floor(minutes / 60)} sa ${minutes % 60} dk`;
+}
+
+function avatar(name, badge) {
+  let hue = 0;
+  for (const c of name) hue = (hue * 31 + c.codePointAt(0)) % 360;
+  const node = el('div', { className: 'avatar', textContent: name.slice(0, 1).toLocaleUpperCase('tr') }, badge && el('span', {}, icon(badge)));
+  node.style.setProperty('--hue', hue);
+  return node;
+}

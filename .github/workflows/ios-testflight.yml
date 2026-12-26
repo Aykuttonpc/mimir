@@ -19,6 +19,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+      - name: Build shared core
+        run: ./build-core.sh
+
       - name: Install XcodeGen
         run: brew install xcodegen
 
@@ -73,3 +79,16 @@ jobs:
             -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8" \
             -authenticationKeyID "$ASC_KEY_ID" \
             -authenticationKeyIssuerID "$ASC_ISSUER_ID" | tail -n 100
+
+      # Eski sürümler burada kapatılmaz: yapı Apple'da işlenip teste açılmadan kimse güncelleyemez (min-surum akışı).
+      - name: Update latest version
+        env:
+          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          TARGET: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          VERSION=$(sed -nE 's/^ *MARKETING_VERSION: "?([0-9.]+)"?.*/\1/p' project.yml)
+          mkdir -p ~/.ssh
+          echo "$SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy_key "$TARGET" bash -s -- ios "$VERSION" false < ../api/scripts/app-version.sh

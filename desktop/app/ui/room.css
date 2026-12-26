@@ -1,0 +1,80 @@
+.room { --glow: var(--accent); flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(260px, 1fr); gap: 24px; padding: 20px; align-content: start; }
+.room:not(.ready) > section { visibility: hidden; }
+.room[data-phase="Focus"] { --glow: #d6453d; }
+.room[data-phase="ShortBreak"], .room[data-phase="LongBreak"] { --glow: #2f9a63; }
+.stage { position: relative; display: flex; flex-direction: column; align-items: center; gap: 16px; min-width: 0; }
+.stage > * { max-width: 100%; }
+.dial { --done: 0deg; width: min(280px, 70vw); aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--glow) var(--done), var(--line) 0); transition: box-shadow .6s; }
+.face { width: calc(100% - 22px); aspect-ratio: 1; border-radius: 50%; background: var(--bg); display: grid; place-content: center; justify-items: center; gap: 2px; text-align: center; padding: 0 26px; }
+.phase { font-weight: 600; color: var(--glow); }
+.clock { font: 600 58px/1.05 Georgia, "Noto Serif", serif; font-variant-numeric: tabular-nums; }
+.round { font-size: 13px; color: var(--quiet); }
+.room[data-phase="Focus"][data-paused="false"] .dial { animation: breathe 5s ease-in-out infinite; }
+.room[data-paused="true"] .clock { opacity: .5; }
+.controls { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+.big { padding: 12px 26px; font-size: 17px; border-radius: 99px; }
+.seats { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 14px; }
+.seat { width: 116px; display: grid; justify-items: center; gap: 2px; text-align: center; }
+.seat.new { animation: arrive .5s ease-out; }
+.seat strong, .seat small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.seat small { color: var(--quiet); }
+.avatar { --hue: 0; position: relative; width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; font: 600 24px Georgia, "Noto Serif", serif; color: #fff; background: hsl(var(--hue) 45% 42%); border: 3px solid var(--bg); outline: 2px solid var(--glow); }
+.avatar span { position: absolute; right: -9px; bottom: -7px; display: grid; place-items: center; width: 25px; height: 25px; border-radius: 50%; background: var(--bg); color: var(--glow); font-size: 18px; }
+.seat.speaking .avatar { animation: speak .7s ease-in-out infinite alternate; }
+.bubble { font-size: 13px; background: var(--raised); border: 1px solid var(--line); border-radius: 10px; padding: 3px 8px; overflow-wrap: anywhere; max-width: 100%; }
+.goal { display: flex; gap: 8px; width: min(440px, 100%); }
+.goal.ask { flex-wrap: wrap; align-items: center; justify-content: center; }
+.cheers { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
+.cheers button { font-size: 21px; border-radius: 99px; padding: 6px 11px; transition: transform .12s; }
+.cheers button:active { transform: scale(1.35); }
+.sky { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 1; }
+.floating { position: absolute; bottom: 0; font-size: 34px; display: grid; justify-items: center; animation: float 3.2s ease-out forwards; }
+.floating small { font-size: 12px; color: var(--quiet); }
+.side { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.side h3 { font-size: 15px; }
+.side h3:not(:first-child) { border-top: 1px solid var(--line); padding-top: 14px; }
+.race, .feed { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.racer { display: flex; align-items: baseline; gap: 8px; }
+.racer strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.race .me strong { font-weight: 700; }
+.rank { min-width: 1.5em; }
+.rank .glyph { font-size: 23px; }
+.rank1 { color: #d9b34a; }
+.rank2 { color: #a9b7c0; }
+.rank3 { color: #c08457; }
+.icon-ates { color: #e8833a; }
+.streak { font-size: 13px; white-space: nowrap; }
+.total { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.lane { --at: 0; position: relative; height: 24px; border-bottom: 2px dashed var(--line); }
+.runner { position: absolute; bottom: -1px; left: calc(var(--at) * (100% - 24px)); font-size: 21px; line-height: 1; color: var(--quiet); transition: left 1.2s ease-out; }
+.runner.sailing { color: var(--glow); }
+.groupgoal { display: grid; gap: 6px; }
+.bar { --at: 0; height: 10px; border-radius: 99px; background: linear-gradient(var(--ok), var(--ok)) no-repeat 0 / calc(var(--at) * 100%) 100% var(--line); }
+.plan { display: grid; gap: 6px; }
+.plan .controls { justify-content: start; }
+.feed li { font-size: 14px; display: flex; gap: 8px; }
+.feed { gap: 4px; }
+.feed time { color: var(--quiet); }
+.tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.callbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 14px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 14px; }
+.voices, .callbuttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.voice { display: flex; gap: 5px; padding: 3px 9px; border-radius: 99px; background: var(--panel); font-size: 14px; }
+.voice.speaking { background: var(--ok); color: var(--bg); }
+.roomsheet form { display: grid; gap: 14px; }
+.field { display: grid; gap: 4px; font-size: 14px; }
+.field.check { display: flex; justify-content: space-between; align-items: center; padding: 4px 0; }
+.field.check input { width: 20px; height: 20px; }
+
+@media (max-width: 860px) { .room { grid-template-columns: minmax(0, 1fr); } }
+@keyframes breathe { 50% { box-shadow: 0 0 34px color-mix(in srgb, var(--glow) 45%, transparent); } }
+@keyframes speak { to { box-shadow: 0 0 0 7px color-mix(in srgb, var(--ok) 55%, transparent); } }
+@keyframes arrive { from { transform: translateY(18px) scale(.8); opacity: 0; } }
+@keyframes float { to { transform: translateY(-420px) rotate(14deg); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .room *, .floating { animation-duration: .01s !important; transition: none !important; } }
+
+/* Telefon kabuğu */
+body.phone { overflow: auto; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+body.phone .room { overflow: visible; padding: 16px; }
+body.phone button { min-height: 44px; }
+body.phone input { font-size: 16px; }
+body.phone #only-call { padding: 24px 16px; display: grid; gap: 18px; text-align: center; }

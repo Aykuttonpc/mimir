@@ -1,0 +1,185 @@
+//! Grup kurma, pomodoro odası ve grup araması.
+
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+use mimir_crypto::{Item, ItemKind, PeerTrust};
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use crate::api::now_ms;
+use crate::client::Client;
+use crate::{Error, Result};
+
+/// Odaktayken susturulan sohbetler ve o sırada gelen mesaj sayısı.
+#[derive(Default)]
+pub(crate) struct Quiet(HashMap<String, (Instant, u32)>);
+
+impl Quiet {
+    /// Mesaj susturulduysa sayar ve true döner.
+    pub(crate) fn hold(&mut self, conversation: &str) -> bool {
+        match self.0.get_mut(conversation) {
+            Some((until, held)) if *until > Instant::now() => {
+                *held += 1;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn follow(&mut self, conversation: &str, state: &Value) {
+        let focusing = state["seated"] == true && state["phase"] == "Focus" && state["paused"] == false;
+        let until = Instant::now() + Duration::from_secs(state["secondsLeft"].as_u64().unwrap_or(0));
+        match self.0.get_mut(conversation) {
+            Some(entry) if focusing => entry.0 = until,
+            Some(entry) => entry.0 = Instant::now(),
+            None if focusing => {
+                self.0.insert(conversation.to_owned(), (until, 0));
+            }
+            None => {}
+        }
+    }
+
+    fn take(&mut self, conversation: &str) -> u32 {
+        self.0.remove(conversation).map_or(0, |(_, held)| held)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SignalRow {
+    conversation_id: String,
+    from_user_id: String,
+    from_session_id: String,
+    to_session_id: String,
+    payload: String,
+}
+
+impl Client {
+    pub fn create_group(&self, name: &str, members: &[String], pomodoro: bool) -> Result<String> {
+        let body = json!({ "type": "Group", "name": name, "memberIds": members, "pomodoro": pomodoro });
+        let reply: Value = self.api.call("POST", "api/conversations", Some(body))?;
+        self.refresh_conversations()?;
+        Ok(reply["id"].as_str().ok_or(Error::NotFound)?.to_owned())
+    }
+
+    /// Odadaki her düğme bir eylemdir; yanıt odanın güncel durumudur.
+    pub fn room(&self, conversation: &str, action: &str, value: Value) -> Result<Value> {
+        let (method, path) = match action {
+            "state" => ("GET", ""),
+            "seen" => ("POST", "/seen"),
+            "join" => ("POST", "/seat"),
+            "leave" => ("DELETE", "/seat"),
+            "goal" => ("PUT", "/goal"),
+            "goalResult" => ("PUT", "/goal/result"),
+            "start" => ("POST", "/start"),
+            "pause" => ("POST", "/pause"),
+            "skip" => ("POST", "/skip"),
+            "stop" => ("POST", "/stop"),
+            "settings" => ("PUT", "/settings"),
+            "plan" => ("PUT", "/plan"),
+            "cancelPlan" => ("DELETE", "/plan"),
+            "vote" => ("PUT", "/plan/vote"),
+            "manager" => ("PUT", "/managers/"),
+            "cheer" => ("POST", "/cheer"),
+            other => return Err(Error::BadCommand(other.to_owned())),
+        };
+        let mut path = format!("api/pomodoro/{conversation}{path}");
+        if action == "manager" {
+            path += value["userId"].as_str().ok_or_else(|| Error::BadCommand("userId".into()))?;
+        }
+        let state = self.api.send(method, &path, (!value.is_null()).then_some(value))?;
+        if state.is_object() {
+            self.quiet.lock().unwrap().follow(conversation, &state);
+        }
+        Ok(state)
+    }
+
+    /// Odak bitince: bu sürede susturulan mesaj sayısı.
+    pub(crate) fn take_held(&self, conversation: &str) -> u32 {
+        self.quiet.lock().unwrap().take(conversation)
+    }
+
+    pub fn turn_credentials(&self) -> Result<Value> {
+        self.api.call("GET", "api/call/turn-credentials", None)
+    }
+
+    pub fn group_call(&self, conversation: &str) -> Result<Value> {
+        self.api.call("GET", &format!("api/groups/{conversation}/call"), None)
+    }
+
+    pub fn join_call(&self, conversation: &str, session: &str) -> Result<Value> {
+        *self.call_session.lock().unwrap() = Some(session.to_lowercase());
+        self.api.call("POST", &format!("api/groups/{conversation}/call/{session}"), None)
+    }
+
+    pub fn beat_call(&self, conversation: &str, session: &str, muted: bool) -> Result<Value> {
+        self.api.call("PUT", &format!("api/groups/{conversation}/call/{session}"), Some(json!({ "muted": muted })))
+    }
+
+    pub fn leave_call(&self, conversation: &str, session: &str) -> Result<()> {
+        *self.call_session.lock().unwrap() = None;
+        self.api.send("DELETE", &format!("api/groups/{conversation}/call/{session}"), None).map(|_| ())
+    }
+
+    /// Bağlantı bilgisini karşı tarafın cihazlarına şifreler; sunucu yalnızca taşır.
+    pub fn signal_call(&self, conversation: &str, session: &str, to_user: &str, to_session: &str, body: &Value) -> Result<()> {
+        let sealed = {
+            let _guard = self.lock();
+            let me = self.session()?;
+            match self.refresh_directory(&me, to_user, false)? {
+                PeerTrust::NoDevices => return Err(Error::NoDevices),
+                PeerTrust::IdentityChanged => return Err(Error::NeedsApproval),
+                PeerTrust::Trusted | PeerTrust::NewDevice => {}
+            }
+            self.open_missing(&me, to_user)?;
+            let kind = if body["type"] == "offer" { ItemKind::CallOffer } else { ItemKind::CallAnswer };
+            let inner = json!({ "from": session, "to": to_session, "signal": body });
+            let item = Item {
+                kind,
+                conversation_id: conversation.to_owned(),
+                id: session.to_owned(),
+                body: inner.to_string(),
+                sent_at_ms: now_ms(),
+            };
+            let sealed = me.machine.seal(to_user.to_owned(), item, None)?;
+            self.persist(&me.machine)?;
+            sealed
+        };
+        let path = format!("api/groups/{conversation}/call/{session}/signal");
+        self.api.send("POST", &path, Some(json!({ "toSessionId": to_session, "payload": sealed }))).map(|_| ())
+    }
+
+    /// Bu cihazın aramasına ait değilse None. Oturumlar zarfın içindekiyle karşılaştırılır:
+    /// sunucu eski bir teklifi yeni aramaya yapıştıramasın.
+    pub(crate) fn open_signal(&self, event: Value) -> Result<Option<Value>> {
+        let Ok(row) = serde_json::from_value::<SignalRow>(event) else { return Ok(None) };
+        if self.call_session.lock().unwrap().as_deref() != Some(row.to_session_id.as_str()) {
+            return Ok(None);
+        }
+        let _guard = self.lock();
+        let session = self.session()?;
+        let item = self.open_item(&session, &row.from_user_id, &row.conversation_id, None, &row.payload)?;
+        self.persist(&session.machine)?;
+        let inner: Value = serde_json::from_str(&item.body).unwrap_or_default();
+        let same = |field: &str, id: &str| inner[field].as_str().is_some_and(|v| v.eq_ignore_ascii_case(id));
+        let expected = match item.kind {
+            ItemKind::CallOffer => "offer",
+            ItemKind::CallAnswer => "answer",
+            _ => return Ok(None),
+        };
+        if item.conversation_id != row.conversation_id
+            || !same("from", &row.from_session_id)
+            || !same("to", &row.to_session_id)
+            || inner["signal"]["type"] != expected
+        {
+            return Ok(None);
+        }
+        Ok(Some(json!({
+            "conversationId": row.conversation_id,
+            "fromUserId": row.from_user_id,
+            "fromSession": row.from_session_id,
+            "signal": inner["signal"],
+        })))
+    }
+}

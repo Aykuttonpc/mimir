@@ -21,6 +21,10 @@ public class MimirDbContext : DbContext
     public DbSet<OneTimeKey> OneTimeKeys => Set<OneTimeKey>();
     public DbSet<Conversation> Conversations => Set<Conversation>();
     public DbSet<ConversationMember> ConversationMembers => Set<ConversationMember>();
+    public DbSet<PomodoroRoom> PomodoroRooms => Set<PomodoroRoom>();
+    public DbSet<PomodoroSeat> PomodoroSeats => Set<PomodoroSeat>();
+    public DbSet<PomodoroFocus> PomodoroFocus => Set<PomodoroFocus>();
+    public DbSet<PomodoroPlanVote> PomodoroPlanVotes => Set<PomodoroPlanVote>();
 
     protected override void OnModelCreating(ModelBuilder mb)
     {
@@ -157,6 +161,43 @@ public class MimirDbContext : DbContext
             e.HasIndex(x => new { x.UserId, x.LeftAt });
             // Conversation üyeleri listeleme
             e.HasIndex(x => x.ConversationId);
+        });
+
+        mb.Entity<PomodoroRoom>(e =>
+        {
+            e.ToTable("pomodoro_rooms");
+            e.HasKey(x => x.ConversationId);
+            e.Property(x => x.Phase).HasConversion<string>().HasMaxLength(12).IsRequired();
+            e.HasIndex(x => x.PhaseEndsAt);
+            e.HasOne<Conversation>().WithOne().HasForeignKey<PomodoroRoom>(x => x.ConversationId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        mb.Entity<PomodoroSeat>(e =>
+        {
+            e.ToTable("pomodoro_seats");
+            e.HasKey(x => new { x.ConversationId, x.UserId });
+            e.HasIndex(x => x.UserId);
+            e.Property(x => x.Goal).HasMaxLength(120);
+            e.HasOne<PomodoroRoom>().WithMany().HasForeignKey(x => x.ConversationId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        mb.Entity<PomodoroFocus>(e =>
+        {
+            e.ToTable("pomodoro_focus");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).UseIdentityAlwaysColumn();
+            e.HasIndex(x => new { x.ConversationId, x.EndedAt });
+            e.HasOne<PomodoroRoom>().WithMany().HasForeignKey(x => x.ConversationId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        mb.Entity<PomodoroPlanVote>(e =>
+        {
+            e.ToTable("pomodoro_plan_votes");
+            e.HasKey(x => new { x.ConversationId, x.UserId });
+            e.HasOne<PomodoroRoom>().WithMany().HasForeignKey(x => x.ConversationId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
         mb.Entity<Friendship>(e =>

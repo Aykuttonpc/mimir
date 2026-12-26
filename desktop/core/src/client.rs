@@ -11,7 +11,8 @@ use mimir_crypto::{
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::api::{now_ms, parse_ms, Api};
+use crate::api::{now_ms, parse_ms, Api, VersionView};
+use crate::room::Quiet;
 use crate::store::{Row, Store, Stored};
 use crate::{Error, Result};
 
@@ -31,6 +32,35 @@ pub struct Me {
     pub id: String,
     pub username: String,
     pub friend_key: Option<String>,
+    /// Yalnızca panelin görünmesini belirler; yetkiyi sunucu denetler.
+    #[serde(default)]
+    pub is_admin: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingUser {
+    pub id: String,
+    pub username: String,
+    pub email: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Invitation {
+    pub id: String,
+    pub note: Option<String>,
+    pub expires_at_ms: i64,
+    pub redeemed_by: Option<String>,
+    /// Active, Used ya da Expired
+    pub status: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewInvitation {
+    pub token: String,
+    pub expires_at_ms: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -43,6 +73,8 @@ struct Conversation {
     other_user_id: Option<String>,
     other_username: Option<String>,
     member_count: u32,
+    #[serde(default)]
+    pomodoro: bool,
 }
 
 impl Conversation {
@@ -57,6 +89,7 @@ pub struct ConversationView {
     pub id: String,
     pub title: String,
     pub direct: bool,
+    pub pomodoro: bool,
     pub peer: Option<String>,
     pub member_count: u32,
     pub last_text: Option<String>,
@@ -171,18 +204,21 @@ struct Pending {
     unread: bool,
 }
 
-struct Session {
-    me: Me,
-    machine: Arc<CryptoMachine>,
+pub(crate) struct Session {
+    pub(crate) me: Me,
+    pub(crate) machine: Arc<CryptoMachine>,
 }
 
 pub struct Client {
-    api: Api,
+    pub(crate) api: Api,
     store: Arc<Store>,
     session: Mutex<Option<Arc<Session>>>,
     directory_age: Mutex<HashMap<String, Instant>>,
     /// Şifreleme durumunu değiştiren işler sırayla yürür: diske eski durum yazılmasın.
     work: Mutex<()>,
+    pub(crate) quiet: Mutex<Quiet>,
+    /// Bu cihazın şu an içinde olduğu grup araması.
+    pub(crate) call_session: Mutex<Option<String>>,
 }
 
 impl Client {
@@ -193,6 +229,8 @@ impl Client {
             session: Mutex::new(None),
             directory_age: Mutex::new(HashMap::new()),
             work: Mutex::new(()),
+            quiet: Mutex::default(),
+            call_session: Mutex::default(),
         };
         if let Some(me) = client.store.get::<Me>(ME)? {
             client.load(me)?;
@@ -202,6 +240,10 @@ impl Client {
 
     pub fn base(&self) -> &str {
         self.api.base()
+    }
+
+    pub fn version(&self) -> Result<VersionView> {
+        self.api.version()
     }
 
     pub fn access_token(&self) -> Result<String> {
@@ -232,7 +274,7 @@ impl Client {
         Ok(me)
     }
 
-    /// Cihazı sunucudan kaldırır ve bu bilgisayardaki her şeyi siler.
+    /// Cihazı sunucudan kaldırır ve bu cihazdaki her şeyi siler.
     pub fn logout(&self) -> Result<()> {
         let _guard = self.lock();
         if let Ok(session) = self.session() {
@@ -263,15 +305,15 @@ impl Client {
         Ok(())
     }
 
-    fn session(&self) -> Result<Arc<Session>> {
+    pub(crate) fn session(&self) -> Result<Arc<Session>> {
         self.session.lock().unwrap().clone().ok_or(Error::SignedOut)
     }
 
-    fn lock(&self) -> MutexGuard<'_, ()> {
+    pub(crate) fn lock(&self) -> MutexGuard<'_, ()> {
         self.work.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn persist(&self, machine: &CryptoMachine) -> Result<()> {
+    pub(crate) fn persist(&self, machine: &CryptoMachine) -> Result<()> {
         self.store.put(MACHINE, &machine.export_state(self.store.key())?)
     }
 
@@ -319,7 +361,7 @@ impl Client {
         self.api.call("GET", &format!("api/keys/users/{user}/devices"), None)
     }
 
-    fn refresh_directory(&self, session: &Session, user: &str, force: bool) -> Result<PeerTrust> {
+    pub(crate) fn refresh_directory(&self, session: &Session, user: &str, force: bool) -> Result<PeerTrust> {
         let fresh = self.directory_age.lock().unwrap().get(user).is_some_and(|t| t.elapsed() < DIRECTORY_TTL);
         if fresh && !force {
             return Ok(session.machine.trust(user.to_owned()));
@@ -386,6 +428,7 @@ impl Client {
                 unread: self.store.unread_count(&c.id)?,
                 title: c.other_username.clone().or(c.name.clone()).unwrap_or_else(|| "Grup".into()),
                 direct: c.is_direct(),
+                pomodoro: c.pomodoro,
                 peer: c.other_user_id,
                 member_count: c.member_count,
                 last_at_ms: last.as_ref().map(|r| r.created_at_ms),
@@ -534,25 +577,32 @@ impl Client {
                 written_at_ms,
             },
         })?;
-        Ok(local.is_none() && !mine)
+        // Odaktaki grubun mesajı kaydedilir ama haber verilmez; molada toplu söylenir.
+        Ok(local.is_none() && !mine && !self.quiet.lock().unwrap().hold(&row.conversation_id))
     }
 
     fn open(&self, session: &Session, row: &Pending) -> Result<mimir_crypto::OpenedItem> {
+        self.open_item(session, &row.sender_id, &row.conversation_id, Some(row.id.clone()), &row.content)
+    }
+
+    pub(crate) fn open_item(
+        &self,
+        session: &Session,
+        sender: &str,
+        conversation: &str,
+        id: Option<String>,
+        content: &str,
+    ) -> Result<mimir_crypto::OpenedItem> {
         let attempt = || {
-            session.machine.open(
-                row.sender_id.clone(),
-                Some(row.conversation_id.clone()),
-                Some(row.id.clone()),
-                row.content.clone(),
-            )
+            session.machine.open(sender.to_owned(), Some(conversation.to_owned()), id.clone(), content.to_owned())
         };
         let mut outcome = attempt();
         // Rehberimiz eski olabilir: karşı taraf yeni cihaz eklemiş ya da onu onaylamıştır.
         if matches!(outcome, Err(CryptoError::UnknownDevice)) {
-            self.refresh_directory(session, &row.sender_id, true)?;
+            self.refresh_directory(session, sender, true)?;
             outcome = attempt();
         } else if matches!(outcome, Err(CryptoError::UntrustedDevice)) {
-            self.refresh_directory(session, &row.sender_id, false)?;
+            self.refresh_directory(session, sender, false)?;
             outcome = attempt();
         }
         match outcome {
@@ -651,7 +701,7 @@ impl Client {
         Ok(sealed)
     }
 
-    fn open_missing(&self, session: &Session, user: &str) -> Result<()> {
+    pub(crate) fn open_missing(&self, session: &Session, user: &str) -> Result<()> {
         let missing = session.machine.missing_sessions(user.to_owned());
         if missing.is_empty() {
             return Ok(());
@@ -728,6 +778,57 @@ impl Client {
         } else {
             self.api.send("POST", "api/friends/requests", Some(json!({ "friendKey": code }))).map(|_| ())
         }
+    }
+
+    // ───────────── Yönetim ─────────────
+
+    pub fn pending_users(&self) -> Result<Vec<PendingUser>> {
+        self.api.call("GET", "api/admin/users/pending", None)
+    }
+
+    pub fn decide_user(&self, user: &str, approve: bool) -> Result<()> {
+        let decision = if approve { "approve" } else { "reject" };
+        self.api.send("POST", &format!("api/admin/users/{user}/approve"), Some(json!({ "decision": decision }))).map(|_| ())
+    }
+
+    pub fn invitations(&self) -> Result<Vec<Invitation>> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Row {
+            id: String,
+            note: Option<String>,
+            expires_at: String,
+            redeemed_by_username: Option<String>,
+            status: String,
+        }
+        let rows: Vec<Row> = self.api.call("GET", "api/admin/invitations", None)?;
+        Ok(rows
+            .into_iter()
+            .map(|r| Invitation {
+                id: r.id,
+                note: r.note,
+                expires_at_ms: parse_ms(&r.expires_at),
+                redeemed_by: r.redeemed_by_username,
+                status: r.status,
+            })
+            .collect())
+    }
+
+    /// Davet kodu yalnızca bu yanıtta gelir; sunucu özetini saklar.
+    pub fn create_invitation(&self, note: &str, days: u32) -> Result<NewInvitation> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Created {
+            token: String,
+            expires_at: String,
+        }
+        let body = json!({ "note": note.trim(), "expiryDays": days });
+        let created: Created = self.api.call("POST", "api/admin/invitations", Some(body))?;
+        Ok(NewInvitation { token: created.token, expires_at_ms: parse_ms(&created.expires_at) })
+    }
+
+    pub fn revoke_invitation(&self, id: &str) -> Result<()> {
+        self.api.send("DELETE", &format!("api/admin/invitations/{id}"), None).map(|_| ())
     }
 
     // ───────────── Güvenlik ─────────────

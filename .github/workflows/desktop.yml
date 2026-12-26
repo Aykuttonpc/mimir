@@ -1,6 +1,6 @@
 name: desktop
 
-# PR'da derler; elle "release" ile çalıştırılınca kurulum dosyalarını yayınlar.
+# PR'da derler; elle "release" ile çalıştırılınca sunucuda ve GitHub'da yayınlar, eski sürümleri kapatır.
 on:
   pull_request:
     paths:
@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       release:
-        description: 'GitHub Releases sayfasında yayınla'
+        description: 'Yayınla (eski PC sürümleri kapanır)'
         type: boolean
         default: false
 
@@ -83,13 +83,38 @@ jobs:
         with:
           path: out
           merge-multiple: true
-      - name: Publish
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Collect
         run: |
           version=$(jq -r '.packages[]|select(.name=="mimir-desktop").version' <(cargo metadata --no-deps --format-version 1 --manifest-path desktop/Cargo.toml))
           find out -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.exe' \) -exec mv -t . {} +
           sha256sum *.deb *.rpm *.AppImage *.exe > SHA256SUMS
+          echo "version=$version" >> "$GITHUB_ENV"
+      - name: Upload to server
+        env:
+          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          TARGET: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          mkdir -p ~/.ssh
+          echo "$SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts
+          put() {
+            scp -i ~/.ssh/deploy_key "$1" "$TARGET:/opt/mimir/apks/mimir-pc-$version.$3"
+            ssh -i ~/.ssh/deploy_key "$TARGET" "chmod 644 /opt/mimir/apks/mimir-pc-$version.$3 && ln -sfn mimir-pc-$version.$3 /opt/mimir/apks/$2.$3"
+          }
+          put *.exe mimir-windows exe
+          put *.AppImage mimir-linux AppImage
+          put *.deb mimir-linux deb
+          put *.rpm mimir-linux rpm
+          for file in mimir-windows.exe mimir-linux.AppImage mimir-linux.deb mimir-linux.rpm; do
+            curl -sfIo /dev/null "https://aykutonpc.com/mimir/app/$file" || { echo "indirilemiyor: $file"; exit 1; }
+          done
+          ssh -i ~/.ssh/deploy_key "$TARGET" bash -s -- desktop "$version" true \
+            https://aykutonpc.com/mimir/app/ < api/scripts/app-version.sh
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
           gh release create "pc-v$version" --title "Mimir PC $version" --target "$GITHUB_SHA" \
             --notes "Linux ve Windows için Mimir. Yazılı sohbet ve uçtan uca şifreli birebir mesajlar; arama yok. Windows dosyası imzasızdır, SmartScreen uyarı gösterir." \
             *.deb *.rpm *.AppImage *.exe SHA256SUMS

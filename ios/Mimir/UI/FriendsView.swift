@@ -2,8 +2,8 @@ import SwiftUI
 
 struct FriendsView: View {
     @EnvironmentObject private var session: Session
-    @State private var friends: [FriendDto] = []
-    @State private var requests: [FriendRequestDto] = []
+    @State private var friends: [Friend] = []
+    @State private var requests: [FriendRequest] = []
     @State private var friendKey = ""
     @State private var error: String?
     @State private var openChat: OpenChat?
@@ -11,6 +11,7 @@ struct FriendsView: View {
     private struct OpenChat: Hashable {
         let conversationId: String
         let title: String
+        let peer: String
     }
 
     var body: some View {
@@ -59,7 +60,7 @@ struct FriendsView: View {
                         } label: {
                             HStack {
                                 Circle()
-                                    .fill(friend.isOnline == true ? Color.green : Color.gray.opacity(0.4))
+                                    .fill(friend.isOnline ? Color.green : Color.gray.opacity(0.4))
                                     .frame(width: 8, height: 8)
                                 Text(friend.username).foregroundStyle(.primary)
                             }
@@ -69,18 +70,17 @@ struct FriendsView: View {
             }
             .navigationTitle("Arkadaşlar")
             .navigationDestination(item: $openChat) { chat in
-                ChatView(conversationId: chat.conversationId, title: chat.title, isGroup: false)
+                ChatView(conversationId: chat.conversationId, title: chat.title, peer: chat.peer, direct: true, pomodoro: false)
             }
             .refreshable { await load() }
-            .task { await load() }
+            .task(id: session.revision) { await load() }
         }
     }
 
     private func load() async {
         do {
-            async let friendList: [FriendDto] = session.api.get("api/friends")
-            async let pending: [FriendRequestDto] = session.api.get("api/friends/requests/pending")
-            (friends, requests) = try await (friendList, pending)
+            friends = try await session.core.call("friends")
+            requests = try await session.core.call("friendRequests")
             error = nil
         } catch is CancellationError {
         } catch {
@@ -90,10 +90,7 @@ struct FriendsView: View {
 
     private func sendRequest() async {
         do {
-            let _: FriendRequestDto = try await session.api.post(
-                "api/friends/requests",
-                body: SendFriendRequestRequest(friendKey: friendKey.trimmingCharacters(in: .whitespaces))
-            )
+            try await session.core.run("addFriend", ["input": friendKey.trimmingCharacters(in: .whitespaces)])
             friendKey = ""
             await load()
         } catch {
@@ -101,22 +98,19 @@ struct FriendsView: View {
         }
     }
 
-    private func respond(_ request: FriendRequestDto, accept: Bool) async {
+    private func respond(_ request: FriendRequest, accept: Bool) async {
         do {
-            try await session.api.send("POST", "api/friends/requests/\(request.id)/\(accept ? "accept" : "reject")")
+            try await session.core.run(accept ? "acceptFriend" : "rejectFriend", ["id": request.id])
             await load()
         } catch {
             self.error = error.localizedDescription
         }
     }
 
-    private func startChat(with friend: FriendDto) async {
+    private func startChat(with friend: Friend) async {
         do {
-            let created: CreateConversationResponse = try await session.api.post(
-                "api/conversations",
-                body: CreateConversationRequest(type: "Dm", name: nil, memberIds: [friend.userId])
-            )
-            openChat = OpenChat(conversationId: created.id, title: friend.username)
+            let id: String = try await session.core.call("openDirect", ["userId": friend.userId])
+            openChat = OpenChat(conversationId: id, title: friend.username, peer: friend.userId)
         } catch {
             self.error = error.localizedDescription
         }

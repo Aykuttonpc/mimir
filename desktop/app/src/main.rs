@@ -12,6 +12,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_notification::NotificationExt;
 
 const SERVER: &str = "https://aykutonpc.com/mimir/";
+const DOWNLOADS: &str = "https://aykutonpc.com/mimir/app/";
 
 /// Yerel kayıt açılamadıysa pencere yine açılır ve nedenini gösterir.
 struct Core(Result<Arc<Client>, String>);
@@ -38,7 +39,13 @@ fn reset(app: AppHandle, core: State<'_, Core>) -> Result<(), String> {
     Ok(())
 }
 
-fn open(app: &AppHandle) -> Result<Arc<Client>, String> {
+/// Adres sunucudan alınmaz; yanıt değişse bile tarayıcı yalnızca kendi indirme sayfamızı açar.
+#[tauri::command]
+fn download() -> Result<(), String> {
+    open::that_detached(DOWNLOADS).map_err(|e| e.to_string())
+}
+
+fn open_store(app: &AppHandle) -> Result<Arc<Client>, String> {
     let store = Arc::new(storage::open(app)?);
     let server = std::env::var("MIMIR_SERVER").unwrap_or_else(|_| SERVER.to_owned());
     Client::new(&server, store).map(Arc::new).map_err(|e| e.to_string())
@@ -50,6 +57,10 @@ fn on_update(app: &AppHandle, update: Update) {
     if received && !focused {
         // İçerik ve gönderen yazılmaz: bildirimler kilit ekranında ve geçmişte görünür.
         let _ = app.notification().builder().title("Mimir").body("Yeni mesaj").show();
+    }
+    if let Update::Notice { title, text, held, .. } = &update {
+        let body = if *held > 0 { format!("{text} Odaktayken {held} mesaj geldi.") } else { text.clone() };
+        let _ = app.notification().builder().title(title).body(body).show();
     }
     let _ = app.emit("update", update);
 }
@@ -65,7 +76,7 @@ fn main() {
         }))
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
-            let core = open(app.handle());
+            let core = open_store(app.handle());
             if let Ok(client) = core.clone() {
                 let handle = app.handle().clone();
                 std::thread::spawn(move || {
@@ -75,7 +86,7 @@ fn main() {
             app.manage(Core(core));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![call, reset])
+        .invoke_handler(tauri::generate_handler![call, reset, download])
         .run(tauri::generate_context!())
         .expect("pencere açılamadı");
 }

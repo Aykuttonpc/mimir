@@ -6,6 +6,7 @@ on:
   pull_request:
     paths:
       - 'android/**'
+      - 'desktop/app/ui/**'
       - 'crypto/**'
       - '.github/workflows/android-check.yml'
 

@@ -1,0 +1,34 @@
+'use strict';
+
+// Bütün metin textContent ile yazılır; karşı taraftan gelen hiçbir şey HTML olarak yorumlanmaz.
+function el(tag, props = {}, ...children) {
+  const { on, ...rest } = props;
+  const node = Object.assign(document.createElement(tag), rest);
+  for (const [name, handler] of Object.entries(on ?? {})) node.addEventListener(name, handler);
+  node.append(...children.filter((c) => c != null));
+  return node;
+}
+
+// Simgeler Mimir'in hikâyesinden: bilgelik kuyusu, Odin'in kuyuya bıraktığı göz, kuzgunları, Gjallarhorn…
+const ICONS = {
+  kuyu: 'M12 2.5c2 2.6 3 4 3 5.3a3 3 0 0 1-6 0c0-1.3 1-2.7 3-5.3zM4 14.5a8 2.8 0 0 1 16 0a8 2.8 0 0 1-16 0zM4 14.5v4c0 1.6 3.6 2.8 8 2.8s8-1.2 8-2.8v-4M9 17.2v4M15 17.2v4',
+  goz: 'M2 13s3.6-5.5 10-5.5S22 13 22 13s-3.6 5.5-10 5.5S2 13 2 13zM9 13a3 3 0 0 1 6 0a3 3 0 0 1-6 0zM12 2.5v2M5.6 4.4l1.1 1.7M18.4 4.4l-1.1 1.7',
+  kuzgun: 'M2.5 8.5L7 6.6C8 4.6 9.8 3.9 11.6 4.4c2.6.7 3.2 3 4.3 5.1l5.6 8.7-5.4-1.4c-5 1.2-8.6-1.6-8.6-6V9zM10.4 7.6v.1M11 10.5c.6 2.6 2.3 4.2 5 5M11 17.1v3.6M14 17.2v3.5',
+  boynuz: 'M3.5 4.5h7.5c0 6 3 10.5 10 14.5C11 20.5 3.5 14.5 3.5 4.5zM3.9 8.5h7.5M6 14.2l6.6-2.4',
+  gemi: 'M3 15c2 3.6 5 5 9 5s7-1.4 9-5zM3 15c-.6-3 .1-5 2.2-6.5M21 15c.6-3-.1-5-2.2-6.5M12 15V3.5M7.5 5h9v6.5h-9z',
+  ates: 'M12 2.5c.8 4 6 6 6 11.7a6 6 0 0 1-12 0c0-2.5 1.2-4.2 2.5-5.2.3 1.8 1 2.7 2 3.2C10 8.5 10.5 5 12 2.5z',
+  cekic: 'M5 4h14v6l-2.5 2h-9L5 10zM10.5 12h3v6.5h-3zM10.5 20.2a1.5 1.5 0 0 1 3 0a1.5 1.5 0 0 1-3 0z',
+};
+
+function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('class', `icon-${name} glyph`);
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', ICONS[name]);
+  svg.append(path);
+  return svg;
+}
+
+const message = (e) => e?.message ?? String(e);

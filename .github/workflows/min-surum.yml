@@ -1,0 +1,37 @@
+name: min-surum
+
+# Bir platformda verilen sürümden eskisini kapatır; iPhone'da yapı TestFlight'ta açıldıktan sonra çalıştırılır.
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: 'Platform'
+        type: choice
+        options: [ios, android, desktop]
+      version:
+        description: 'En düşük sürüm (örn. 0.2.0)'
+        required: true
+
+concurrency:
+  group: min-surum
+  cancel-in-progress: false
+
+jobs:
+  set:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set minimum version
+        env:
+          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          TARGET: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          PLATFORM: ${{ inputs.platform }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "geçersiz sürüm"; exit 1; }
+          mkdir -p ~/.ssh
+          echo "$SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy_key "$TARGET" bash -s -- "$PLATFORM" "$VERSION" true < api/scripts/app-version.sh

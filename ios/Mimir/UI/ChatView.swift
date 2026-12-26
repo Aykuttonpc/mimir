@@ -3,73 +3,107 @@ import SwiftUI
 struct ChatView: View {
     let conversationId: String
     let title: String
-    let isGroup: Bool
+    let peer: String?
+    let direct: Bool
+    let pomodoro: Bool
 
     @EnvironmentObject private var session: Session
-    @State private var messages: [MessageDto] = []
+    @State private var messages: [Message] = []
+    @State private var hasOlder = false
     @State private var draft = ""
+    @State private var editing: Message?
     @State private var error: String?
-    @State private var isSending = false
+    @State private var trust: String?
+    @State private var showsSecurity = false
+
+    private static let pageSize = 60
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 8) {
+                    if hasOlder {
+                        Button("Daha eski mesajlar") { Task { await loadOlder() } }.font(.footnote)
+                    }
                     ForEach(messages) { message in
-                        MessageBubble(message: message, isMine: message.senderId == session.me?.id)
+                        MessageBubble(message: message)
                             .id(message.id)
+                            .contextMenu { actions(for: message) }
                     }
                 }
                 .padding()
             }
-            .onChange(of: messages.last?.id) { last in
+            .defaultScrollAnchor(.bottom)
+            .onChange(of: messages.last?.id) { _, last in
                 if let last { proxy.scrollTo(last, anchor: .bottom) }
             }
         }
-        .safeAreaInset(edge: .bottom) {
-            if canSendPlaintext { composer } else { sendingClosedNotice }
-        }
+        .safeAreaInset(edge: .top) { if needsApproval { approvalBanner } }
+        .safeAreaInset(edge: .bottom) { composer }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .task {
-            if !isGroup { UserDefaults.standard.set(true, forKey: directKey) }
-            await poll()
+        .toolbar {
+            if direct {
+                Button { showsSecurity = true } label: {
+                    Image(systemName: trust == "changed" || trust == "none" ? "lock.trianglebadge.exclamationmark" : "lock.fill")
+                }
+                .accessibilityLabel("Güvenlik")
+            } else {
+                NavigationLink(value: RoomTarget(id: conversationId, title: title, pomodoro: pomodoro)) {
+                    if pomodoro { Image("Kuyu") } else { Image(systemName: "phone") }
+                }
+                .accessibilityLabel(pomodoro ? "Pomodoro odası" : "Grup araması")
+            }
         }
+        .sheet(isPresented: $showsSecurity, onDismiss: { Task { await checkTrust() } }) {
+            if let peer { SecurityView(peer: peer, title: title) }
+        }
+        .task(id: session.revision) { await load() }
+        .task { await checkTrust() }
     }
 
-    private var directKey: String { "direct_\(conversationId)" }
-
-    // Türü sunucu bildirir; bu cihazın birebir bildiği sohbet sonradan grup gösterilse de düz gönderilmez.
-    private var canSendPlaintext: Bool {
-        isGroup && !UserDefaults.standard.bool(forKey: directKey)
+    private var needsApproval: Bool {
+        guard direct, let peer else { return false }
+        return trust == "changed" || trust == "newDevice" || session.blocked.contains(peer)
     }
 
-    private var sendingClosedNotice: some View {
-        VStack(spacing: 4) {
-            ErrorText(message: error)
-            Label("Birebir mesajlar iPhone'da henüz şifrelenemiyor. Şifresiz gönderilmediği için yazma kapalı.",
-                  systemImage: "lock.slash")
+    private var approvalBanner: some View {
+        HStack {
+            Text(trust == "changed"
+                 ? "\(title) başka bir cihaza geçmiş. Güvenlik kodunu karşılaştırıp onaylamadan mesaj gönderilmez."
+                 : "\(title) onaylamadığın bir cihaz kullanıyor. O cihazdan gelenler onayını bekliyor.")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+            Spacer()
+            Button("İncele") { showsSecurity = true }
         }
-        .frame(maxWidth: .infinity)
         .padding()
         .background(.bar)
     }
 
     private var composer: some View {
-        VStack(spacing: 4) {
+        VStack(alignment: .leading, spacing: 4) {
             ErrorText(message: error)
+            if !direct {
+                Label("Grup sohbeti uçtan uca şifreli değil", systemImage: "lock.open")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            if editing != nil {
+                HStack {
+                    Text("Mesajı düzenliyorsun").font(.caption)
+                    Spacer()
+                    Button("Vazgeç") { editing = nil; draft = "" }.font(.caption)
+                }
+            }
             HStack {
                 TextField("Mesaj", text: $draft, axis: .vertical)
                     .textFieldStyle(.roundedBorder)
                     .lineLimit(1...4)
-                Button {
-                    Task { await send() }
-                } label: {
+                Button { submit() } label: {
                     Image(systemName: "arrow.up.circle.fill").font(.title2)
                 }
-                .disabled(isSending || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .accessibilityLabel("Gönder")
+                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
         .padding(.horizontal)
@@ -77,73 +111,120 @@ struct ChatView: View {
         .background(.bar)
     }
 
-    // Gerçek zamanlı bağlantı gelene kadar ekran açıkken düzenli yoklama.
-    private func poll() async {
-        while !Task.isCancelled {
-            await load()
-            try? await Task.sleep(nanoseconds: 3_000_000_000)
+    @ViewBuilder
+    private func actions(for message: Message) -> some View {
+        if message.status != "unreadable" {
+            Button("Kopyala", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.body }
         }
+        if message.mine && message.status == "failed" {
+            Button("Tekrar dene", systemImage: "arrow.clockwise") { perform("retry", ["id": message.id]) }
+        }
+        if message.mine && message.status == "sent" {
+            Button("Düzenle", systemImage: "pencil") { editing = message; draft = message.body }
+            Button("Sil", systemImage: "trash", role: .destructive) { perform("delete", ["id": message.id]) }
+        }
+    }
+
+    private func submit() {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        guard text.count <= 4000 else { error = "Mesaj çok uzun."; return }
+        draft = ""
+        if let editing {
+            self.editing = nil
+            perform("edit", ["id": editing.id, "text": text])
+        } else {
+            perform("send", ["conversationId": conversationId, "text": text])
+        }
+    }
+
+    // Gönderilemeyen mesaj kayıtta "gönderilemedi" olarak durur; liste her durumda yeniden okunur.
+    private func perform(_ command: String, _ args: [String: Any]) {
+        Task {
+            var failure: String?
+            do {
+                try await session.core.run(command, args)
+            } catch let problem as CoreError where problem.code == "needsApproval" {
+                failure = problem.message
+                showsSecurity = true
+            } catch {
+                failure = error.localizedDescription
+            }
+            await load()
+            error = failure
+        }
+    }
+
+    private func page(before: Int64?) async throws -> [Message] {
+        let page: [Message] = try await session.core.call(
+            "messages", ["conversationId": conversationId, "before": before ?? NSNull()])
+        return page.sorted { $0.createdAtMs < $1.createdAtMs }
     }
 
     private func load() async {
         do {
-            let page: [MessageDto] = try await session.api.get("api/messages/\(conversationId)", query: ["limit": "50"])
-            let sorted = page.sorted { $0.createdAt < $1.createdAt }
-            if sorted != messages {
-                let hadNew = sorted.last?.id != messages.last?.id
-                messages = sorted
-                if hadNew {
-                    try? await session.api.send("POST", "api/conversations/\(conversationId)/read")
-                }
+            let oldest = messages.first?.createdAtMs
+            var fresh = try await page(before: nil)
+            var more = fresh.count >= Self.pageSize
+            while more, let oldest, let first = fresh.first, first.createdAtMs > oldest {
+                let older = try await page(before: first.createdAtMs)
+                more = older.count >= Self.pageSize
+                fresh = older + fresh
             }
+            if fresh != messages { messages = fresh }
+            hasOlder = more
             error = nil
-        } catch is CancellationError {
-        } catch let urlError as URLError where urlError.code == .cancelled {
+            try? await session.core.run("markRead", ["conversationId": conversationId])
         } catch {
             self.error = error.localizedDescription
         }
     }
 
-    private func send() async {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard canSendPlaintext, !text.isEmpty else { return }
-        isSending = true
-        defer { isSending = false }
+    private func loadOlder() async {
+        guard let first = messages.first else { return }
         do {
-            let sent: MessageDto = try await session.api.post(
-                "api/messages/\(conversationId)",
-                body: SendMessageRequest(content: text)
-            )
-            draft = ""
-            if !messages.contains(where: { $0.id == sent.id }) {
-                messages.append(sent)
-            }
+            let older = try await page(before: first.createdAtMs)
+            hasOlder = older.count >= Self.pageSize
+            messages = older + messages
         } catch {
             self.error = error.localizedDescription
         }
+    }
+
+    private func checkTrust() async {
+        guard direct, let peer else { return }
+        // Ağ yokken son durum bilinmez; kilit simgesi olduğu gibi kalır.
+        if let view: Security = try? await session.core.call("security", ["userId": peer]) { trust = view.trust }
     }
 }
 
 private struct MessageBubble: View {
-    let message: MessageDto
-    let isMine: Bool
+    let message: Message
 
     var body: some View {
         HStack {
-            if isMine { Spacer(minLength: 40) }
-            VStack(alignment: isMine ? .trailing : .leading, spacing: 2) {
-                Text(message.deletedAt == nil ? message.content : "Bu mesaj silindi")
-                    .italic(message.deletedAt != nil)
+            if message.mine { Spacer(minLength: 40) }
+            VStack(alignment: message.mine ? .trailing : .leading, spacing: 2) {
+                Text(message.status == "unreadable" ? "Bu mesaj bu cihazda açılamıyor." : message.body)
+                    .italic(message.status == "unreadable")
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
-                    .background(isMine ? Color.accentColor : Color(.secondarySystemBackground),
+                    .background(message.mine ? Color.accentColor : Color(.secondarySystemBackground),
                                 in: RoundedRectangle(cornerRadius: 16))
-                    .foregroundStyle(isMine ? Color.white : Color.primary)
-                Text(Timestamp.short(message.createdAt) + (message.editedAt != nil ? " · düzenlendi" : ""))
+                    .foregroundStyle(message.mine ? Color.white : Color.primary)
+                Text(note)
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(message.status == "failed" ? Color.red : Color.secondary)
             }
-            if !isMine { Spacer(minLength: 40) }
+            if !message.mine { Spacer(minLength: 40) }
+        }
+    }
+
+    private var note: String {
+        switch message.status {
+        case "sending": return "gönderiliyor"
+        case "failed": return "gönderilemedi · basılı tutup tekrar dene"
+        default: return Timestamp.short(message.createdAtMs) + (message.edited ? " · düzenlendi" : "")
         }
     }
 }

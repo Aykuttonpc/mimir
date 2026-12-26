@@ -13,6 +13,7 @@ import com.aykutcincik.mimir.data.ApiResult
 import com.aykutcincik.mimir.data.TokenKeeper
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
+import org.json.JSONObject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -33,6 +34,7 @@ class MimirFcmService : FirebaseMessagingService() {
                 when (type) {
                     "callOffer" -> receiveCall()
                     "newMessage" -> receiveMessages()
+                    "pomodoro" -> receiveNotice()
                 }
             }
         }
@@ -64,6 +66,18 @@ class MimirFcmService : FirebaseMessagingService() {
         if (!MessageBox.foreground.value && (ringing || (sdp != null && idle))) {
             Notifications.showIncomingCall(ctx, offer.callerId, offer.callerUsername)
         }
+    }
+
+    private suspend fun receiveNotice() {
+        val ctx = applicationContext
+        val saved = (TokenKeeper.current(ctx) as? ApiResult.Success)?.value ?: return
+        val api = Apis.room(saved.accessToken)
+        val reply = (api.send("GET", "api/pomodoro/notice") as? ApiResult.Success)?.value
+        api.close()
+        val notice = reply?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return
+        // Uygulama ekrandayken sırayı oda kendi sesiyle duyurur.
+        if (MessageBox.foreground.value && notice.optString("kind") in TURNS) return
+        Notifications.showRoomNotice(ctx, notice.optString("conversationId"), notice.optString("title"), notice.optString("text"))
     }
 
     // Kimden ne geldiği sunucudan şifreli indirilip cihazda öğrenilir.
@@ -98,6 +112,7 @@ class MimirFcmService : FirebaseMessagingService() {
 
     private companion object {
         const val TAG = "MimirFcm"
+        val TURNS = setOf("focus", "break", "done")
         const val WORK_LIMIT_MS = 18_000L
     }
 }

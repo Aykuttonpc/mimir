@@ -43,7 +43,7 @@ sql "INSERT INTO users SELECT (jsonb_populate_record(u, jsonb_build_object(
 if [ "${1:-}" = "--serve" ]; then
   cargo build --manifest-path desktop/Cargo.toml -p mimir-client --example preview
   preview="${CARGO_TARGET_DIR:-desktop/target}/debug/examples/preview"
-  MIMIR_PREVIEW_USER=ayse "$preview" 5180 & ayse=$!
+  MIMIR_PREVIEW_USER="${MIMIR_PREVIEW_USER:-ayse}" "$preview" 5180 & ayse=$!
   MIMIR_PREVIEW_USER=burak "$preview" 5181 & burak=$!
   trap 'pkill -P $server 2>/dev/null || true; kill $server $ayse $burak 2>/dev/null || true' EXIT
   wait $server

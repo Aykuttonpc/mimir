@@ -93,6 +93,7 @@ fun ChatScreen(
     onOpenGroupDetail: (() -> Unit)? = null,
     onStartCall: ((peerUserId: String) -> Unit)? = null,
     onOpenSecurity: ((peerUserId: String) -> Unit)? = null,
+    onOpenRoom: ((title: String, pomodoro: Boolean) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
@@ -110,6 +111,8 @@ fun ChatScreen(
 
     val memberUsernames = remember { mutableStateMapOf<String, String>() }
     var peerUserId by remember { mutableStateOf<String?>(null) }  // DM için
+    var groupName by remember { mutableStateOf(displayName) }
+    var pomodoro by remember { mutableStateOf<Boolean?>(null) }
     var trust by remember { mutableStateOf<PeerTrust?>(null) }
     val blocked by MessageBox.blocked.collectAsState()
     var errorText by remember { mutableStateOf<String?>(null) }
@@ -165,6 +168,8 @@ fun ChatScreen(
                 is ApiResult.Success -> {
                     memberUsernames.clear()
                     r.value.members.forEach { memberUsernames[it.userId] = it.username }
+                    r.value.name?.let { groupName = it }
+                    pomodoro = r.value.pomodoro
                     if (!isGroup) {
                         val other = r.value.members.firstOrNull { it.userId != currentUserId }
                         peerUserId = other?.userId
@@ -254,6 +259,7 @@ fun ChatScreen(
                 is RealtimeClient.RealtimeEvent.IceCandidate,
                 is RealtimeClient.RealtimeEvent.CallRejected,
                 is RealtimeClient.RealtimeEvent.CallEnded,
+                is RealtimeClient.RealtimeEvent.Room,
                 is RealtimeClient.RealtimeEvent.CallHandled -> {}
             }
         }
@@ -361,6 +367,13 @@ fun ChatScreen(
                     }
                 },
                 actions = {
+                    val isRoom = pomodoro
+                    if (isGroup && isRoom != null && onOpenRoom != null) {
+                        IconButton(onClick = { onOpenRoom(groupName, isRoom) }) {
+                            if (isRoom) WellIcon("Pomodoro odası")
+                            else Icon(Icons.Filled.Call, contentDescription = "Grup araması", tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
                     if (isGroup && onOpenGroupDetail != null) {
                         IconButton(onClick = onOpenGroupDetail) {
                             Icon(Icons.Filled.Info, contentDescription = "Grup bilgisi")

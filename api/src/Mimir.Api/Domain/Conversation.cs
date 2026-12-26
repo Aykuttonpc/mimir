@@ -19,6 +19,9 @@ public class Conversation
 
     /// <summary> Son mesaj veya üye değişikliği zamanı — ChatList sıralaması için. </summary>
     public DateTime? LastActivityAt { get; set; }
+
+    /// <summary> Grup kurulurken seçilir; çalışma odası yalnızca bu gruplarda vardır. </summary>
+    public bool IsPomodoro { get; set; }
 }
 
 public enum ConversationType

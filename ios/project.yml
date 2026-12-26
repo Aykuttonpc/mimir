@@ -6,7 +6,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.9"
-    MARKETING_VERSION: "0.1.0"
+    MARKETING_VERSION: "0.3.0"
     CURRENT_PROJECT_VERSION: "1"
 targets:
   Mimir:
@@ -14,6 +14,19 @@ targets:
     platform: iOS
     sources:
       - Mimir
+      # Oda ve grup araması ekranı PC ile aynı dosyalardır.
+      - path: ../desktop/app/ui
+        name: Oda
+        includes: [room.html, style.css, room.css, dom.js, call.js, room.js, phone.js]
+        buildPhase: resources
+    info:
+      path: Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # Arama, ekran kilitlenince de sürsün.
+        UIBackgroundModes: [audio]
+        NSMicrophoneUsageDescription: Grup aramasında konuşabilmen için.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.aykutcincik.mimir
@@ -25,4 +38,8 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         DEVELOPMENT_TEAM: 4GPR93B98X
         CODE_SIGN_STYLE: Automatic
-        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+        # Çekirdek yalnızca Apple işlemcileri için derlenir.
+        "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
+    dependencies:
+      - framework: MimirCore.xcframework
+        embed: false

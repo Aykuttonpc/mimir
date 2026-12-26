@@ -8,6 +8,7 @@ use crate::{Client, Error, Result};
 pub fn dispatch(client: &Client, command: &str, args: &Value) -> Result<Value> {
     let text = |name: &str| -> Result<String> { arg(args, name) };
     match command {
+        "version" => out(client.version()?),
         "me" => out(client.me().filter(|_| client.signed_in())),
         "account" => out(client.me()),
         "login" => out(client.login(&text("username")?, &text("password")?)?),
@@ -30,6 +31,11 @@ pub fn dispatch(client: &Client, command: &str, args: &Value) -> Result<Value> {
         "acceptFriend" => out(client.accept_friend(&text("id")?)?),
         "rejectFriend" => out(client.reject_friend(&text("id")?)?),
         "addFriend" => out(client.add_friend(&text("input")?)?),
+        "pendingUsers" => out(client.pending_users()?),
+        "decideUser" => out(client.decide_user(&text("userId")?, arg(args, "approve")?)?),
+        "invitations" => out(client.invitations()?),
+        "createInvitation" => out(client.create_invitation(&text("note")?, arg(args, "days")?)?),
+        "revokeInvitation" => out(client.revoke_invitation(&text("id")?)?),
         "security" => out(client.security(&text("userId")?)?),
         "trustDevices" => {
             let curves: Vec<String> = arg(args, "curves")?;
@@ -37,6 +43,23 @@ pub fn dispatch(client: &Client, command: &str, args: &Value) -> Result<Value> {
         }
         "approveOwnDevice" => out(client.approve_own_device(&text("deviceId")?, &text("curve25519")?)?),
         "removeOwnDevice" => out(client.remove_own_device(&text("deviceId")?)?),
+        "createGroup" => {
+            let members: Vec<String> = arg(args, "members")?;
+            out(client.create_group(&text("name")?, &members, arg(args, "pomodoro")?)?)
+        }
+        "room" => out(client.room(&text("conversationId")?, &text("action")?, args["value"].clone())?),
+        "turnCredentials" => out(client.turn_credentials()?),
+        "groupCall" => out(client.group_call(&text("conversationId")?)?),
+        "joinCall" => out(client.join_call(&text("conversationId")?, &text("session")?)?),
+        "beatCall" => out(client.beat_call(&text("conversationId")?, &text("session")?, arg(args, "muted")?)?),
+        "leaveCall" => out(client.leave_call(&text("conversationId")?, &text("session")?)?),
+        "signalCall" => out(client.signal_call(
+            &text("conversationId")?,
+            &text("session")?,
+            &text("toUser")?,
+            &text("toSession")?,
+            &args["signal"],
+        )?),
         other => Err(Error::BadCommand(other.to_owned())),
     }
 }
