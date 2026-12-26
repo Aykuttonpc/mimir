@@ -5,13 +5,14 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use mimir_crypto::{
-    is_sealed, ApprovedBy, ClaimedKey, CryptoError, CryptoMachine, DirectoryDevice, Item, ItemKind,
+    is_sealed, ApprovedBy, ClaimedKey, CryptoError, CryptoMachine, DirectoryDevice, GroupMachine, Item, ItemKind,
     PeerTrust, SignedOneTimeKey,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::api::{now_ms, parse_ms, Api, VersionView};
+use crate::group::{is_group_envelope, GroupSync};
 use crate::room::Quiet;
 use crate::store::{Row, Store, Stored};
 use crate::{Error, Result};
@@ -19,6 +20,7 @@ use crate::{Error, Result};
 const MACHINE: &str = "machine";
 const ME: &str = "me";
 const CONVERSATIONS: &str = "conversations";
+const DEVICE_ID: &str = "deviceId";
 
 const KEY_POOL: u32 = 50;
 const KEY_POOL_LOW: u32 = 20;
@@ -65,7 +67,7 @@ pub struct NewInvitation {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Conversation {
+pub(crate) struct Conversation {
     id: String,
     #[serde(rename = "type")]
     kind: String,
@@ -92,6 +94,8 @@ pub struct ConversationView {
     pub pomodoro: bool,
     pub peer: Option<String>,
     pub member_count: u32,
+    /// Birebir her zaman şifreli; grup, bütün üyeler hazır olup çevrildiyse.
+    pub encrypted: bool,
     pub last_text: Option<String>,
     pub last_at_ms: Option<i64>,
     pub unread: u32,
@@ -104,6 +108,7 @@ pub struct MessageView {
     pub sender: String,
     pub mine: bool,
     pub body: String,
+    /// `Stored::status`; "notice" ise kişi yazmamıştır, `body` üyelik değişikliğini anlatır.
     pub status: String,
     pub edited: bool,
     pub created_at_ms: i64,
@@ -192,12 +197,12 @@ struct ClaimedOneTimeKey {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Pending {
+pub(crate) struct Pending {
     seq: i64,
-    id: String,
-    conversation_id: String,
-    sender_id: String,
-    content: String,
+    pub(crate) id: String,
+    pub(crate) conversation_id: String,
+    pub(crate) sender_id: String,
+    pub(crate) content: String,
     created_at: String,
     edited_at: Option<String>,
     deleted_at: Option<String>,
@@ -207,16 +212,18 @@ struct Pending {
 pub(crate) struct Session {
     pub(crate) me: Me,
     pub(crate) machine: Arc<CryptoMachine>,
+    pub(crate) groups: Arc<GroupMachine>,
 }
 
 pub struct Client {
     pub(crate) api: Api,
-    store: Arc<Store>,
+    pub(crate) store: Arc<Store>,
     session: Mutex<Option<Arc<Session>>>,
     directory_age: Mutex<HashMap<String, Instant>>,
     /// Şifreleme durumunu değiştiren işler sırayla yürür: diske eski durum yazılmasın.
     work: Mutex<()>,
     pub(crate) quiet: Mutex<Quiet>,
+    pub(crate) group_sync: Mutex<GroupSync>,
     /// Bu cihazın şu an içinde olduğu grup araması.
     pub(crate) call_session: Mutex<Option<String>>,
 }
@@ -230,9 +237,12 @@ impl Client {
             directory_age: Mutex::new(HashMap::new()),
             work: Mutex::new(()),
             quiet: Mutex::default(),
+            group_sync: Mutex::default(),
             call_session: Mutex::default(),
         };
         if let Some(me) = client.store.get::<Me>(ME)? {
+            // Kayıt yenilenmeden yazılan ilk grup mesajı da hangi cihazdan geldiğini söylesin.
+            client.api.set_device_id(client.store.get(DEVICE_ID)?);
             client.load(me)?;
         }
         Ok(client)
@@ -294,6 +304,7 @@ impl Client {
         self.api.set_device_id(None);
         *self.session.lock().unwrap() = None;
         self.directory_age.lock().unwrap().clear();
+        *self.group_sync.lock().unwrap() = GroupSync::default();
         self.store.wipe()
     }
 
@@ -306,7 +317,8 @@ impl Client {
                 machine
             }
         };
-        *self.session.lock().unwrap() = Some(Arc::new(Session { me, machine }));
+        let groups = GroupMachine::restore(machine.clone(), self.store.parts()?, self.store.key())?;
+        *self.session.lock().unwrap() = Some(Arc::new(Session { me, machine, groups }));
         Ok(())
     }
 
@@ -337,6 +349,7 @@ impl Client {
             })),
         )?;
         self.api.set_device_id(Some(own.device_id.clone()));
+        self.store.put(DEVICE_ID, &own.device_id)?;
 
         if own.one_time_key_count < KEY_POOL_LOW {
             if machine.unpublished_one_time_keys().is_empty() {
@@ -359,7 +372,7 @@ impl Client {
         machine.mark_keys_as_published();
         self.persist(machine)?;
         self.refresh_directory(&session, &session.me.id, true)?;
-        Ok(())
+        self.publish_key_packages(&session)
     }
 
     fn fetch_devices(&self, user: &str) -> Result<Vec<ListedDevice>> {
@@ -396,7 +409,7 @@ impl Client {
 
     // ───────────── Sohbetler ─────────────
 
-    fn load_conversations(&self, session: &Session) -> Result<Vec<Conversation>> {
+    pub(crate) fn load_conversations(&self, session: &Session) -> Result<Vec<Conversation>> {
         let list: Vec<Conversation> = self.api.call("GET", "api/conversations", None)?;
         for c in list.iter().filter(|c| c.is_direct()) {
             if let Some(peer) = &c.other_user_id {
@@ -426,6 +439,7 @@ impl Client {
 
     /// Yerel kayıttan, en yeni üstte. Ağ gerektirmez.
     pub fn conversations(&self) -> Result<Vec<ConversationView>> {
+        let groups = self.session()?.groups.clone();
         let mut views = Vec::new();
         for c in self.cached_conversations()? {
             let last = self.store.page(&c.id, None, 1)?.pop();
@@ -433,6 +447,7 @@ impl Client {
                 unread: self.store.unread_count(&c.id)?,
                 title: c.other_username.clone().or(c.name.clone()).unwrap_or_else(|| "Grup".into()),
                 direct: c.is_direct(),
+                encrypted: c.is_direct() || groups.is_encrypted(c.id.clone()),
                 pomodoro: c.pomodoro,
                 peer: c.other_user_id,
                 member_count: c.member_count,
@@ -487,6 +502,12 @@ impl Client {
         let _guard = self.lock();
         let session = self.session()?;
         let mut result = SyncResult::default();
+        self.sync_all(&session, &mut result)?;
+        result.received += std::mem::take(&mut self.group_sync.lock().unwrap().carried);
+        Ok(result)
+    }
+
+    pub(crate) fn drain_pages(&self, session: &Session, result: &mut SyncResult) -> Result<()> {
         loop {
             let pending: Vec<Pending> =
                 self.api.call("GET", &format!("api/messages/pending?limit={PAGE}"), None)?;
@@ -494,26 +515,27 @@ impl Client {
             let mut done = Vec::new();
             result.blocked.clear();
             for row in &pending {
-                match self.receive(&session, row) {
+                match self.receive(session, row) {
                     Ok(new) => {
                         result.received += u32::from(new);
                         done.push(row.seq);
                     }
                     // Mesaj sunucuda bekler; öteki sohbetlerin mesajlarını durdurmaz.
                     Err(Error::NeedsApproval) => {
-                        if !result.blocked.contains(&row.sender_id) {
+                        // Grupta onay bekleyen, mesajı yazan olmayabilir; onu grup eşitlemesi bildirir.
+                        if !is_group_envelope(&row.content) && !result.blocked.contains(&row.sender_id) {
                             result.blocked.push(row.sender_id.clone());
                         }
                     }
                     Err(e) => {
-                        self.finish(&session, &done)?;
+                        self.finish(session, &done)?;
                         return Err(e);
                     }
                 }
             }
-            self.finish(&session, &done)?;
+            self.finish(session, &done)?;
             if !full || done.is_empty() {
-                return Ok(result);
+                return Ok(());
             }
         }
     }
@@ -524,6 +546,7 @@ impl Client {
             return Ok(());
         }
         self.persist(&session.machine)?;
+        self.save_groups(session)?;
         self.api.send("POST", "api/messages/ack", Some(json!({ "seqs": done })))?;
         Ok(())
     }
@@ -543,7 +566,13 @@ impl Client {
         }
 
         let (body, status, edited, written_at_ms) = if is_sealed(&row.content) {
-            match self.open(session, row) {
+            // Grup zarfı birebir çözücüye hiç verilmez: o, sohbeti birebir diye sabitlerdi.
+            let opened = if is_group_envelope(&row.content) {
+                self.open_group(session, row)
+            } else {
+                self.open(session, row)
+            };
+            match opened {
                 Ok(item) if matches!(item.kind, ItemKind::Message | ItemKind::Edit) => {
                     (item.body, "received", item.kind == ItemKind::Edit, item.sent_at_ms)
                 }
@@ -553,8 +582,10 @@ impl Client {
             }
         } else {
             self.conversation(session, &row.conversation_id)?;
-            if session.machine.is_direct(row.conversation_id.clone()) {
-                // Birebir sohbette açık metin: sunucu kendi yazdığını karşı tarafınmış gibi gösteremesin.
+            if session.machine.is_direct(row.conversation_id.clone())
+                || session.groups.is_encrypted(row.conversation_id.clone())
+            {
+                // Şifreli sohbette açık metin: sunucu kendi yazdığını karşı tarafınmış gibi gösteremesin.
                 (String::new(), "unreadable", false, 0)
             } else {
                 let at = row.edited_at.as_deref().unwrap_or(&row.created_at);
@@ -647,19 +678,24 @@ impl Client {
         let _guard = self.lock();
         let session = self.session()?;
         let mut row = self.store.find(id)?.ok_or(Error::NotFound)?;
-        if row.data.sender != session.me.id || row.data.status == "sent" {
+        if row.data.sender != session.me.id || !matches!(row.data.status.as_str(), "failed" | "sending") {
             return Ok(());
         }
         self.deliver(&session, &mut row)
     }
 
     fn deliver(&self, session: &Session, row: &mut Row) -> Result<()> {
-        let outcome = self
-            .seal(session, &row.conversation, &row.id, ItemKind::Message, &row.data.body, row.data.written_at_ms)
-            .and_then(|content| {
-                let path = format!("api/messages/{}", row.conversation);
-                self.api.call::<Value>("POST", &path, Some(json!({ "content": content, "id": row.id })))
-            });
+        let item = Item {
+            kind: ItemKind::Message,
+            conversation_id: row.conversation.clone(),
+            id: row.id.clone(),
+            body: row.data.body.clone(),
+            sent_at_ms: row.data.written_at_ms,
+        };
+        let outcome = self.post_sealed(session, item, |content| {
+            let path = format!("api/messages/{}", row.conversation);
+            self.api.call::<Value>("POST", &path, Some(json!({ "content": content, "id": row.id })))
+        });
         match outcome {
             Ok(reply) => {
                 row.data.status = "sent".into();
@@ -676,11 +712,28 @@ impl Client {
         }
     }
 
-    fn seal(&self, session: &Session, conversation: &str, id: &str, kind: ItemKind, body: &str, at: i64) -> Result<String> {
+    fn post_sealed<T>(&self, session: &Session, item: Item, post: impl Fn(&str) -> Result<T>) -> Result<T> {
+        let conversation = item.conversation_id.clone();
+        if !session.groups.is_encrypted(conversation.clone()) {
+            let outcome = self.seal(session, item.clone()).and_then(|content| post(&content));
+            let switched = matches!(&outcome, Err(Error::Refused(400, code)) if code == "encryption_required");
+            if !switched || session.machine.is_direct(conversation.clone()) {
+                return outcome;
+            }
+            // Grup biz öğrenmeden şifreliye çevrilmiş.
+            self.sync_quietly(session)?;
+            if !session.groups.is_encrypted(conversation) {
+                return outcome;
+            }
+        }
+        self.post_to_group(session, item, post)
+    }
+
+    fn seal(&self, session: &Session, item: Item) -> Result<String> {
         let machine = &session.machine;
-        let info = self.conversation(session, conversation)?;
-        if !info.is_direct() && !machine.is_direct(conversation.to_owned()) {
-            return Ok(body.to_owned());
+        let info = self.conversation(session, &item.conversation_id)?;
+        if !info.is_direct() && !machine.is_direct(item.conversation_id.clone()) {
+            return Ok(item.body);
         }
         let peer = info.other_user_id.ok_or(Error::NotFound)?;
         self.refresh_directory(session, &session.me.id, false)?;
@@ -691,17 +744,7 @@ impl Client {
         }
         self.open_missing(session, &peer)?;
         self.open_missing(session, &session.me.id)?;
-        let sealed = machine.seal(
-            peer,
-            Item {
-                kind,
-                conversation_id: conversation.to_owned(),
-                id: id.to_owned(),
-                body: body.to_owned(),
-                sent_at_ms: at,
-            },
-            None,
-        )?;
+        let sealed = machine.seal(peer, item, None)?;
         self.persist(machine)?;
         Ok(sealed)
     }
@@ -733,9 +776,17 @@ impl Client {
         }
         // Saat geri alınmış olsa bile düzenleme öncekinden yeni sayılmalı.
         let at = now_ms().max(row.data.written_at_ms + 1);
-        let content = self.seal(&session, &row.conversation, id, ItemKind::Edit, text, at)?;
-        let body = json!({ "content": content, "conversationId": row.conversation });
-        self.api.send("PATCH", &format!("api/messages/{id}"), Some(body))?;
+        let item = Item {
+            kind: ItemKind::Edit,
+            conversation_id: row.conversation.clone(),
+            id: id.to_owned(),
+            body: text.to_owned(),
+            sent_at_ms: at,
+        };
+        self.post_sealed(&session, item, |content| {
+            let body = json!({ "content": content, "conversationId": row.conversation });
+            self.api.send("PATCH", &format!("api/messages/{id}"), Some(body))
+        })?;
         row.data.body = text.to_owned();
         row.data.edited = true;
         row.data.written_at_ms = at;
@@ -885,6 +936,7 @@ impl Client {
         for curve in curves {
             session.machine.trust_device(user.to_owned(), curve.clone())?;
         }
+        self.recheck_groups();
         self.persist(&session.machine)
     }
 
@@ -895,7 +947,9 @@ impl Client {
         self.persist(&session.machine)?;
         let ed25519 = session.machine.identity_keys().ed25519;
         let body = json!({ "ed25519": ed25519, "signature": signature });
-        self.api.send("POST", &format!("api/keys/devices/{device_id}/approval"), Some(body)).map(|_| ())
+        self.api.send("POST", &format!("api/keys/devices/{device_id}/approval"), Some(body))?;
+        self.add_own_devices(&session);
+        Ok(())
     }
 
     pub fn remove_own_device(&self, device_id: &str) -> Result<()> {

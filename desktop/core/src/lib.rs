@@ -5,11 +5,13 @@ mod api;
 pub mod background;
 mod client;
 pub mod commands;
+mod group;
 pub mod realtime;
 mod room;
 mod store;
 
 pub use client::{Client, ConversationView, DeviceView, Friend, FriendRequest, Me, MessageView, SecurityView, SyncResult};
+pub use group::{GroupBlocker, GroupMember, GroupSecurityView};
 pub use mimir_crypto::PeerTrust;
 pub use store::Store;
 
@@ -39,6 +41,12 @@ pub enum Error {
     TooLong,
     #[error("Sohbet bulunamadı.")]
     NotFound,
+    #[error("Grup henüz şifrelenemiyor. Uygulamasını güncellemesi beklenenler: {0}")]
+    GroupNotReady(String),
+    #[error("Bu cihaz grubun anahtarını bekliyor. Gruptan biri mesaj yazınca eklenir.")]
+    GroupNotJoined,
+    #[error("Grup şifreleme hatası: {0}")]
+    Group(#[from] mimir_crypto::GroupError),
     #[error("Şifreleme hatası: {0}")]
     Crypto(#[from] mimir_crypto::CryptoError),
 }
@@ -53,6 +61,12 @@ fn describe(code: &str) -> String {
         "already_friends" => "Zaten arkadaşsınız.",
         "cannot_friend_self" => "Kendi kodunu kullanamazsın.",
         "too_many_devices" => "Bu hesapta çok fazla cihaz var. Kullanmadıklarını kaldır.",
+        "not_friends" => "Gruba yalnızca arkadaşlarını ekleyebilirsin.",
+        "already_member" => "Bu kişi zaten grupta.",
+        "group_full" => "Grup dolu. En fazla 50 kişi olabilir.",
+        "owner_cannot_leave_or_be_removed" => "Grubun sahibi gruptan çıkamaz.",
+        "device_list_changed" | "group_not_ready" => "Bu sırada bir üyenin cihazları değişti. Yeniden dene.",
+        "group_encrypted" | "encryption_required" => "Bu grup artık şifreli. Mimir'i güncelle.",
         "call_full" => "Arama dolu. En fazla 8 kişi konuşabilir.",
         "invalid_time" => "Plan saati geçmişte ya da çok ileride.",
         "" => "Sunucu isteği reddetti.",

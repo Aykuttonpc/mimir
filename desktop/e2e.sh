@@ -35,7 +35,8 @@ curl -sf "${MIMIR_TEST_URL}health" >/dev/null || { tail -40 "$log"; exit 1; }
 sql "INSERT INTO users SELECT (jsonb_populate_record(u, jsonb_build_object(
        'Id', gen_random_uuid(), 'Username', n, 'Email', n || '@localhost', 'IsAdmin', false,
        'FriendKey', upper(substr(md5(random()::text), 1, 8))))).*
-     FROM users u, unnest(array['ayse','burak','cem']) n WHERE u.\"Username\" = 'yonetici';
+     FROM users u, unnest(array['ayse','burak','cem','deniz','ece','firat','gul',
+       'hakan','irem','jale','kaan','lale','mert','nur','oya']) n WHERE u.\"Username\" = 'yonetici';
      INSERT INTO friendships (\"Id\", \"RequesterId\", \"AddresseeId\", \"Status\", \"CreatedAt\")
      SELECT gen_random_uuid(), a.\"Id\", b.\"Id\", 'Accepted', now() FROM users a, users b
      WHERE a.\"Username\" < b.\"Username\" AND NOT a.\"IsAdmin\" AND NOT b.\"IsAdmin\";"

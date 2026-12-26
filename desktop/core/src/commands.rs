@@ -48,6 +48,15 @@ pub fn dispatch(client: &Client, command: &str, args: &Value) -> Result<Value> {
             let members: Vec<String> = arg(args, "members")?;
             out(client.create_group(&text("name")?, &members, arg(args, "pomodoro")?)?)
         }
+        "groupSecurity" => out(client.group_security(&text("conversationId")?)?),
+        "encryptGroup" => out(client.encrypt_group(&text("conversationId")?)?),
+        "resetGroup" => out(client.reset_group(&text("conversationId")?)?),
+        "addMembers" => {
+            let users: Vec<String> = arg(args, "userIds")?;
+            out(client.add_members(&text("conversationId")?, &users)?)
+        }
+        "removeMember" => out(client.remove_member(&text("conversationId")?, &text("userId")?)?),
+        "leaveGroup" => out(client.leave_group(&text("conversationId")?)?),
         "room" => out(client.room(&text("conversationId")?, &text("action")?, args["value"].clone())?),
         "turnCredentials" => out(client.turn_credentials()?),
         "groupCall" => out(client.group_call(&text("conversationId")?)?),
@@ -74,6 +83,8 @@ pub fn error_json(error: &Error) -> Value {
         Error::OtherAccount => "otherAccount",
         Error::NeedsApproval => "needsApproval",
         Error::NoDevices => "noDevices",
+        Error::GroupNotReady(_) => "groupNotReady",
+        Error::GroupNotJoined => "groupNotJoined",
         _ => "other",
     };
     json!({ "code": code, "message": error.to_string() })

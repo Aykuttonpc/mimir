@@ -92,7 +92,7 @@ fn session(client: &Client, stop: &AtomicBool, on_update: &impl Fn(Update), conn
             }
             Event::Idle => Ok(()),
             Event::Server(name, value) => match name.as_str() {
-                "MessageReceived" | "MessageEdited" | "MessageDeleted" => pull(client, on_update),
+                "MessageReceived" | "MessageEdited" | "MessageDeleted" | "GroupKeysChanged" => pull(client, on_update),
                 "ConversationMemberAdded" | "ConversationMemberRemoved" | "ConversationRenamed" | "ConversationRead" => {
                     client.refresh_conversations().map(|_| on_update(Update::Changed { received: 0, blocked: vec![] }))
                 }
