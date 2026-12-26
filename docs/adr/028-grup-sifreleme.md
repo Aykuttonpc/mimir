@@ -86,9 +86,14 @@ reddedilir. Gövde 128 baytın katına doldurulur.
 Anahtar yeniden kullanılmasın diye ilerlemiş durum, şifreli metin ağa
 çıkmadan diske yazılır. Arada çökerse o sıra numarası boşa gider.
 
-Alıcı commit'leri mesajlardan önce ister, ama her commit'i ancak o döneme ait
-mesajlar bittikten sonra uygular. Böylece kuyruktaki hiçbir mesaj okunmadan
-anahtarı silinmez. Ek pay olarak üç eski dönemin anahtarı tutulur.
+Alıcı önce grubun dönemini sorar, sonra mesaj kuyruğunu boşaltır, en son o döneme
+kadarki commit'leri uygular; kuyrukta daha yeni dönemin mesajı çıkarsa aradaki
+commit'leri o anda alır. Böylece kuyruktaki mesaj okunmadan anahtarı silinmez.
+Ek pay olarak üç eski dönemin anahtarı tutulur: gönderenin yeni cihazı onay
+beklerken grup üç dönemden fazla ilerlerse bekleyen mesaj okunamaz olur.
+
+Ayrılan kişinin ya da silinen cihazın yaprağı ağaçta durdukça sunucu mesajı
+`rekey_required` ile geri çevirir: yazan önce onu çıkarmak zorundadır.
 
 ### Üyelik
 
@@ -119,8 +124,10 @@ anahtarı verilir. Çıkarılan üye, çıkarılmadan önce teslim aldıkların�
   o an grupta olan cihazlara kuyruklanır.
 - Commit'i herkes sırayla işlemek zorundadır. Bu yüzden gruptaki bütün cihazlar
   o dönemi geçtiğini bildirene kadar, en çok 90 gün durur; 90 gün görünmeyen
-  cihaz zaten silinir. İçeriği sunucuya kapalıdır.
-- Welcome, hedef cihaz alınca silinir.
+  cihaz zaten silinir. İçeriği sunucuya kapalıdır. Commit'i gönderen cihaz da
+  ayrıca bildirir: yanıtı kaybolduysa kabul edildiğini o kayıttan öğrenir.
+- Welcome, hedef cihaz alınca silinir. Cihaz, ayrıldığı ya da bulunduğu dönemden
+  eski daveti kabul etmez; sunucu eskisini yeniden oynatarak grubu geri saramaz.
 
 ### Kopma ve durum kaybı
 
@@ -162,8 +169,24 @@ Geçişe kadar grupta "uçtan uca şifreli değil" yazar. Eski mesajlar yeniden
   çıkarana kadar anahtarı tutar; arayüz ağaçtaki üyeleri gösterdiğinden görünürdür.
 - Sunucu iki cihaza farklı commit gösterip grubu bölebilir. Bölünen taraflar
   birbirinin mesajını çözemez; sızıntı değil, kesintidir.
+- Şifreli grubun üyesi eski sürümlü yeni bir cihazla girerse o cihaz grubu
+  okuyamaz ve yazamaz; güncelleyince ve sahibi onaylayınca eklenir.
 - Çalışma belleğindeki anahtarlar silinirken üzeri yazılmaz.
 - iOS ve Android ARM, OpenMLS'in "derlenir ama resmî desteklenmez" listesinde.
+
+## Ölçüm
+
+50 cihazlı grup, masaüstü işlemcisi, disk için şifreleme dahil:
+
+| İş | Süre | Boy |
+|---|---|---|
+| Grubu kurma | 337 ms | commit 24 KB, davet 27 KB |
+| Davetle katılma | 172 ms | |
+| Mesaj yazma | 2,7 ms | kısa mesaj 472 B |
+| Mesaj okuma | 5,8 ms | |
+| Anahtar yenileme (kuruluştan hemen sonra) | 6,6 ms | commit 6,4 KB |
+| Anahtar yenileme (herkes bir kez yeniledikten sonra) | 7,8 ms | commit 1,2 KB |
+| Başkasının commit'ini uygulama | 13–17 ms | |
 
 ## Değerlendirilen seçenekler
 
@@ -177,8 +200,12 @@ Geçişe kadar grupta "uçtan uca şifreli değil" yazar. Eski mesajlar yeniden
 ## Dağıtım sırası
 
 1. Sunucu (yalnızca ekleyen göç). Eski istemciler etkilenmez, hiçbir grup hazır değildir.
+   Yeni istemci eski sunucuda da çalışır; gruplar düz kalır.
 2. İstemciler; anahtar paketi yükler ve şifreli grubu okur. Her platformda
    yayımlanan ilk MLS'li sürüm, o platformun en düşük şifreli grup sürümüdür.
+   PC ve iPhone çekirdeği (`desktop/core`), üyelik bildirimlerini ve şifreleme
+   durumunu gösteren ekranlar olmadan yayımlanmaz: paket yükleyen cihaz "hazır"
+   sayılır. Android kendi istemcisini yazana kadar Android'li gruplar düz kalır.
 3. Bütün üyeleri güncellenen grup hazır olur ve çevrilir. Grup grup ilerler;
    en düşük sürümü zorlamak gerekmez, ama geçişi hızlandırır.
 
