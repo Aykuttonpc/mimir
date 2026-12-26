@@ -96,7 +96,8 @@ pub enum CallEvent {
     SendDone { ticket: i64, outcome: SendOutcome },
     /// Her `Beat` eylemi bu dört sonuçtan biriyle kapanmalı; kapanmadan yenisi istenmez.
     BeatOk { ticket: i64, participants: Vec<Participant> },
-    /// Kira yenilendi ama kamera ya da ekran yeri yok (409).
+    /// Kira yenilendi ama kamera ya da ekran yeri yok (409); ya da `replaced`: hesap aramaya
+    /// başka cihazdan girmiş (404 gövdesindeki `error`).
     BeatRefused { ticket: i64, code: String },
     BeatFailed { ticket: i64 },
     /// Sunucu bu oturumu artık tanımıyor (404).
@@ -399,6 +400,9 @@ impl Core {
             CallEvent::BeatRefused { ticket, code } => {
                 if self.take_beat(ticket).is_none() {
                     return;
+                }
+                if code == "replaced" {
+                    return self.finish(CallAction::Replaced);
                 }
                 self.last_contact = now;
                 let changed = match code.as_str() {

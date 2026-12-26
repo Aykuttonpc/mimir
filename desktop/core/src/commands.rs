@@ -84,6 +84,7 @@ pub fn error_json(error: &Error) -> Value {
         Error::NoDevices => "noDevices",
         // Arama, yer dolu ile oturum düştü ayrımını koddan yapar.
         Error::Refused(_, code) if matches!(code.as_str(), "camera_full" | "screen_busy") => code,
+        Error::Refused(404, code) if code == "replaced" => code,
         Error::Refused(404, _) => "gone",
         _ => "other",
     };
@@ -96,4 +97,18 @@ fn arg<T: DeserializeOwned>(args: &Value, name: &str) -> Result<T> {
 
 fn out<T: Serialize>(value: T) -> Result<Value> {
     serde_json::to_value(value).map_err(|e| Error::Storage(e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn yeri_alinan_oturum_dusenden_ayrilir() {
+        let code = |status, code: &str| error_json(&Error::Refused(status, code.into()))["code"].clone();
+        assert_eq!(code(404, "replaced"), "replaced");
+        assert_eq!(code(404, ""), "gone");
+        assert_eq!(code(409, "camera_full"), "camera_full");
+        assert_eq!(code(409, "replaced"), "other");
+    }
 }

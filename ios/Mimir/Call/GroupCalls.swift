@@ -52,7 +52,7 @@ final class CoreCallServer: CallServer {
             return .alive(room?.participants ?? [])
         } catch let error as CoreError {
             switch error.code {
-            case "camera_full", "screen_busy": return .refused(code: error.code)
+            case "camera_full", "screen_busy", "replaced": return .refused(code: error.code)
             case "gone": return .gone
             default: return .failed
             }

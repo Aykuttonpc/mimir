@@ -180,6 +180,7 @@ final class GroupCallEngineTests: XCTestCase {
         let engine = await joined()
         let expected: [(BeatReply, CallEvent)] = [
             (.alive([]), .beatOk(ticket: 1, [])), (.refused(code: "camera_full"), .beatRefused(ticket: 1, code: "camera_full")),
+            (.refused(code: "replaced"), .beatRefused(ticket: 1, code: "replaced")),
             (.gone, .beatGone(ticket: 1)), (.failed, .beatFailed(ticket: 1)),
         ]
         for (reply, event) in expected {

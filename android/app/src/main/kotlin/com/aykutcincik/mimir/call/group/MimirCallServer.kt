@@ -14,6 +14,21 @@ import org.json.JSONTokener
 fun callState(body: String): List<Participant> =
     (JSONTokener(body).nextValue() as? JSONObject)?.let(GroupCallWire::participants) ?: emptyList()
 
+/** 404 yeniden katılmayı gerektirir; `replaced` ise katılmamayı: hesap aramaya başka cihazdan girmiştir. */
+fun beatReply(reply: ApiResult<String>): BeatReply = when (reply) {
+    is ApiResult.Success -> BeatReply.Alive(callState(reply.value))
+    is ApiResult.Error -> {
+        val code = reply.errorKey
+        when {
+            reply.code == 404 && code == "replaced" -> BeatReply.Refused(code)
+            reply.code == 404 -> BeatReply.Gone
+            reply.code == 409 && (code == "camera_full" || code == "screen_busy") -> BeatReply.Refused(code)
+            else -> BeatReply.Failed
+        }
+    }
+    is ApiResult.Failure -> BeatReply.Failed
+}
+
 /** Aramanın Mimir sunucusundaki yüzü. */
 class MimirCallServer(private val api: RoomApi, private val conversationId: String) : GroupCallServer {
     private val root = "api/groups/$conversationId/call"
@@ -33,18 +48,7 @@ class MimirCallServer(private val api: RoomApi, private val conversationId: Stri
 
     override suspend fun beat(session: String, muted: Boolean, camera: Boolean, screen: Boolean): BeatReply {
         val body = JSONObject().put("muted", muted).put("camera", camera).put("screen", screen).toString()
-        return when (val reply = api.send("PUT", "$root/$session", body)) {
-            is ApiResult.Success -> BeatReply.Alive(callState(reply.value))
-            is ApiResult.Error -> {
-                val code = reply.errorKey
-                when {
-                    reply.code == 404 -> BeatReply.Gone
-                    reply.code == 409 && (code == "camera_full" || code == "screen_busy") -> BeatReply.Refused(code)
-                    else -> BeatReply.Failed
-                }
-            }
-            is ApiResult.Failure -> BeatReply.Failed
-        }
+        return beatReply(api.send("PUT", "$root/$session", body))
     }
 
     override suspend fun leave(session: String) {
