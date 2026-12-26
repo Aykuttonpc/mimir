@@ -55,7 +55,15 @@ fn main() {
                 .unwrap()
                 .push(json!({ "type": "voice", "state": state }))
         };
-        let desk = Desk::new(client.clone(), Arc::new(Synthetic::new(shade)), notify).unwrap();
+        let mut devices = Synthetic::new(shade);
+        // Ölçüm için: MIMIR_PREVIEW_SCREEN=2560x1440
+        if let Some((w, h)) = std::env::var("MIMIR_PREVIEW_SCREEN")
+            .ok()
+            .and_then(|s| Some((s.split_once('x')?.0.parse().ok()?, s.split_once('x')?.1.parse().ok()?)))
+        {
+            devices.screen = (w, h, 15);
+        }
+        let desk = Desk::new(client.clone(), Arc::new(devices), notify).unwrap();
         Arc::new(Calls {
             desk,
             runtime: tokio::runtime::Runtime::new().unwrap(),
