@@ -401,3 +401,27 @@ fn grup_aramasi() {
     stop.store(true, Ordering::Relaxed);
     worker.join().unwrap();
 }
+
+/// Kötü niyetli bir üye ne grubu bozabilir ne de kuyruğu taşırabilir.
+#[test]
+#[ignore = "çalışan bir sunucu ister"]
+fn kuyruk_ve_zarf_sinirlari() {
+    let (ayse, burak) = (shared("ayse"), shared("burak"));
+    let group = json!({ "type": "Group", "name": "sınır", "memberIds": [id(&burak)] });
+    let (_, reply) = raw(&ayse, "POST", "api/conversations", group);
+    let path = format!("api/messages/{}", reply["id"].as_str().unwrap());
+
+    let (status, reply) = raw(&ayse, "POST", &path, json!({ "content": "mimir-e2ee:2:{}" }));
+    assert_eq!((status, reply["error"].as_str()), (400, Some("direct_envelope_in_group")));
+
+    for _ in 0..40 {
+        assert_eq!(raw(&ayse, "POST", &path, json!({ "content": "\"".repeat(64_000) })).0, 201);
+    }
+    let (_, page) = raw(&burak, "GET", "api/messages/pending?limit=500", Value::Null);
+    let page = page.as_array().unwrap();
+    assert!(!page.is_empty() && page.len() < 40, "sayfa boyutla sınırlanmalı: {}", page.len());
+    let last = page.last().unwrap()["seq"].as_i64().unwrap();
+    let (_, next) = raw(&burak, "GET", &format!("api/messages/pending?limit=5&after={last}"), Value::Null);
+    assert!(next.as_array().unwrap().iter().all(|r| r["seq"].as_i64().unwrap() > last));
+    assert_eq!(burak.sync().unwrap().received, 40);
+}
