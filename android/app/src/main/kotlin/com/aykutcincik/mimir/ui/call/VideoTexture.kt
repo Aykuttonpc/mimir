@@ -19,8 +19,8 @@ import java.util.concurrent.CountDownLatch
 @SuppressLint("ViewConstructor")
 class VideoTexture(context: Context, egl: EglBase.Context) : TextureView(context), TextureView.SurfaceTextureListener {
     private val renderer = EglRenderer("Mimir")
-    private var frameWidth = 0
-    private var frameHeight = 0
+    @Volatile private var frameWidth = 0
+    @Volatile private var frameHeight = 0
     private var released = false
 
     /** Karenin boyu değişince ana iş parçacığında çağrılır. */
@@ -57,6 +57,9 @@ class VideoTexture(context: Context, egl: EglBase.Context) : TextureView(context
             // Kanal bizden önce serbest bırakılmış olabilir.
             field?.let { runCatching { it.removeSink(sink) } }
             if (field != null) renderer.clearImage()
+            // Yeni kanal aynı boyda gelse de boyu yeniden bildirilsin.
+            frameWidth = 0
+            frameHeight = 0
             field = value
             value?.let { runCatching { it.addSink(sink) } }
         }

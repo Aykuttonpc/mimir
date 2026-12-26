@@ -99,6 +99,9 @@ android {
 
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("room-assets"))
 
+    // Kural sınamaları Android sınıfı çağırmaz; yalnızca yüklenmeleri hata vermesin.
+    testOptions { unitTests.isReturnDefaultValues = true }
+
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"

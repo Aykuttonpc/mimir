@@ -13,7 +13,7 @@ interface VideoFeed {
     fun stop()
 }
 
-private val main = Handler(Looper.getMainLooper())
+private val main by lazy { Handler(Looper.getMainLooper()) }
 
 /**
  * Ekranda çizilmiş olabilecek yerel (native) nesneleri serbest bırakır. Çizen taraf ana iş
