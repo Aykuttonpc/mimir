@@ -19,34 +19,60 @@
 .seat strong, .seat small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .seat small { color: var(--quiet); }
 .avatar { --hue: 0; position: relative; width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; font: 600 24px Georgia, "Noto Serif", serif; color: #fff; background: hsl(var(--hue) 45% 42%); border: 3px solid var(--bg); outline: 2px solid var(--glow); }
-.avatar span { position: absolute; right: -9px; bottom: -7px; display: grid; place-items: center; width: 25px; height: 25px; border-radius: 50%; background: var(--bg); color: var(--glow); font-size: 18px; }
+.avatar span { position: absolute; right: -9px; bottom: -7px; display: grid; place-items: center; width: 27px; height: 27px; border-radius: 50%; background: var(--bg); color: var(--glow); font-size: 18px; }
 .seat.speaking .avatar { animation: speak .7s ease-in-out infinite alternate; }
 .bubble { font-size: 13px; background: var(--raised); border: 1px solid var(--line); border-radius: 10px; padding: 3px 8px; overflow-wrap: anywhere; max-width: 100%; }
 .goal { display: flex; gap: 8px; width: min(440px, 100%); }
 .goal.ask { flex-wrap: wrap; align-items: center; justify-content: center; }
-.cheers { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
-.cheers button { font-size: 21px; border-radius: 99px; padding: 6px 11px; transition: transform .12s; }
-.cheers button:active { transform: scale(1.35); }
+.cheers { display: grid; grid-template-columns: repeat(6, auto); gap: 6px; justify-content: center; }
+.cheers button { font-size: 26px; line-height: 1; border-radius: 99px; padding: 6px 9px; transition: transform .16s cubic-bezier(.3, 1.6, .6, 1); }
+.cheers button:hover { transform: translateY(-3px); }
+.cheers button:active { transform: scale(1.25); }
 .sky { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 1; }
-.floating { position: absolute; bottom: 0; font-size: 34px; display: grid; justify-items: center; animation: float 3.2s ease-out forwards; }
-.floating small { font-size: 12px; color: var(--quiet); }
+.floating { position: absolute; bottom: 0; font-size: 48px; display: grid; justify-items: center; animation: float 3.4s ease-out forwards; }
+.floating canvas { width: 92px; height: 92px; }
+.floating small { font-size: 12px; padding: 1px 8px; border-radius: 99px; background: var(--raised); color: var(--text); }
+.floating small:empty { display: none; }
 .side { display: grid; gap: 12px; align-content: start; min-width: 0; }
 .side h3 { font-size: 15px; }
 .side h3:not(:first-child) { border-top: 1px solid var(--line); padding-top: 14px; }
+/* Kürsü: üç sütun da 3B sahnenin basamaklarıyla aynı yerde durur, tuval ödül satırını kaplar. */
+.podium { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: min(440px, 100%); margin: 0 auto; text-align: center; }
+.podium canvas { position: absolute; inset: 0 0 auto; width: 100%; aspect-ratio: 5.9 / 3; display: none; }
+.solid .podium canvas, .solid .champion canvas { display: block; }
+.solid .podium .prize > *, .solid .champion .prize img { visibility: hidden; }
+.place { display: grid; min-width: 0; padding: 0 4px; }
+.place strong, .place small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.place small { color: var(--quiet); font-variant-numeric: tabular-nums; min-height: 1.45em; }
+.podium .prize { aspect-ratio: 1.9667 / 3; margin: 0 -4px 6px; display: grid; grid-template-rows: 1fr auto; justify-items: center; align-items: end; }
+.podium .prize .glyph { font-size: clamp(40px, 4.5vw, 54px); }
+.podium b { width: calc(100% - 4px); display: grid; place-items: center; font: 600 22px Georgia, "Noto Serif", serif; background: linear-gradient(var(--raised), var(--panel)); border-top: 3px solid var(--metal); color: var(--metal); }
+.place1 { --metal: #b98a1f; }
+.place1 b { height: 62px; font-size: 32px; }
+.place2 { --metal: #75838e; }
+.place2 b { height: 40px; }
+.place3 { --metal: #a5673a; }
+.place3 b { height: 26px; font-size: 17px; }
+.empty strong { color: var(--quiet); font-weight: 400; }
+.champion { display: flex; align-items: center; gap: 12px; padding: 10px 14px 10px 8px; border-radius: 14px; background: var(--panel); }
+.champion .prize { position: relative; flex: none; width: 78px; height: 88px; display: grid; place-items: center; font-size: 44px; }
+.champion canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: none; }
+.champion p { color: var(--quiet); font-size: 14px; }
+.champion strong { display: block; color: var(--text); font: 600 18px Georgia, "Noto Serif", serif; }
 .race, .feed { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .racer { display: flex; align-items: baseline; gap: 8px; }
 .racer strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .race .me strong { font-weight: 700; }
 .rank { min-width: 1.5em; }
-.rank .glyph { font-size: 23px; }
+.rank svg { font-size: 23px; }
 .rank1 { color: #d9b34a; }
 .rank2 { color: #a9b7c0; }
 .rank3 { color: #c08457; }
 .icon-ates { color: #e8833a; }
 .streak { font-size: 13px; white-space: nowrap; }
 .total { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.lane { --at: 0; position: relative; height: 24px; border-bottom: 2px dashed var(--line); }
-.runner { position: absolute; bottom: -1px; left: calc(var(--at) * (100% - 24px)); font-size: 21px; line-height: 1; color: var(--quiet); transition: left 1.2s ease-out; }
+.lane { --at: 0; position: relative; height: 34px; border-bottom: 2px dashed var(--line); }
+.runner { position: absolute; bottom: -1px; left: calc(var(--at) * (100% - 39px)); font-size: 26px; line-height: 1; color: var(--quiet); transition: left 1.2s ease-out; }
 .runner.sailing { color: var(--glow); }
 .groupgoal { display: grid; gap: 6px; }
 .bar { --at: 0; height: 10px; border-radius: 99px; background: linear-gradient(var(--ok), var(--ok)) no-repeat 0 / calc(var(--at) * 100%) 100% var(--line); }
@@ -71,8 +97,18 @@
 @keyframes breathe { 50% { box-shadow: 0 0 34px color-mix(in srgb, var(--glow) 45%, transparent); } }
 @keyframes speak { to { box-shadow: 0 0 0 7px color-mix(in srgb, var(--ok) 55%, transparent); } }
 @keyframes arrive { from { transform: translateY(18px) scale(.8); opacity: 0; } }
-@keyframes float { to { transform: translateY(-420px) rotate(14deg); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .room *, .floating { animation-duration: .01s !important; transition: none !important; } }
+@keyframes float {
+  0% { transform: translateY(20px) scale(.3); opacity: 0; }
+  12% { transform: translateY(-50px) scale(1.12); opacity: 1; }
+  20% { transform: translateY(-80px) scale(1); }
+  75% { opacity: 1; }
+  100% { transform: translateY(-440px) scale(.9); opacity: 0; }
+}
+@keyframes rest { 0%, 90% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .room * { animation-duration: .01s !important; transition: none !important; }
+  .room .floating { bottom: 46%; animation: rest 2.6s steps(1) forwards !important; }
+}
 
 /* Telefon kabuğu */
 body.phone { overflow: auto; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }

@@ -21,7 +21,9 @@ const ICONS = {
 };
 
 function icon(name) {
-  return drawn(name, ICONS[name]);
+  // Resmi sunmayan bir kabukta (eski telefon sürümü) çizgi simge yerini tutar.
+  return el('img', { className: `icon-${name} glyph`, src: `odul/${name}.webp`, alt: '', draggable: false, decoding: 'sync',
+    on: { error: (e) => e.target.replaceWith(drawn(name, ICONS[name])) } });
 }
 
 function drawn(name, line) {
