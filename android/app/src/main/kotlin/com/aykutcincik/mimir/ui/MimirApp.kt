@@ -1,6 +1,5 @@
 package com.aykutcincik.mimir.ui
 
-import androidx.compose.foundation.layout.Column
 import com.aykutcincik.mimir.crypto.E2ee
 import com.aykutcincik.mimir.crypto.MessageBox
 import com.aykutcincik.mimir.data.SavedAuth
@@ -11,14 +10,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -39,8 +36,8 @@ import com.aykutcincik.mimir.data.DataStoreTokenStorage
 import com.aykutcincik.mimir.push.PushRegistrar
 import com.aykutcincik.mimir.realtime.RealtimeClient
 import com.aykutcincik.mimir.room.RoomHost
-import com.aykutcincik.mimir.ui.components.MimirBottomBar
 import com.aykutcincik.mimir.ui.components.MimirTab
+import com.aykutcincik.mimir.ui.components.MimirTabFrame
 import com.aykutcincik.mimir.util.VersionGate
 import kotlinx.coroutines.launch
 
@@ -372,74 +369,68 @@ private fun AuthedScaffold(
         MimirTab(AuthTab.Profile.name, "Profilim", Icons.Filled.Person),
     )
 
-    Scaffold(
-        bottomBar = {
-            MimirBottomBar(
-                tabs = tabs,
-                selectedKey = state.tab.name,
-                onSelect = { key ->
-                    val newTab = AuthTab.valueOf(key)
-                    if (newTab != state.tab) onUpdate(state.copy(tab = newTab))
-                },
-            )
+    MimirTabFrame(
+        tabs = tabs,
+        selectedKey = state.tab.name,
+        onSelect = { key ->
+            val newTab = AuthTab.valueOf(key)
+            if (newTab != state.tab) onUpdate(state.copy(tab = newTab))
         },
-    ) { padding ->
-        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            if (voice.active) {
-                ActiveCallBanner(voice) {
-                    scope.launch {
-                        val api = Apis.messaging(state.accessToken)
-                        val pomodoro = (api.getConversation(voice.conversationId) as? ApiResult.Success)?.value?.pomodoro ?: false
-                        api.close()
-                        onUpdate(state.copy(detail = AuthDetail.Room(voice.conversationId, voice.title, pomodoro)))
-                    }
+    ) {
+        if (voice.active) {
+            ActiveCallBanner(voice) {
+                scope.launch {
+                    val api = Apis.messaging(state.accessToken)
+                    val pomodoro = (api.getConversation(voice.conversationId) as? ApiResult.Success)?.value?.pomodoro ?: false
+                    api.close()
+                    onUpdate(state.copy(detail = AuthDetail.Room(voice.conversationId, voice.title, pomodoro)))
                 }
             }
-            if (ownDeviceWaiting) {
-                SecurityBanner(
-                    text = "Hesabına yeni bir cihaz eklendi. Sen değilsen hemen kaldır.",
-                    action = "İncele",
-                    onClick = { onUpdate(state.copy(detail = AuthDetail.Devices)) },
-                )
-            }
-            when (state.tab) {
-                AuthTab.Messages -> ChatListScreen(
-                    accessToken = state.accessToken,
-                    onOpenChat = { convId, displayName, isGroup ->
-                        onUpdate(state.copy(detail = AuthDetail.Chat(convId, displayName, isGroup)))
-                    },
-                    onNewChat = { onUpdate(state.copy(tab = AuthTab.Friends)) },
-                    currentUserId = state.userId,
-                )
-                AuthTab.Friends -> FriendsScreen(
-                    accessToken = state.accessToken,
-                    onAddFriend = { onUpdate(state.copy(detail = AuthDetail.AddFriend)) },
-                    onOpenChat = { peerId, peerUsername ->
-                        // DM idempotent — backend zaten varsa onu döner
-                        scope.launch {
-                            val msgApi = Apis.messaging(state.accessToken)
-                            when (val r = msgApi.createDm(peerId)) {
-                                is ApiResult.Success -> onUpdate(
-                                    state.copy(detail = AuthDetail.Chat(r.value.id, peerUsername, isGroup = false))
-                                )
-                                else -> {}
-                            }
+        }
+        if (ownDeviceWaiting) {
+            SecurityBanner(
+                text = "Hesabına yeni bir cihaz eklendi. Sen değilsen hemen kaldır.",
+                action = "İncele",
+                onClick = { onUpdate(state.copy(detail = AuthDetail.Devices)) },
+            )
+        }
+        when (state.tab) {
+            AuthTab.Messages -> ChatListScreen(
+                accessToken = state.accessToken,
+                onOpenChat = { convId, displayName, isGroup ->
+                    onUpdate(state.copy(detail = AuthDetail.Chat(convId, displayName, isGroup)))
+                },
+                onNewChat = { onUpdate(state.copy(tab = AuthTab.Friends)) },
+                currentUserId = state.userId,
+            )
+            AuthTab.Friends -> FriendsScreen(
+                accessToken = state.accessToken,
+                onAddFriend = { onUpdate(state.copy(detail = AuthDetail.AddFriend)) },
+                onOpenChat = { peerId, peerUsername ->
+                    // DM idempotent — backend zaten varsa onu döner
+                    scope.launch {
+                        val msgApi = Apis.messaging(state.accessToken)
+                        when (val r = msgApi.createDm(peerId)) {
+                            is ApiResult.Success -> onUpdate(
+                                state.copy(detail = AuthDetail.Chat(r.value.id, peerUsername, isGroup = false))
+                            )
+                            else -> {}
                         }
-                    },
-                    onNewGroup = { onUpdate(state.copy(detail = AuthDetail.NewGroup)) },
-                )
-                AuthTab.Requests -> FriendRequestsScreen(accessToken = state.accessToken)
-                AuthTab.Profile -> ProfileTab(
-                    accessToken = state.accessToken,
-                    isAdmin = state.isAdmin,
-                    onChangePassword = { onUpdate(state.copy(detail = AuthDetail.ChangePassword)) },
-                    onOpenDevices = { onUpdate(state.copy(detail = AuthDetail.Devices)) },
-                    onOpenAdmin = if (state.isAdmin) {
-                        { onUpdate(state.copy(detail = AuthDetail.Admin)) }
-                    } else null,
-                    onLogout = onLogout,
-                )
-            }
+                    }
+                },
+                onNewGroup = { onUpdate(state.copy(detail = AuthDetail.NewGroup)) },
+            )
+            AuthTab.Requests -> FriendRequestsScreen(accessToken = state.accessToken)
+            AuthTab.Profile -> ProfileTab(
+                accessToken = state.accessToken,
+                isAdmin = state.isAdmin,
+                onChangePassword = { onUpdate(state.copy(detail = AuthDetail.ChangePassword)) },
+                onOpenDevices = { onUpdate(state.copy(detail = AuthDetail.Devices)) },
+                onOpenAdmin = if (state.isAdmin) {
+                    { onUpdate(state.copy(detail = AuthDetail.Admin)) }
+                } else null,
+                onLogout = onLogout,
+            )
         }
     }
 }

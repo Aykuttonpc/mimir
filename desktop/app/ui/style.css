@@ -48,7 +48,7 @@ button.mic.off, button.mic.off:hover { background: var(--error); border-color: v
 .quiet { color: var(--quiet); }
 .error { color: var(--error); font-size: 13px; }
 .error:empty { display: none; }
-.avatar { --hue: 0; position: relative; width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; font: 600 24px var(--serif); color: #fff; background: hsl(var(--hue) 45% 34%); }
+.avatar { --hue: 0; position: relative; width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; font: 600 24px var(--serif); color: #fff; background: hsl(var(--hue) 45% 32%); }
 
 /* Giriş, güncelleme, sorun: kuyunun başı */
 .center { height: 100%; overflow-y: auto; display: grid; place-content: safe center; justify-items: center; gap: 16px; padding: 24px; text-align: center; }

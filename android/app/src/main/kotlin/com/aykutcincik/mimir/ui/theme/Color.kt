@@ -2,59 +2,74 @@ package com.aykutcincik.mimir.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Mimir brand palette — Norse mythology vibe (deep wisdom + rune amber).
-// Light = parchment cream + nordic blue. Dark = midnight rune + frost blue.
+// Değerler docs/gorsel-dil.md ile aynıdır; PC ve telefon tek görünüş taşır.
+// Material karşılığı: primary = su (bas), secondary = pirinç (buraya bak), tertiary = tamam,
+// surface = panel, surfaceVariant = raised, secondaryContainer = hover, tertiaryContainer = uyarı şeridi.
+internal class Palette(
+    val bg: Color,
+    val panel: Color,
+    val raised: Color,
+    val hover: Color,
+    val line: Color,
+    val edge: Color,
+    val text: Color,
+    val quiet: Color,
+    val primary: Color,
+    val onPrimary: Color,
+    val mine: Color,
+    val accent: Color,
+    val onAccent: Color,
+    val ok: Color,
+    val onOk: Color,
+    val error: Color,
+    val onError: Color,
+    val errorBg: Color,
+    val warnBg: Color,
+    val warnText: Color,
+)
 
-// ─── Light scheme ───
-val LightPrimary       = Color(0xFF1E3A5F)   // deep nordic blue
-val LightOnPrimary     = Color(0xFFFFFFFF)
-val LightPrimaryContainer   = Color(0xFFD4E2F4)
-val LightOnPrimaryContainer = Color(0xFF0A1F3D)
+internal val DarkPalette = Palette(
+    bg = Color(0xFF0D1319),
+    panel = Color(0xFF131B23),
+    raised = Color(0xFF1B2530),
+    hover = Color(0xFF253241),
+    line = Color(0xFF293542),
+    edge = Color(0xFF61738A),
+    text = Color(0xFFECE6D8),
+    quiet = Color(0xFFA9A598),
+    primary = Color(0xFF8FBBE6),
+    onPrimary = Color(0xFF06213C),
+    mine = Color(0xFF1F3D5E),
+    accent = Color(0xFFE5C07B),
+    onAccent = Color(0xFF2A1D05),
+    ok = Color(0xFF8FCAA5),
+    onOk = Color(0xFF0D1319),
+    error = Color(0xFFF49A92),
+    onError = Color(0xFF0D1319),
+    errorBg = Color(0xFF5A1F1B),
+    warnBg = Color(0xFF4A3617),
+    warnText = Color(0xFFF7E6C4),
+)
 
-val LightSecondary     = Color(0xFFB08544)   // rune amber
-val LightOnSecondary   = Color(0xFFFFFFFF)
-val LightSecondaryContainer   = Color(0xFFF5E5C7)
-val LightOnSecondaryContainer = Color(0xFF3D2A0A)
-
-val LightTertiary      = Color(0xFFA05A2C)   // ember copper
-val LightOnTertiary    = Color(0xFFFFFFFF)
-val LightTertiaryContainer   = Color(0xFFFFDBC4)
-val LightOnTertiaryContainer = Color(0xFF3D1A00)
-
-val LightBackground    = Color(0xFFFAF7F0)   // parchment cream
-val LightOnBackground  = Color(0xFF1A1A1F)
-val LightSurface       = Color(0xFFFFFDF7)
-val LightOnSurface     = Color(0xFF1A1A1F)
-val LightSurfaceVariant   = Color(0xFFE5DFD3)
-val LightOnSurfaceVariant = Color(0xFF49443A)
-
-val LightOutline       = Color(0xFF7B7466)
-val LightError         = Color(0xFFB3261E)
-val LightOnError       = Color(0xFFFFFFFF)
-
-// ─── Dark scheme ───
-val DarkPrimary        = Color(0xFF8FB4DC)   // frost blue
-val DarkOnPrimary      = Color(0xFF002747)
-val DarkPrimaryContainer   = Color(0xFF1E3A5F)
-val DarkOnPrimaryContainer = Color(0xFFD4E2F4)
-
-val DarkSecondary      = Color(0xFFE5C589)   // warm amber
-val DarkOnSecondary    = Color(0xFF3D2A0A)
-val DarkSecondaryContainer   = Color(0xFF5C421C)
-val DarkOnSecondaryContainer = Color(0xFFF5E5C7)
-
-val DarkTertiary       = Color(0xFFFFB68A)   // ember glow
-val DarkOnTertiary     = Color(0xFF3D1A00)
-val DarkTertiaryContainer   = Color(0xFF6B3814)
-val DarkOnTertiaryContainer = Color(0xFFFFDBC4)
-
-val DarkBackground     = Color(0xFF0F1419)   // midnight rune
-val DarkOnBackground   = Color(0xFFE6E1D5)
-val DarkSurface        = Color(0xFF161B22)
-val DarkOnSurface      = Color(0xFFE6E1D5)
-val DarkSurfaceVariant   = Color(0xFF2A2D33)
-val DarkOnSurfaceVariant = Color(0xFFCAC4B5)
-
-val DarkOutline        = Color(0xFF8E887A)
-val DarkError          = Color(0xFFF2B8B5)
-val DarkOnError        = Color(0xFF601410)
+internal val LightPalette = Palette(
+    bg = Color(0xFFF8F4EA),
+    panel = Color(0xFFEFE8D9),
+    raised = Color(0xFFFFFDF8),
+    hover = Color(0xFFE6DCC7),
+    line = Color(0xFFDBD0BA),
+    edge = Color(0xFF8A7F68),
+    text = Color(0xFF1B1D22),
+    quiet = Color(0xFF5F5747),
+    primary = Color(0xFF1F4468),
+    onPrimary = Color(0xFFFFFFFF),
+    mine = Color(0xFFD3E2F1),
+    accent = Color(0xFF7A5216),
+    onAccent = Color(0xFFFFFFFF),
+    ok = Color(0xFF28603F),
+    onOk = Color(0xFFFFFFFF),
+    error = Color(0xFFA3271F),
+    onError = Color(0xFFFFFFFF),
+    errorBg = Color(0xFFF6D9D3),
+    warnBg = Color(0xFFF4E2BD),
+    warnText = Color(0xFF3D2A0A),
+)

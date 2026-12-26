@@ -273,7 +273,7 @@ extension RoomHost {
     /// Derleme denetimi: sayfa açılıyor ve ses için gerekenler var mı?
     func check() async {
         _ = page()
-        for _ in 0..<40 where !ready { try? await Task.sleep(for: .milliseconds(250)) }
+        for _ in 0..<360 where !ready { try? await Task.sleep(for: .milliseconds(250)) }
         let script = """
             const picture = new Image();
             picture.src = "odul/goz.webp";
