@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -443,7 +444,7 @@ private fun PendingUserRow(
             )
             Spacer(Modifier.height(8.dp))
             Row {
-                Button(
+                OutlinedButton(
                     onClick = onApprove,
                     enabled = !isProcessing,
                     shape = MaterialTheme.shapes.medium,
@@ -457,6 +458,7 @@ private fun PendingUserRow(
                     onClick = onReject,
                     enabled = !isProcessing,
                     shape = MaterialTheme.shapes.medium,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                     modifier = Modifier.padding(start = 8.dp).fillMaxWidth(),
                 ) {
                     Text("Reddet")

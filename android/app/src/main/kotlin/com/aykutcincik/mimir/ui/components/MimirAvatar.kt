@@ -25,7 +25,7 @@ private fun avatarColor(name: String): Color {
         hue = (hue * 31 + point) % 360
         i += Character.charCount(point)
     }
-    return Color.hsl(hue.toFloat(), 0.45f, 0.34f)
+    return Color.hsl(hue.toFloat(), 0.45f, 0.32f)
 }
 
 /**
