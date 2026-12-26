@@ -33,7 +33,22 @@
       <label>Parola <input id="login-pass" type="password" autocomplete="current-password" required></label>
       <p id="login-error" class="error" role="alert"></p>
       <button class="primary" id="login-go">Giriş yap</button>
+      <button type="button" class="link" id="to-reset">Şifremi unuttum</button>
       <button type="button" class="link" id="to-register">Hesabın yok mu? Davet koduyla kayıt ol</button>
+    </form>
+    <form id="reset-form" hidden>
+      <h1 class="mark">Şifre yenile</h1>
+      <p id="reset-note" class="quiet"></p>
+      <label>Kullanıcı adı ya da e-posta <input id="reset-user" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="254" required></label>
+      <fieldset id="reset-second" hidden disabled>
+        <label>E-postadaki kod <input id="reset-code" autocomplete="one-time-code" inputmode="numeric" maxlength="20" required></label>
+        <label>Yeni parola (en az 8 karakter) <input id="reset-pass" type="password" autocomplete="new-password" minlength="8" maxlength="72" required></label>
+        <label>Yeni parola, tekrar <input id="reset-again" type="password" autocomplete="new-password" required></label>
+      </fieldset>
+      <p id="reset-error" class="error" role="alert"></p>
+      <button class="primary" id="reset-go"></button>
+      <button type="button" class="link" id="reset-resend" hidden>Kod gelmedi, yeniden gönder</button>
+      <button type="button" class="link" id="reset-back">Giriş ekranına dön</button>
     </form>
     <form id="register-form" hidden>
       <h1 class="mark">Hesap aç</h1>

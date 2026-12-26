@@ -7,6 +7,7 @@ final class Session: ObservableObject {
             guard let me, let opened else { return }
             RoomHost.shared.bind(core: opened, userId: me.id)
             GroupCalls.shared.bind(core: opened, userId: me.id)
+            Push.shared.bind(core: opened)
         }
     }
     @Published private(set) var isRestoring = true
@@ -69,6 +70,7 @@ final class Session: ObservableObject {
     func logout() async throws {
         await GroupCalls.shared.signOut()
         RoomHost.shared.signOut()
+        await Push.shared.signOut()
         try await core.run("logout")
         me = nil
         blocked = []
@@ -88,12 +90,14 @@ final class Session: ObservableObject {
             offline = nil
             isOutdated = false
             RoomHost.shared.online()
+            Push.shared.send()
             GroupCalls.shared.online()
         case .upgradeRequired: isOutdated = true
         case .offline(let message): offline = message
         case .signedOut:
             me = nil
             RoomHost.shared.signOut()
+            Push.shared.forget()
             Task { await GroupCalls.shared.signOut() }
         case .room(let event): RoomHost.shared.receive(event)
         case .call(let event):

@@ -62,12 +62,13 @@ main.center, #empty { background: radial-gradient(ellipse 60% 46% at 50% 24%, va
 @media (max-height: 760px) { main:has(#register-form:not([hidden])) .well { width: 56px; height: 56px; } #register-form { gap: 11px; } main:has(#register-form:not([hidden])) { gap: 10px; } }
 @media (max-height: 520px) { main .well { display: none; } }
 
-#login-form, #register-form { width: min(350px, 90vw); display: grid; gap: 16px; }
-#login-form > p, #register-form > p { margin-top: -8px; }
-#login-form label, #register-form label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; text-align: left; }
-#login-form input, #register-form input { font-size: 15px; font-weight: 400; }
-#login-form .primary, #register-form .primary { min-height: 42px; }
-#login-form .link, #register-form .link { justify-self: center; font-size: 13px; }
+#login-form, #register-form, #reset-form { width: min(350px, 90vw); display: grid; gap: 16px; }
+#login-form > p, #register-form > p, #reset-form > p { margin-top: -8px; }
+#login-form label, #register-form label, #reset-form label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; text-align: left; }
+#login-form input, #register-form input, #reset-form input { font-size: 15px; font-weight: 400; }
+#login-form .primary, #register-form .primary, #reset-form .primary { min-height: 42px; }
+#reset-form fieldset { display: grid; gap: 16px; border: 0; padding: 0; margin: 0; min-width: 0; }
+#login-form .link, #register-form .link, #reset-form .link { justify-self: center; font-size: 13px; }
 
 #app { height: 100%; display: grid; grid-template-columns: minmax(230px, 304px) 1fr; }
 aside { background: var(--panel); display: flex; flex-direction: column; gap: 12px; padding: 14px 12px 12px; min-height: 0; }

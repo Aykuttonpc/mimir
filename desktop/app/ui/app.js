@@ -97,6 +97,7 @@ $('login-form').addEventListener('submit', async (event) => {
 function registering(on) {
   $('login-form').hidden = on;
   $('register-form').hidden = !on;
+  $('reset-form').hidden = true;
   $(on ? 'register-invite' : 'login-user').focus();
 }
 $('to-register').addEventListener('click', () => registering(true));
@@ -121,6 +122,64 @@ $('register-form').addEventListener('submit', async (event) => {
   } finally {
     $('register-go').disabled = false;
   }
+});
+
+const RESET_NOTE = 'Hesabını yaz, e-postana 15 dakika geçerli bir kod gönderelim. Doğrulama e-postası ulaşmadıysa da bu yolu kullan.';
+
+function resetStep(second) {
+  $('reset-second').hidden = !second;
+  $('reset-second').disabled = !second;
+  $('reset-resend').hidden = !second;
+  $('reset-user').readOnly = second;
+  $('reset-go').textContent = second ? 'Parolayı yenile' : 'Kod gönder';
+  $('reset-note').textContent = second
+    ? 'Bu hesap varsa e-postasına 8 haneli bir kod gitti. Gelmediyse istenmeyen posta klasörüne de bak.' : RESET_NOTE;
+  $('reset-error').textContent = '';
+  $(second ? 'reset-code' : 'reset-user').focus();
+}
+$('to-reset').addEventListener('click', () => {
+  $('login-form').hidden = true;
+  $('reset-form').hidden = false;
+  $('reset-form').reset();
+  $('reset-user').value = $('login-user').value;
+  resetStep(false);
+});
+$('reset-back').addEventListener('click', () => { $('reset-form').reset(); registering(false); });
+
+/** İki düğme de aynı anda kilitlenir; kod istemek öncekini geçersiz kılar. */
+async function resetting(work) {
+  $('reset-go').disabled = $('reset-resend').disabled = true;
+  $('reset-error').textContent = '';
+  try {
+    await work();
+  } catch (e) {
+    $('reset-error').textContent = message(e);
+  } finally {
+    $('reset-go').disabled = $('reset-resend').disabled = false;
+  }
+}
+const requestCode = () => resetting(async () => {
+  await call('forgotPassword', { account: $('reset-user').value });
+  $('reset-code').value = '';
+  resetStep(true);
+});
+$('reset-resend').addEventListener('click', requestCode);
+
+$('reset-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  if ($('reset-second').hidden) return requestCode();
+  if ($('reset-pass').value !== $('reset-again').value) { $('reset-error').textContent = 'Parolalar aynı değil.'; return; }
+  return resetting(async () => {
+    const account = $('reset-user').value.trim();
+    const status = await call('resetPassword', { account, code: $('reset-code').value, password: $('reset-pass').value });
+    $('reset-form').reset();
+    registering(false);
+    $('login-user').value = account;
+    $('login-note').textContent = status === 'Active'
+      ? 'Parolan yenilendi. Yeni parolanla gir.'
+      : 'Parolan yenilendi, e-postan doğrulandı. Yönetici onaylayınca buradan girebilirsin.';
+    $('login-pass').focus();
+  });
 });
 
 $('problem-reset').addEventListener('click', () => {

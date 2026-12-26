@@ -65,6 +65,7 @@ sealed interface Screen {
     data class ForceUpdate(val current: String, val min: String, val downloadUrl: String) : Screen
     data object Login : Screen
     data object Register : Screen
+    data object ResetPassword : Screen
     data class EmailSent(val email: String) : Screen
     data class Pending(val username: String) : Screen
     data class Authed(
@@ -204,7 +205,9 @@ fun MimirApp() {
             },
             onAccountPending = { username -> screen = Screen.Pending(username) },
             onGoToRegister = { screen = Screen.Register },
+            onForgotPassword = { screen = Screen.ResetPassword },
         )
+        is Screen.ResetPassword -> ResetPasswordScreen(onBack = { screen = Screen.Login })
         is Screen.Register -> RegisterScreen(
             onRegistered = { email -> screen = Screen.EmailSent(email) },
             onBackToLogin = { screen = Screen.Login },

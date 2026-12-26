@@ -100,7 +100,9 @@ builder.Services.AddScoped<Mimir.Api.Services.Conversations.IConversationService
     Mimir.Api.Services.Conversations.ConversationService>();
 
 // FCM push (ADR-017) — signal-only. Singleton, eager-resolved aşağıda.
-builder.Services.AddSingleton<IPushDispatcher, FcmDispatcher>();
+builder.Services.AddSingleton<FcmDispatcher>();
+builder.Services.AddSingleton<ApnsDispatcher>();
+builder.Services.AddSingleton<IPushDispatcher, PushFanout>();
 
 // Presence tracker (Sprint #11) — in-memory, single-instance MVP. Multi-replica → Redis.
 builder.Services.AddSingleton<PresenceTracker>();

@@ -5,6 +5,7 @@ name: iOS TestFlight
 #   ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (App Store Connect API anahtarı, .p8 içeriği)
 # İsteğe bağlı depo değişkeni: IOS_EKRAN_PAYLASIMI=acik, iPhone ekran paylaşımı uzantısını pakete koyar.
 # Önce Apple hesabında App Group ve uzantının kimliği açılmış olmalı.
+# İsteğe bağlı depo değişkeni: IOS_BILDIRIM=acik, bildirim yetkisini ekler; Apple'da kimliğin Push yetkisi açık olmalı.
 on:
   push:
     branches: [main]
@@ -80,14 +81,24 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             CURRENT_PROJECT_VERSION=${{ github.run_number }} | tail -n 200
 
-      # İmzasız arşivde yetkiler yazılı değildir; dışa aktarım App Group'u bu geçici imzadan okur
-      - name: Keep app group entitlement
-        if: vars.IOS_EKRAN_PAYLASIMI == 'acik'
+      # İmzasız arşivde yetkiler yazılı değildir; dışa aktarım onları bu geçici imzadan okur
+      - name: Keep entitlements
+        if: vars.IOS_EKRAN_PAYLASIMI == 'acik' || vars.IOS_BILDIRIM == 'acik'
+        env:
+          EKRAN: ${{ vars.IOS_EKRAN_PAYLASIMI }}
+          BILDIRIM: ${{ vars.IOS_BILDIRIM }}
         run: |
+          set -e
           app="$RUNNER_TEMP/Mimir.xcarchive/Products/Applications/Mimir.app"
-          for part in "$app/PlugIns/MimirEkran.appex" "$app"; do
-            codesign --force --sign - --entitlements Ekran/Ekran.entitlements "$part"
-          done
+          yetki="$RUNNER_TEMP/Mimir.entitlements"
+          if [ "$EKRAN" = acik ]; then
+            cp Ekran/Ekran.entitlements "$yetki"
+            codesign --force --sign - --entitlements Ekran/Ekran.entitlements "$app/PlugIns/MimirEkran.appex"
+          else
+            plutil -create xml1 "$yetki"
+          fi
+          if [ "$BILDIRIM" = acik ]; then plutil -insert aps-environment -string production "$yetki"; fi
+          codesign --force --sign - --entitlements "$yetki" "$app"
 
       - name: Upload to TestFlight
         env:

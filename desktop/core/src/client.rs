@@ -268,6 +268,14 @@ impl Client {
         self.api.register(invite.trim(), email.trim(), username.trim(), password)
     }
 
+    pub fn forgot_password(&self, account: &str) -> Result<()> {
+        self.api.forgot_password(account.trim())
+    }
+
+    pub fn reset_password(&self, account: &str, code: &str, new: &str) -> Result<String> {
+        self.api.reset_password(account.trim(), code.trim(), new)
+    }
+
     pub fn login(&self, username: &str, password: &str) -> Result<Me> {
         self.api.login(username.trim(), password)?;
         let me: Me = self.api.call("GET", "api/me", None)?;
@@ -816,6 +824,15 @@ impl Client {
         let username = self.session()?.me.username.clone();
         self.api.send("POST", "api/auth/change-password", Some(json!({ "currentPassword": current, "newPassword": new })))?;
         self.api.login(&username, new)
+    }
+
+    /// Telefonun bildirim adresini bu hesaba bağlar.
+    pub fn register_push(&self, token: &str, platform: &str) -> Result<()> {
+        self.api.send("POST", "api/me/devices", Some(json!({ "fcmToken": token, "platform": platform }))).map(|_| ())
+    }
+
+    pub fn unregister_push(&self, token: &str) -> Result<()> {
+        self.api.send("DELETE", &format!("api/me/devices/{token}"), None).map(|_| ())
     }
 
     pub fn friend_requests(&self) -> Result<Vec<FriendRequest>> {

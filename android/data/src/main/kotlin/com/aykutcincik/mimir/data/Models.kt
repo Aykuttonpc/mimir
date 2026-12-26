@@ -48,6 +48,23 @@ data class VerifyEmailResponse(
 )
 
 @Serializable
+data class ForgotPasswordRequest(
+    @SerialName("usernameOrEmail") val usernameOrEmail: String,
+)
+
+@Serializable
+data class ResetPasswordRequest(
+    @SerialName("usernameOrEmail") val usernameOrEmail: String,
+    @SerialName("code") val code: String,
+    @SerialName("newPassword") val newPassword: String,
+)
+
+@Serializable
+data class ResetPasswordResponse(
+    @SerialName("status") val status: String,
+)
+
+@Serializable
 data class ChangePasswordRequest(
     @SerialName("currentPassword") val currentPassword: String,
     @SerialName("newPassword") val newPassword: String,

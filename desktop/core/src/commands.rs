@@ -13,6 +13,10 @@ pub fn dispatch(client: &Client, command: &str, args: &Value) -> Result<Value> {
         "account" => out(client.me()),
         "login" => out(client.login(&text("username")?, &text("password")?)?),
         "register" => out(client.register(&text("invite")?, &text("email")?, &text("username")?, &text("password")?)?),
+        "registerPush" => out(client.register_push(&text("token")?, &text("platform")?)?),
+        "unregisterPush" => out(client.unregister_push(&text("token")?)?),
+        "forgotPassword" => out(client.forgot_password(&text("account")?)?),
+        "resetPassword" => out(client.reset_password(&text("account")?, &text("code")?, &text("password")?)?),
         "logout" => out(client.logout()?),
         "conversations" => out(client.conversations()?),
         "refreshConversations" => {

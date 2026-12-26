@@ -179,6 +179,8 @@ fn yonetici_davet_eder_ve_uye_onaylar() {
     assert!(admin.register("yanlis-kod", &email, &name, &password).is_err());
     admin.register(&format!(" {} ", invite.token), &email, &name, &password).unwrap();
     assert!(admin.register(&invite.token, &email, &name, &password).is_err(), "davet tek kullanımlık");
+    admin.forgot_password(&name).unwrap();
+    assert!(admin.reset_password(&name, "yanlis", &password).unwrap_err().to_string().contains("Kod geçersiz"));
     let used = admin.invitations().unwrap();
     assert_eq!((used[0].status.as_str(), used[0].redeemed_by.as_deref()), ("Used", Some(name.as_str())));
 
