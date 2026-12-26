@@ -141,7 +141,14 @@ fn grup_aramasi_uctan_uca() {
     let second = Person::new(names[4], devices(4));
     second.join(&group).unwrap();
     until("ilk cihaz çekildi", SOON, || (people[4].engine.state()["status"] == "replaced").then_some(()));
-    until("ikinci cihaz bağlandı", SOON, || (second.engine.report().len() == 4).then_some(()));
+    // Eski cihaz onaylamadan ötekiler yeni cihaza bağlanmaz: sunucu hesaba cihaz ekleyip aramaya giremesin.
+    std::thread::sleep(Duration::from_secs(5));
+    assert!(second.engine.report().is_empty(), "onaysız cihaz bağlandı");
+    let own = people[4].client.security(&people[4].client.me().unwrap().id).unwrap();
+    let new = own.devices.iter().find(|d| !d.trusted).expect("onay bekleyen cihaz");
+    people[4].client.approve_own_device(&new.device_id, &new.curve25519).unwrap();
+    // Cihaz listesi en çok dakikada bir yenilenir; üstüne bir teklif denemesi daha sürebilir.
+    until("ikinci cihaz bağlandı", Duration::from_secs(90), || (second.engine.report().len() == 4).then_some(()));
     let taken = session(&second.engine);
     std::thread::sleep(Duration::from_secs(20));
     assert_eq!(session(&second.engine), taken, "iki cihaz birbirini atıyor");

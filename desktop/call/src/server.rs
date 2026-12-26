@@ -43,6 +43,7 @@ impl Server for Group {
     fn beat(&self, session: &str, muted: bool, camera: bool, screen: bool) -> BeatReply {
         match self.client.beat_call(&self.conversation, session, muted, camera, screen) {
             Ok(state) => BeatReply::Ok(participants(&state)),
+            Err(Error::Refused(404, code)) if code == "replaced" => BeatReply::Refused(code),
             Err(Error::Refused(404, _)) => BeatReply::Gone,
             Err(Error::Refused(409, code)) => BeatReply::Refused(code),
             Err(_) => BeatReply::Failed,

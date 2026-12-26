@@ -389,6 +389,13 @@ fn another_device_of_ours_takes_over_for_good() {
     let (ticket, ..) = beat(&core.handle(CallEvent::Tick, 17_000)).unwrap();
     let out = core.handle(CallEvent::BeatGone { ticket }, 17_100);
     assert_eq!(out.last(), Some(&CallAction::Rejoin { muted: false }));
+
+    // Çevrimdışıyken yeri alınan cihaz listeyi görmeden sorar.
+    let (core, link) = connected();
+    let (ticket, ..) = beat(&core.handle(CallEvent::Tick, 17_000)).unwrap();
+    let out = core.handle(CallEvent::BeatRefused { ticket, code: "replaced".into() }, 17_100);
+    assert!(out.contains(&CallAction::CloseLink { link }));
+    assert_eq!(out.last(), Some(&CallAction::Replaced));
 }
 
 #[test]
