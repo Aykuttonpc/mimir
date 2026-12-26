@@ -1,6 +1,6 @@
 //! Arama kalitesi ölçümü: gerçek motor, üretilmiş ses ve görüntü, sanal ağda bozulan hatlar (Linux).
 //! Kısa kip: `cargo test -p mimir-call --test quality`. Uzun kip: `... -- --ignored uzun`, ortam
-//! değişkenleri KALITE (senaryo adında aranacak metin), MIMIR_COTURN (coturn kök dizini).
+//! değişkenleri KALITE (senaryo adında aranacak metin), KALITE_TUR (yineleme), MIMIR_COTURN (coturn kök dizini).
 #![cfg(target_os = "linux")]
 #![allow(dead_code)]
 
@@ -14,6 +14,8 @@ mod frame;
 mod hub;
 #[path = "../../src/media.rs"]
 mod media;
+#[path = "../../src/route.rs"]
+mod route;
 #[path = "../../src/server.rs"]
 mod server;
 
@@ -43,6 +45,17 @@ struct Phase {
     measure: u64,
 }
 
+/// 1. kişinin ağında ikinci evrenin başında olan.
+#[derive(Clone, Copy)]
+enum Switch {
+    /// Başka adresli karta geçer; motor değişimi kendisi fark etmeli.
+    Unnoticed,
+    /// Aynısı, motora anında haber verilerek: ulaşılabilecek en iyi süre.
+    Told,
+    /// Kart bu kadar saniye kapanır, aynı adresle döner; ölçüm dönüşte başlar.
+    Blink(u64),
+}
+
 struct Scenario {
     name: String,
     people: usize,
@@ -50,8 +63,7 @@ struct Scenario {
     screen: bool,
     relay: bool,
     muted: bool,
-    /// Ağ değişir; değer, uygulamanın motora haber verip vermediğidir.
-    switch: Option<bool>,
+    switch: Option<Switch>,
     phases: Vec<Phase>,
 }
 
@@ -277,10 +289,11 @@ fn play(scenario: &Scenario) -> Vec<Result> {
         if n > 0 {
             match scenario.switch {
                 // Karşıdaki 1. kişi başka ağa geçer: ölçülen, onun sesinin geri gelme süresi.
-                Some(told) => {
+                Some(Switch::Blink(seconds)) => room.net.blink(1, Duration::from_secs(seconds)),
+                Some(change) => {
                     room.net.plug(1, "b", false);
                     room.net.unplug(1, "a");
-                    if told {
+                    if matches!(change, Switch::Told) {
                         room.people[1].engine.network_changed();
                     }
                 }
@@ -329,9 +342,14 @@ fn scenarios() -> Vec<Scenario> {
         Phase { name: "sonra", line: wide, skip: 5, measure: 10 },
     ];
     all.push(drop);
-    for told in [false, true] {
-        let mut switch = Scenario::new(if told { "ag-degisimi-haberli" } else { "ag-degisimi-habersiz" }, clean);
-        switch.switch = Some(told);
+    for (name, change) in [
+        ("ag-degisimi-kendi", Switch::Unnoticed),
+        ("ag-degisimi-haberli", Switch::Told),
+        ("kisa-kopma2", Switch::Blink(2)),
+        ("kisa-kopma8", Switch::Blink(8)),
+    ] {
+        let mut switch = Scenario::new(name, clean);
+        switch.switch = Some(change);
         switch.phases.push(Phase { name: "gecis", line: clean, skip: 0, measure: 25 });
         all.push(switch);
     }
@@ -355,6 +373,46 @@ fn scenarios() -> Vec<Scenario> {
     all
 }
 
+/// Yaklaşık bir dakika. Sınırlar ölçülenin epey üstünde: yavaş makinede de yalnız gerçek gerileme düşürsün.
+#[test]
+fn kisa_olcum() {
+    if !net::enter("kisa_olcum") {
+        return;
+    }
+    let clean = Line { delay_ms: 15, jitter_ms: 2, ..Default::default() };
+    let lossy = Line { loss: 5.0, delay_ms: 30, jitter_ms: 5, ..clean };
+    let mut calls = Scenario::new("kisa", clean);
+    calls.phases = vec![
+        Phase { name: "temiz", line: clean, skip: 5, measure: 6 },
+        Phase { name: "kayip5", line: lossy, skip: 3, measure: 10 },
+        Phase { name: "dar300", line: Line { up_kbit: 300, ..clean }, skip: 10, measure: 8 },
+    ];
+    let steady = play(&calls);
+    let mut calls = Scenario::new("kisa", clean);
+    calls.switch = Some(Switch::Unnoticed);
+    calls.phases = vec![Phase { name: "ag", line: clean, skip: 3, measure: 2 }, Phase { name: "gecis", line: clean, skip: 0, measure: 10 }];
+    let moved = play(&calls);
+
+    let mut wrong = Vec::new();
+    let mut check = |result: &Result, what: &str, value: f64, limit: f64| {
+        if value > limit {
+            wrong.push(format!("{}: {what} {value:.1}, sınır {limit}", result.name));
+        }
+    };
+    let (clean, lossy, narrow, moved) = (&steady[0], &steady[1], &steady[2], &moved[1]);
+    check(clean, "ses gecikmesi (ms)", clean.voice.late_p95, 300.0);
+    check(clean, "duyulmayan konuşma (%)", clean.voice.holes, 3.0);
+    check(clean, "donuk kamera (%)", clean.camera.stuck, 10.0);
+    check(clean, "ilk ses (ms)", clean.first_voice_ms, 4000.0);
+    check(lossy, "gizlenen ses (%)", lossy.concealed, 8.0);
+    check(lossy, "duyulmayan konuşma (%)", lossy.voice.holes, 6.0);
+    // Bant yetmeyince görüntü bozulabilir, konuşma sürmeli.
+    check(narrow, "duyulmayan konuşma (%)", narrow.voice.holes, 6.0);
+    check(narrow, "ses gecikmesi (ms)", narrow.voice.late_p50, 900.0);
+    check(moved, "ağ değişince ses boşluğu (ms)", moved.voice.longest_ms, 2500.0);
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 #[test]
 #[ignore = "uzun ölçüm; elle çalıştırılır"]
 fn uzun_olcum() {
@@ -363,7 +421,10 @@ fn uzun_olcum() {
     }
     let wanted = std::env::var("KALITE").unwrap_or_default();
     let wanted: Vec<&str> = wanted.split(',').collect();
-    for scenario in scenarios().iter().filter(|s| wanted.iter().any(|w| s.name.contains(w))) {
-        play(scenario);
+    let rounds = std::env::var("KALITE_TUR").ok().and_then(|n| n.parse().ok()).unwrap_or(1);
+    for _ in 0..rounds {
+        for scenario in scenarios().iter().filter(|s| wanted.iter().any(|w| s.name.contains(w))) {
+            play(scenario);
+        }
     }
 }

@@ -122,7 +122,23 @@ impl Net {
         run(&format!("ip -n p{index} link set {own} up"));
         if alone {
             run(&format!("ip -n p{index} route add default via 10.9.{}.1", 100 + index));
+        } else {
+            self.lead_out(index, card);
         }
+    }
+
+    /// Motor ağ değişimini dışarı çıkan yolun adresinden anlar; yol olmadan hiçbir şey göremez.
+    fn lead_out(&self, index: usize, card: &str) {
+        let metric = if card == "a" { 100 } else { 200 };
+        run(&format!("ip -n p{index} route add default dev e{card} metric {metric}"));
+    }
+
+    /// Kart kısa süre kapanıp aynı adresle döner.
+    pub fn blink(&self, index: usize, away: std::time::Duration) {
+        run(&format!("ip -n p{index} link set ea down"));
+        std::thread::sleep(away);
+        run(&format!("ip -n p{index} link set ea up"));
+        self.lead_out(index, "a");
     }
 
     pub fn unplug(&self, index: usize, card: &str) {

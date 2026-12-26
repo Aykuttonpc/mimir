@@ -219,7 +219,10 @@ pub fn picture(kind: Kind, count: u64) -> Frame {
     let all = pictures(kind);
     // Kamera döngüsü ileri geri oynar: başa atlama her saniye sahne değişimi sayılırdı.
     let (n, turn) = (all.len() as u64, 2 * all.len() as u64 - 2);
-    let at = if kind == Kind::Camera { (count % turn).min(turn - count % turn) } else { count % n };
+    let at = if kind == Kind::Camera { (count % turn).min(turn - count % turn) } else {
+        // Satır yazılır, sayfa sekiz saniyede bir değişir: okunan bir belge gibi.
+        (count / 40 * 16 + count % 16) % n
+    };
     let mut data = all[at as usize].clone();
     let block = w / 32;
     for row in 0..block {
@@ -262,9 +265,11 @@ pub fn likeness(kind: Kind, count: u64, seen: &Frame) -> f64 {
     let (w, h) = (original.width() as usize, original.height() as usize);
     let (sw, sh) = (seen.width() as usize, seen.height() as usize);
     let (a, b) = (original.planes().0, seen.planes().0);
+    // Birkaç satırı kırpılmış kare esnetilirse yazılar kayar ve temiz görüntü bozuk sayılır.
+    let tall = if h.abs_diff(sh * w / sw) < 16 { sw as f32 / w as f32 } else { sh as f32 / h as f32 };
     let (mut sum, mut n) = (0.0, 0u32);
     for y in (w / 16..h).step_by(3) {
-        let v = ((y as f32 + 0.5) * sh as f32 / h as f32 - 0.5).clamp(0.0, (sh - 1) as f32);
+        let v = ((y as f32 + 0.5) * tall - 0.5).clamp(0.0, (sh - 1) as f32);
         let (top, down) = (v as usize, (v as usize + 1).min(sh - 1));
         for x in (0..w).step_by(3) {
             let u = ((x as f32 + 0.5) * sw as f32 / w as f32 - 0.5).clamp(0.0, (sw - 1) as f32);
