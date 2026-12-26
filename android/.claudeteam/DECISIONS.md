@@ -268,7 +268,7 @@ PO ile mimari tartışıldı — anlaşıldı ki "Firebase = Auth + Firestore + 
 - ⚠️ Google Play Services olmayan cihazlarda (Huawei post-2019, GrapheneOS, vs.) push çalışmaz — Türkiye'de marjinal vaka
 - ⚠️ Google "Mimir için push var" görür (protokol gereği) — içerik göremez ama metadata'sı vardır
 - ⚠️ Service account JSON private key — repo'ya commit edilmemeli (`.gitignore` `secrets/`)
-- 🔄 iOS implementasyonu Sprint #8+ (APNs direct, dotAPNS veya manuel HTTP/2)
+- ✅ iOS: APNs'e doğrudan (`ApnsDispatcher`). Bildirimde mesaj, gönderen ya da grup adı bulunmaz, yalnızca yeni mesaj olduğu yazar. Sunucuda `APNS_KEY_PATH`, depoda `IOS_BILDIRIM=acik` verilene kadar kapalıdır
 
 **İlgili tasklar:** T-051..T-066
 
