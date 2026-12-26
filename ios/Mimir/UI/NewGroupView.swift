@@ -1,0 +1,70 @@
+import SwiftUI
+
+struct NewGroupView: View {
+    let onCreated: (RoomTarget) -> Void
+
+    @EnvironmentObject private var session: Session
+    @Environment(\.dismiss) private var dismiss
+    @State private var friends: [Friend] = []
+    @State private var chosen: Set<String> = []
+    @State private var name = ""
+    @State private var pomodoro = false
+    @State private var busy = false
+    @State private var error: String?
+
+    private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                ErrorText(message: error)
+                Section {
+                    TextField("Grup adı", text: $name)
+                    Toggle("🍅 Pomodoro grubu", isOn: $pomodoro)
+                } footer: {
+                    Text("Pomodoro grubunda hep açık çalışma odası, ortak sayaç ve haftalık yarış olur. Sonradan değiştirilemez.")
+                }
+                Section("Üyeler") {
+                    if friends.isEmpty { Text("Önce arkadaş ekle").foregroundStyle(.secondary) }
+                    ForEach(friends) { friend in
+                        Button {
+                            if chosen.remove(friend.userId) == nil { chosen.insert(friend.userId) }
+                        } label: {
+                            HStack {
+                                Text(friend.username).foregroundStyle(.primary)
+                                Spacer()
+                                if chosen.contains(friend.userId) { Image(systemName: "checkmark") }
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Yeni grup")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Vazgeç") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Oluştur") { Task { await create() } }
+                        .disabled(busy || trimmed.isEmpty || chosen.isEmpty)
+                }
+            }
+            .task {
+                do { friends = try await session.core.call("friends") } catch { self.error = error.localizedDescription }
+            }
+        }
+    }
+
+    private func create() async {
+        busy = true
+        defer { busy = false }
+        do {
+            let id: String = try await session.core.call(
+                "createGroup", ["name": trimmed, "members": Array(chosen), "pomodoro": pomodoro])
+            session.changed()
+            dismiss()
+            onCreated(RoomTarget(id: id, title: trimmed, pomodoro: pomodoro))
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}

@@ -5,9 +5,11 @@ struct ConversationsView: View {
     @State private var conversations: [Conversation] = []
     @State private var error: String?
     @State private var loaded = false
+    @State private var path = NavigationPath()
+    @State private var createsGroup = false
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             List {
                 ErrorText(message: error ?? session.offline)
                 ForEach(conversations) { conversation in
@@ -22,9 +24,17 @@ struct ConversationsView: View {
                 }
             }
             .navigationTitle("Sohbetler")
+            .toolbar {
+                Button { createsGroup = true } label: { Image(systemName: "person.3") }
+                    .accessibilityLabel("Yeni grup")
+            }
+            .sheet(isPresented: $createsGroup) {
+                NewGroupView { path.append($0) }
+            }
+            .navigationDestination(for: RoomTarget.self) { RoomView(target: $0) }
             .navigationDestination(for: Conversation.self) { conversation in
                 ChatView(conversationId: conversation.id, title: conversation.title,
-                         peer: conversation.peer, direct: conversation.direct)
+                         peer: conversation.peer, direct: conversation.direct, pomodoro: conversation.pomodoro)
             }
             .refreshable { await load("refreshConversations") }
             .task(id: session.revision) { await load("conversations") }
@@ -49,7 +59,7 @@ private struct ConversationRow: View {
     var body: some View {
         HStack {
             VStack(alignment: .leading, spacing: 4) {
-                Text(conversation.title).font(.headline)
+                Text(conversation.pomodoro ? "🍅 \(conversation.title)" : conversation.title).font(.headline)
                 if let last = conversation.lastText {
                     Text(last)
                         .font(.subheadline)

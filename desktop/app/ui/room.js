@@ -107,6 +107,7 @@ class PomodoroRoom {
     this.bell = button('', () => {
       localStorage.setItem('oda-sessiz', PomodoroRoom.silent ? '0' : '1');
       this.#bell();
+      this.host.bell?.(PomodoroRoom.silent);
       this.#chime(true);
     });
     this.#bell();

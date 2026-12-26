@@ -11,6 +11,8 @@ enum CoreUpdate {
     case online, signedOut, friends, upgradeRequired
     case offline(String)
     case changed(blocked: [String])
+    /// Pomodoro odası ya da grup araması; içeriğini odayı çizen sayfa okur.
+    case room(String)
 }
 
 /// PC sürümüyle ortak Rust çekirdeği: ağ, şifreleme ve cihazdaki şifreli kayıt.
@@ -82,16 +84,23 @@ final class Core: @unchecked Sendable {
         let error: CoreError?
     }
 
+    /// Yanıt `{"ok":…}` ya da `{"error":…}` metnidir.
+    func raw(_ command: String, _ body: String) async -> String {
+        await withCheckedContinuation { done in
+            queue.async { [handle] in
+                guard let text = mimir_call(handle, command, body) else {
+                    return done.resume(returning: #"{"error":{"code":"other","message":"Beklenmeyen boş yanıt."}}"#)
+                }
+                defer { mimir_free(text) }
+                done.resume(returning: String(cString: text))
+            }
+        }
+    }
+
     /// Çekirdeğin `null` yanıtı nil olur.
     func query<T: Decodable>(_ command: String, _ args: [String: Any] = [:]) async throws -> T? {
         let body = String(decoding: try JSONSerialization.data(withJSONObject: args), as: UTF8.self)
-        let data: Data = await withCheckedContinuation { done in
-            queue.async { [handle] in
-                guard let text = mimir_call(handle, command, body) else { return done.resume(returning: Data()) }
-                defer { mimir_free(text) }
-                done.resume(returning: Data(bytes: text, count: strlen(text)))
-            }
-        }
+        let data = Data(await raw(command, body).utf8)
         let reply = try JSONDecoder().decode(Reply<T>.self, from: data)
         if let error = reply.error { throw error }
         return reply.ok
@@ -127,6 +136,7 @@ final class Core: @unchecked Sendable {
         case "friends": onUpdate(.friends)
         case "upgradeRequired": onUpdate(.upgradeRequired)
         case "changed": onUpdate(.changed(blocked: raw.blocked ?? []))
+        case "room", "cheer", "call", "signal", "notice": onUpdate(.room(String(decoding: data, as: UTF8.self)))
         default: break
         }
     }

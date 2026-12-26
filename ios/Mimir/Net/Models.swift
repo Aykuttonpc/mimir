@@ -48,6 +48,7 @@ struct Conversation: Decodable, Identifiable, Hashable {
     let id: String
     let title: String
     let direct: Bool
+    let pomodoro: Bool
     let peer: String?
     let lastText: String?
     let lastAtMs: Int64?

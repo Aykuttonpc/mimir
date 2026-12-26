@@ -21,6 +21,7 @@ struct RootView: View {
                 SettingsView()
                     .tabItem { Label("Ayarlar", systemImage: "gearshape") }
             }
+            .safeAreaInset(edge: .top, spacing: 0) { ActiveCallBar() }
         }
     }
 }

@@ -5,6 +5,7 @@ struct ChatView: View {
     let title: String
     let peer: String?
     let direct: Bool
+    let pomodoro: Bool
 
     @EnvironmentObject private var session: Session
     @State private var messages: [Message] = []
@@ -47,6 +48,11 @@ struct ChatView: View {
                     Image(systemName: trust == "changed" || trust == "none" ? "lock.trianglebadge.exclamationmark" : "lock.fill")
                 }
                 .accessibilityLabel("Güvenlik")
+            } else {
+                NavigationLink(value: RoomTarget(id: conversationId, title: title, pomodoro: pomodoro)) {
+                    if pomodoro { Text("🍅") } else { Image(systemName: "phone") }
+                }
+                .accessibilityLabel(pomodoro ? "Pomodoro odası" : "Grup araması")
             }
         }
         .sheet(isPresented: $showsSecurity, onDismiss: { Task { await checkTrust() } }) {

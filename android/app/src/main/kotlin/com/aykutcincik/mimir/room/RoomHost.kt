@@ -27,6 +27,7 @@ import com.aykutcincik.mimir.crypto.NeedsApprovalException
 import com.aykutcincik.mimir.crypto.ffi.ItemKind
 import com.aykutcincik.mimir.data.ApiResult
 import com.aykutcincik.mimir.data.RoomApi
+import com.aykutcincik.mimir.push.Notifications
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -236,6 +237,7 @@ object RoomHost {
                     room?.let(::show)
                     while (queue.isNotEmpty()) run(queue.removeFirst())
                 }
+                "bell" -> app?.let { Notifications.setRoomSilent(it, args.optBoolean("silent")) }
                 "voice" -> main.post {
                     follow(Voice(args.optBoolean("active"), args.optBoolean("muted"), args.optString("conversationId"), args.optString("title")))
                 }

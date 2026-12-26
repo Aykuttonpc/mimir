@@ -140,12 +140,19 @@ object Notifications {
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setSilent(ctx.getSharedPreferences(ROOM_PREFS, Context.MODE_PRIVATE).getBoolean("silent", false))
             .setAutoCancel(true)
             .setContentIntent(pi)
             .build()
         runCatching { NotificationManagerCompat.from(ctx).notify(id, notif) }
     }
 
+    /** Odadaki 🔔 düğmesi; uygulama arkadayken de geçerli olsun. */
+    fun setRoomSilent(ctx: Context, silent: Boolean) {
+        ctx.getSharedPreferences(ROOM_PREFS, Context.MODE_PRIVATE).edit().putBoolean("silent", silent).apply()
+    }
+
+    private const val ROOM_PREFS = "mimir_room"
     const val CHANNEL_ID_ROOM = "mimir_pomodoro"
     const val EXTRA_OPEN_CONVERSATION_ID = "open_conversation_id"
 }

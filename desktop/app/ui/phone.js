@@ -14,6 +14,7 @@ const Phone = (() => {
 
   const host = {
     get me() { return state.me; },
+    bell: (silent) => post({ command: 'bell', args: { silent } }),
     call: (command, args = {}) => new Promise((resolve, reject) => {
       const id = ++next;
       waiting.set(id, { resolve, reject });
@@ -87,7 +88,10 @@ const Phone = (() => {
       waiting.delete(id);
       if (result.error) call?.reject(result.error); else call?.resolve(result.ok);
     },
-    ready: () => post({ command: 'ready', args: {} }),
+    ready() {
+      post({ command: 'ready', args: {} });
+      host.bell(PomodoroRoom.silent);
+    },
   };
 })();
 
