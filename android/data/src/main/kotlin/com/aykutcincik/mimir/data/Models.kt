@@ -133,6 +133,9 @@ data class MessageDto(
 )
 
 @Serializable
+data class UploadedPhotoDto(@SerialName("id") val id: String)
+
+@Serializable
 data class ConversationMemberDto(
     @SerialName("userId") val userId: String,
     @SerialName("username") val username: String,

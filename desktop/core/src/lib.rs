@@ -5,12 +5,14 @@ mod api;
 pub mod background;
 mod client;
 pub mod commands;
+mod photo;
 pub mod realtime;
 mod room;
 mod store;
 
 pub use client::{Client, ConversationView, DeviceView, Friend, FriendRequest, Me, MessageView, SecurityView, SyncResult};
 pub use mimir_crypto::PeerTrust;
+pub use photo::PhotoView;
 pub use store::Store;
 
 #[derive(Debug, thiserror::Error)]
@@ -37,6 +39,10 @@ pub enum Error {
     BadCommand(String),
     #[error("Mesaj çok uzun.")]
     TooLong,
+    #[error("Bu fotoğraf açılamadı ya da desteklenmiyor.")]
+    BadPhoto,
+    #[error("Fotoğraf artık yok.")]
+    PhotoGone,
     #[error("Sohbet bulunamadı.")]
     NotFound,
     #[error("Şifreleme hatası: {0}")]
@@ -66,6 +72,11 @@ fn describe(code: &str) -> String {
         "current_password_incorrect" => "Şu anki parolan yanlış.",
         "new_password_same_as_current" => "Yeni parola eskisiyle aynı olamaz.",
         "group_full" => "Grup dolu. En fazla 50 kişi olabilir.",
+        "photo_too_large" => "Fotoğraf çok büyük.",
+        "photo_incomplete" | "photo_empty" | "photo_conflict" | "length_required" => "Fotoğraf yüklenemedi. Yeniden dene.",
+        "photo_quota" => "Teslim edilmeyi bekleyen çok fazla fotoğrafın var. Biraz sonra yeniden dene.",
+        "photo_rate" => "Çok hızlı fotoğraf gönderiyorsun. Bir dakika sonra yeniden dene.",
+        "storage_full" => "Sunucuda yer kalmadı. Yöneticiye haber ver.",
         "" => "Sunucu isteği reddetti.",
         other => return format!("Sunucu isteği reddetti ({other})."),
     }

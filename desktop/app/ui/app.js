@@ -39,6 +39,15 @@ $('sharing').replaceWith(Object.assign(voice.sharing, { id: 'sharing', hidden: t
 $('call-stage').replaceWith(voice.stage);
 document.body.append(voice.said);
 const room = new PomodoroRoom($('room'), host, voice);
+const photos = new Photos(host, {
+  target: () => (state.me && state.open && !$('talk').hidden ? state.open : null),
+  send: (chat, id) => {
+    const sending = attempt(() => call('retry', { id }));
+    if (state.open?.id === chat.id) loadMessages(true);
+    return sending;
+  },
+});
+$('draft').before(photos.button);
 
 // ───── Zorunlu güncelleme ─────
 
@@ -346,6 +355,7 @@ function renderMessages() {
     lastSender = m.sender;
   }
   $('messages').replaceChildren(...nodes);
+  photos.keep(state.messages);
 }
 
 function bubble(m, named, first) {
@@ -353,22 +363,26 @@ function bubble(m, named, first) {
   const status = m.status === 'sending' ? 'gönderiliyor' : m.status === 'failed' ? 'gönderilemedi' : time(m.createdAtMs);
   const act = (label, run) => el('button', { className: 'link', textContent: label, on: { click: run } });
   const acts = !m.mine ? [] : m.status === 'failed'
-    ? [act('Tekrar dene', () => attempt(() => call('retry', { id: m.id })))]
-    : m.status === 'sent' ? [act('Düzenle', () => startEditing(m)), act('Sil', () => removeMessage(m))] : [];
-  const actions = el('span', { className: 'acts' }, ...acts);
+    ? [act('Tekrar dene', () => { attempt(() => call('retry', { id: m.id })); setTimeout(loadMessages, 30); }), act('Sil', () => removeMessage(m))]
+    : m.status === 'sent' ? [m.photo ? null : act('Düzenle', () => startEditing(m)), act('Sil', () => removeMessage(m))] : [];
+  const actions = el('span', { className: 'acts' }, ...acts.filter(Boolean));
   if (m.status === 'failed') actions.style.opacity = 1;
   return el('div', { className: `msg${m.mine ? ' mine' : ''}${first ? ' first' : ''}` },
     named ? el('div', { className: 'who', textContent: name }) : null,
-    el('div', { className: 'body', textContent: m.status === 'unreadable' ? 'Bu mesaj bu cihazda açılamıyor.' : m.body }),
+    m.photo ? el('div', { className: 'body has-photo' }, photos.node(m, name))
+      : el('div', { className: 'body', textContent: m.status === 'unreadable' ? 'Bu mesaj bu cihazda açılamıyor.' : m.body }),
     el('div', { className: 'meta' }, actions, el('span', { textContent: status + (m.edited ? ' · düzenlendi' : '') })));
 }
 
 async function attempt(work) {
+  const chat = state.open;
   $('chat-error').textContent = '';
   try {
     await work();
     return true;
   } catch (e) {
+    // Yükleme sürerken başka sohbete geçilmiş olabilir; hata yalnızca kendi sohbetinde yazar.
+    if (state.open?.id !== chat?.id) return false;
     $('chat-error').textContent = message(e);
     if (e?.code === 'needsApproval') checkTrust(state.open);
     return false;

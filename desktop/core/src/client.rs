@@ -5,13 +5,14 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use mimir_crypto::{
-    is_sealed, ApprovedBy, CallCore, ClaimedKey, CryptoError, CryptoMachine, DirectoryDevice, Item, ItemKind,
+    body_preview, is_sealed, text_body, ApprovedBy, CallCore, ClaimedKey, CryptoError, CryptoMachine, DirectoryDevice, Item, ItemKind,
     PeerTrust, SignedOneTimeKey,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::api::{now_ms, parse_ms, Api, VersionView};
+use crate::photo::{self, PhotoView, Photos};
 use crate::room::Quiet;
 use crate::store::{Row, Store, Stored};
 use crate::{Error, Result};
@@ -105,7 +106,9 @@ pub struct MessageView {
     pub id: String,
     pub sender: String,
     pub mine: bool,
+    /// Fotoğrafta "Fotoğraf"; ham gövde anahtarı taşır, arayüze çıkmaz.
     pub body: String,
+    pub photo: Option<PhotoView>,
     pub status: String,
     pub edited: bool,
     pub created_at_ms: i64,
@@ -213,11 +216,12 @@ pub(crate) struct Session {
 
 pub struct Client {
     pub(crate) api: Api,
-    store: Arc<Store>,
+    pub(crate) store: Arc<Store>,
     session: Mutex<Option<Arc<Session>>>,
     directory_age: Mutex<HashMap<String, Instant>>,
     /// Şifreleme durumunu değiştiren işler sırayla yürür: diske eski durum yazılmasın.
     work: Mutex<()>,
+    pub(crate) photos: Photos,
     pub(crate) quiet: Mutex<Quiet>,
     /// Bu cihazın şu an içinde olduğu grup araması.
     pub(crate) call_session: Mutex<Option<String>>,
@@ -232,6 +236,7 @@ impl Client {
             session: Mutex::new(None),
             directory_age: Mutex::new(HashMap::new()),
             work: Mutex::new(()),
+            photos: Photos::default(),
             quiet: Mutex::default(),
             call_session: Mutex::default(),
             call: Mutex::default(),
@@ -298,6 +303,7 @@ impl Client {
         self.api.set_device_id(None);
         *self.session.lock().unwrap() = None;
         self.directory_age.lock().unwrap().clear();
+        self.forget_waiting_photos();
         self.store.wipe()
     }
 
@@ -459,7 +465,7 @@ impl Client {
                 peer: c.other_user_id,
                 member_count: c.member_count,
                 last_at_ms: last.as_ref().map(|r| r.created_at_ms),
-                last_text: last.map(|r| r.data.body),
+                last_text: last.map(|r| body_preview(r.data.body)),
                 id: c.id,
             });
         }
@@ -488,11 +494,12 @@ impl Client {
         Ok(rows
             .into_iter()
             .map(|r| MessageView {
-                id: r.id,
                 mine: r.data.sender == me,
+                photo: photo::view(&r),
+                status: self.shown_status(&r),
+                id: r.id,
                 sender: r.data.sender,
-                body: r.data.body,
-                status: r.data.status,
+                body: body_preview(r.data.body),
                 edited: r.data.edited,
                 created_at_ms: r.created_at_ms,
             })
@@ -525,7 +532,9 @@ impl Client {
                 match self.receive(&session, row) {
                     Ok(new) => {
                         result.received += u32::from(new);
-                        done.push(row.seq);
+                        if !self.wait_photo(row.seq, &row.id)? {
+                            done.push(row.seq);
+                        }
                     }
                     // Mesaj sunucuda bekler; öteki sohbetlerin mesajlarını durdurmaz.
                     Err(Error::NeedsApproval) => {
@@ -545,10 +554,10 @@ impl Client {
 
     // Sıra önemli: mesaj → şifreleme durumu → alındı. Arada kapanırsa mesaj yeniden çözülebilir.
     fn finish(&self, session: &Session, done: &[i64]) -> Result<()> {
+        self.persist(&session.machine)?;
         if done.is_empty() {
             return Ok(());
         }
-        self.persist(&session.machine)?;
         self.api.send("POST", "api/messages/ack", Some(json!({ "seqs": done })))?;
         Ok(())
     }
@@ -676,7 +685,7 @@ impl Client {
             unread: false,
             data: Stored {
                 sender: session.me.id.clone(),
-                body: text.to_owned(),
+                body: text_body(text.to_owned()),
                 status: "sending".into(),
                 edited: false,
                 written_at_ms: now,
@@ -689,6 +698,9 @@ impl Client {
 
     /// Gönderilememiş mesajı aynı kimlikle yeniden dener; sunucuya ulaşmışsa ikinci kez yazılmaz.
     pub fn retry(&self, id: &str) -> Result<()> {
+        if self.store.find(id)?.is_some_and(|row| photo::note(&row).is_some()) {
+            return self.send_photo(id);
+        }
         let _guard = self.lock();
         let session = self.session()?;
         let mut row = self.store.find(id)?.ok_or(Error::NotFound)?;
@@ -698,7 +710,7 @@ impl Client {
         self.deliver(&session, &mut row)
     }
 
-    fn deliver(&self, session: &Session, row: &mut Row) -> Result<()> {
+    pub(crate) fn deliver(&self, session: &Session, row: &mut Row) -> Result<()> {
         let outcome = self
             .seal(session, &row.conversation, &row.id, ItemKind::Message, &row.data.body, row.data.written_at_ms)
             .and_then(|content| {
@@ -769,11 +781,11 @@ impl Client {
     }
 
     pub fn edit(&self, id: &str, text: &str) -> Result<()> {
-        let text = checked(text)?;
+        let text = &text_body(checked(text)?.to_owned());
         let _guard = self.lock();
         let session = self.session()?;
         let mut row = self.store.find(id)?.ok_or(Error::NotFound)?;
-        if row.data.sender != session.me.id || row.data.status != "sent" {
+        if row.data.sender != session.me.id || row.data.status != "sent" || photo::note(&row).is_some() {
             return Err(Error::NotFound);
         }
         // Saat geri alınmış olsa bile düzenleme öncekinden yeni sayılmalı.

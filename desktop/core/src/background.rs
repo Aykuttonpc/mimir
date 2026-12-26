@@ -38,6 +38,27 @@ const MAX_WAIT: u32 = 30;
 
 /// `stop` true olana kadar döner; kendi iş parçacığında çalıştırılmalı.
 pub fn run(client: &Client, stop: &AtomicBool, on_update: impl Fn(Update)) {
+    std::thread::scope(|scope| {
+        scope.spawn(|| photos(client, stop));
+        messages(client, stop, on_update);
+    });
+}
+
+/// Fotoğraf indirmek dinleyiciyi bekletmesin diye ayrı yürür; arama sinyalleri gecikmez.
+fn photos(client: &Client, stop: &AtomicBool) {
+    let mut wait = 1;
+    while !stop.load(Ordering::Relaxed) {
+        wait = if client.fetch_photos().is_ok() { 1 } else { (wait * 2).min(MAX_WAIT) };
+        for _ in 0..wait {
+            if stop.load(Ordering::Relaxed) {
+                return;
+            }
+            std::thread::sleep(IDLE);
+        }
+    }
+}
+
+fn messages(client: &Client, stop: &AtomicBool, on_update: impl Fn(Update)) {
     let mut wait = 1;
     let mut was_signed_in = false;
     while !stop.load(Ordering::Relaxed) {

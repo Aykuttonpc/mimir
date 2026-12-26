@@ -108,7 +108,7 @@ fun ChatListScreen(
                         )
                         last == null -> c.copy(lastMessageContent = null, unreadCount = summary.unread)
                         else -> c.copy(
-                            lastMessageContent = last.content.take(80),
+                            lastMessageContent = com.aykutcincik.mimir.crypto.ffi.bodyPreview(last.content).take(80),
                             lastMessageAt = last.createdAt,
                             lastMessageFromMe = last.senderId == currentUserId,
                             unreadCount = summary.unread,

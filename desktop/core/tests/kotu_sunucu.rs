@@ -27,6 +27,8 @@ struct World {
     sent: Vec<(String, Value)>,
     created: String,
     fallback_uploads: u32,
+    /// Fotoğraf uçlarının yanıtı.
+    photo: (u16, Value),
     store: Arc<Store>,
     /// Her yanıtın bir düğümünü bozar: (kaçıncı, yerine konacak değer).
     broken: Option<(usize, Value)>,
@@ -61,6 +63,7 @@ fn answer(world: &mut World, method: &str, path: &str, body: Value) -> (u16, Val
             world.fallback_uploads += 1;
             (204, Value::Null)
         }
+        (_, p) if p.starts_with("/api/photos/") => world.photo.clone(),
         ("GET", "/api/conversations") => (200, world.conversations.clone()),
         ("POST", "/api/conversations") => (200, json!({ "id": world.created, "type": "Dm" })),
         ("GET", "/api/messages/pending") => {
@@ -175,6 +178,7 @@ fn world() -> (Client, Shared) {
         sent: vec![],
         created: SOHBET.into(),
         fallback_uploads: 0,
+        photo: (503, Value::Null),
         broken: None,
     }));
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -489,4 +493,61 @@ proptest! {
         prop_assert!(realtime::listen(&base, "x", |_| true).is_err());
         server.join().unwrap();
     }
+}
+
+const FOTO: &[u8] = include_bytes!("../../../crypto/tests/veri/konumlu.jpg");
+
+fn photo_note() -> String {
+    let mut note = mimir_crypto::seal_photo(FOTO.to_vec()).unwrap().note;
+    note.id = "99999999-0000-4000-8000-000000000001".into();
+    mimir_crypto::photo_body(note).unwrap()
+}
+
+/// Yükleme düşünce fotoğraf cihazda kalır, yeniden denenince aynı kimlikle bir kez gider.
+#[test]
+fn yuklenemeyen_fotograf_yeniden_denenir() {
+    let (client, world) = world();
+    let id = client.add_photo(GRUP, FOTO.to_vec()).unwrap();
+    let status = || client.messages(GRUP, None).unwrap().pop().unwrap().status;
+    assert_eq!(status(), "sending");
+    assert!(client.retry(&id).is_err());
+    assert_eq!(status(), "failed");
+    for (code, reply) in [(507, json!({ "error": "storage_full" })), (200, json!({ "id": "../../kimlik" })), (429, Value::Null)] {
+        world.lock().unwrap().photo = (code, reply);
+        assert!(client.retry(&id).is_err());
+        assert_eq!(status(), "failed");
+    }
+    assert!(world.lock().unwrap().sent.is_empty(), "fotoğrafı yüklenmeyen mesaj gitmemeli");
+    world.lock().unwrap().photo = (200, json!({ "id": "99999999-0000-4000-8000-000000000001" }));
+    client.retry(&id).unwrap();
+    assert_eq!(status(), "sent");
+    let world = world.lock().unwrap();
+    assert_eq!((world.sent.len(), world.sent[0].1["id"].as_str()), (1, Some(id.as_str())));
+}
+
+/// Yükleme sürerken kapanan uygulama açılınca mesaj sonsuza dek "gönderiliyor" kalmaz.
+#[test]
+fn yarim_kalan_yukleme_basarisiz_gorunur() {
+    let (client, world) = world();
+    client.add_photo(GRUP, FOTO.to_vec()).unwrap();
+    let again = Client::new(client.base(), world.lock().unwrap().store.clone()).unwrap();
+    assert_eq!(again.messages(GRUP, None).unwrap()[0].status, "failed");
+}
+
+/// Ulaşılamayan fotoğraf sunucuda bekler; bozuk ya da aşırı büyük olan bir kez denenip bırakılır.
+#[test]
+fn fotografin_alindisi_inince_verilir() {
+    let (client, world) = world();
+    push(&world, CEM, GRUP, "f1", photo_note());
+    push(&world, CEM, GRUP, "m1", "ardındaki".into());
+    assert_eq!(client.sync().unwrap().received, 2);
+    assert_eq!(client.sync().unwrap().received, 0);
+    let waiting = || world.lock().unwrap().pending.len();
+    assert_eq!(waiting(), 1);
+    assert!(client.fetch_photos().is_err());
+    assert_eq!(waiting(), 1);
+    world.lock().unwrap().photo = (200, "x".repeat(3_000_000).into());
+    client.fetch_photos().unwrap();
+    assert_eq!(waiting(), 0);
+    assert!(matches!(client.photo("f1"), Err(mimir_client::Error::PhotoGone)));
 }

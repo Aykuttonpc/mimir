@@ -193,6 +193,24 @@ public sealed class Caller : IDisposable
         return new Reply(response.StatusCode, text.Length > 0 && text[0] is ('{' or '[') ? JsonNode.Parse(text) : null, Stopwatch.GetElapsedTime(start));
     }
 
+    public async Task<Reply> UploadAsync(string path, byte[] data, bool chunked = false)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = new ByteArrayContent(data) };
+        request.Content.Headers.ContentType = new("application/octet-stream");
+        if (chunked) request.Headers.TransferEncodingChunked = true;
+        // Reddedilen gövde boşuna gönderilmesin; sunucu bağlantıyı yarıda kapatabilir.
+        request.Headers.ExpectContinue = true;
+        using var response = await _http.SendAsync(request);
+        var text = await response.Content.ReadAsStringAsync();
+        return new Reply(response.StatusCode, text.StartsWith('{') ? JsonNode.Parse(text) : null, TimeSpan.Zero);
+    }
+
+    public async Task<(HttpStatusCode Status, byte[] Data)> DownloadAsync(string path)
+    {
+        using var response = await _http.GetAsync(path);
+        return (response.StatusCode, await response.Content.ReadAsByteArrayAsync());
+    }
+
     public void Dispose()
     {
         Drop();

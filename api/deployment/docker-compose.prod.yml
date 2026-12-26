@@ -91,6 +91,7 @@ services:
       - "127.0.0.1:9001:8080"               # Localhost smoke test ve fallback için bind kalsın
     volumes:
       - mimir-dp-keys:/home/mimir/.aspnet/DataProtection-Keys   # ASP.NET Core data protection key persistence (container restart sonrası key kaybolmasın)
+      - mimir-photos:/home/mimir/photos                          # ADR-031: teslim bekleyen şifreli fotoğraflar
       - /opt/mimir/secrets:/app/secrets:ro                       # ADR-017: FCM service account JSON (read-only)
     mem_limit: 1g
     networks:
@@ -133,6 +134,7 @@ volumes:
   mimir-db-data:
   mimir-redis-data:
   mimir-dp-keys:
+  mimir-photos:
 
 networks:
   mimir-net:

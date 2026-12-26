@@ -1,5 +1,9 @@
 package com.aykutcincik.mimir.ui
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -28,6 +32,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -65,7 +70,11 @@ import androidx.compose.ui.unit.dp
 import com.aykutcincik.mimir.crypto.E2ee
 import com.aykutcincik.mimir.crypto.E2eeException
 import com.aykutcincik.mimir.crypto.MessageBox
+import com.aykutcincik.mimir.crypto.PhotoBox
+import com.aykutcincik.mimir.crypto.ffi.BodyKind
 import com.aykutcincik.mimir.crypto.ffi.PeerTrust
+import com.aykutcincik.mimir.crypto.ffi.bodyKind
+import com.aykutcincik.mimir.crypto.ffi.bodyPreview
 import com.aykutcincik.mimir.data.ApiResult
 import com.aykutcincik.mimir.data.MessageDto
 import com.aykutcincik.mimir.realtime.RealtimeClient
@@ -165,6 +174,9 @@ fun ChatScreen(
     var editingMessage by remember { mutableStateOf<MessageDto?>(null) }
     var editText by remember { mutableStateOf("") }
     var deletingMessage by remember { mutableStateOf<MessageDto?>(null) }
+
+    var pickedPhoto by remember { mutableStateOf<Uri?>(null) }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { pickedPhoto = it }
 
     LaunchedEffect(conversationId) {
         // Conversation detail (members + DM peer presence info)
@@ -434,6 +446,8 @@ fun ChatScreen(
                     items(messages, key = { it.id }) { m ->
                         MessageBubble(
                             m = m,
+                            accessToken = accessToken,
+                            currentUserId = currentUserId,
                             isMine = m.senderId == currentUserId,
                             isGroup = isGroup,
                             senderUsername = memberUsernames[m.senderId],
@@ -462,6 +476,14 @@ fun ChatScreen(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                IconButton(
+                    onClick = {
+                        photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                    enabled = !sending,
+                ) {
+                    Icon(Icons.Filled.Photo, contentDescription = "Fotoğraf gönder", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 OutlinedTextField(
                     value = input,
                     onValueChange = ::handleInputChange,
@@ -516,6 +538,26 @@ fun ChatScreen(
                 }
             }
         }
+    }
+
+    pickedPhoto?.let { uri ->
+        PhotoDraftDialog(
+            uri = uri,
+            title = if (isGroup) groupName else "@$displayName",
+            send = { draft ->
+                try {
+                    PhotoBox.send(
+                        accessToken, currentUserId, conversationId, if (isGroup) null else resolvePeer(), isGroup, draft,
+                    )
+                } catch (e: E2eeException) {
+                    refreshTrust()
+                    throw e
+                }
+                messages.clear()
+                messages.addAll(MessageBox.page(currentUserId, conversationId).orEmpty())
+            },
+            onClose = { pickedPhoto = null },
+        )
     }
 
     // Edit dialog
@@ -608,6 +650,8 @@ private fun SendErrorText(text: String) {
 @Composable
 private fun MessageBubble(
     m: MessageDto,
+    accessToken: String,
+    currentUserId: String,
     isMine: Boolean,
     isGroup: Boolean,
     senderUsername: String?,
@@ -617,6 +661,7 @@ private fun MessageBubble(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val kind = remember(m.content) { bodyKind(m.content) }
     val bg = if (isMine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
     val fg = if (isMine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
     val align = if (isMine) Alignment.End else Alignment.Start
@@ -636,7 +681,7 @@ private fun MessageBubble(
                         onClick = {},
                         onLongClick = onLongPress,
                     )
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(if (kind is BodyKind.Photo) PaddingValues(4.dp) else PaddingValues(horizontal = 12.dp, vertical = 8.dp)),
             ) {
                 Column {
                     if (isGroup && !isMine && senderUsername != null) {
@@ -646,11 +691,15 @@ private fun MessageBubble(
                             color = MaterialTheme.colorScheme.secondary,
                         )
                     }
-                    Text(
-                        text = m.content,
-                        color = fg,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+                    if (kind is BodyKind.Photo) {
+                        PhotoBubble(accessToken, currentUserId, m.id, kind.note, isMine, onLongPress)
+                    } else {
+                        Text(
+                            text = remember(m.content) { bodyPreview(m.content) },
+                            color = fg,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
                     if (m.editedAt != null) {
                         Text(
                             text = "düzenlendi",
@@ -662,7 +711,7 @@ private fun MessageBubble(
             }
             if (isMine) {
                 DropdownMenu(expanded = menuOpen, onDismissRequest = onDismissMenu) {
-                    DropdownMenuItem(text = { Text("Düzenle") }, onClick = onEdit)
+                    if (kind is BodyKind.Text) DropdownMenuItem(text = { Text("Düzenle") }, onClick = onEdit)
                     DropdownMenuItem(text = { Text("Sil") }, onClick = onDelete)
                 }
             }

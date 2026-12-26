@@ -61,6 +61,7 @@ public sealed class TestServer : IObserver<DiagnosticListener>, IObserver<KeyVal
     public SlowLink Redis { get; } = new(6380);
     public SlowPush Push { get; } = new();
     public Uri Url { get; }
+    public string PhotoDirectory { get; } = Directory.CreateTempSubdirectory("mimir-foto-sinama-").FullName;
     public string TurnSecret => _turnSecret;
 
     public TestServer()
@@ -107,6 +108,7 @@ public sealed class TestServer : IObserver<DiagnosticListener>, IObserver<KeyVal
             $"--ConnectionStrings:Default=Host=127.0.0.1;Port={Db.Port};Database={_database};Username=mimir_dev;Maximum Pool Size=30",
             $"--Redis:ConnectionString=127.0.0.1:{Redis.Port},defaultDatabase={_redisDatabase}",
             $"--Jwt:Key={_jwtKey}", $"--Crypto:MessageKey={_messageKey}",
+            $"--Photos:Directory={PhotoDirectory}", "--Photos:MinFreeBytes=1",
             "--Turn:Host=turn.invalid", $"--Turn:Secret={_turnSecret}",
             "--Serilog:MinimumLevel:Default=Error",
             "--Serilog:MinimumLevel:Override:Microsoft.AspNetCore=Fatal",
@@ -215,6 +217,7 @@ public sealed class TestServer : IObserver<DiagnosticListener>, IObserver<KeyVal
     {
         Db.Dispose();
         Redis.Dispose();
+        Directory.Delete(PhotoDirectory, recursive: true);
     }
 }
 

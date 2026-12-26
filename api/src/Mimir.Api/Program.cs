@@ -112,6 +112,8 @@ builder.Services.AddScoped<Mimir.Api.Services.Pomodoro.LevelService>();
 builder.Services.AddScoped<Mimir.Api.Services.Pomodoro.PomodoroService>();
 builder.Services.AddHostedService<Mimir.Api.Services.Pomodoro.RoomClock>();
 builder.Services.AddHostedService<Mimir.Api.Services.Conversations.MessagePurgeService>();
+builder.Services.AddSingleton<Mimir.Api.Services.Photos.PhotoStore>();
+builder.Services.AddHostedService<Mimir.Api.Services.Photos.PhotoPurgeService>();
 
 // ─────────────────────────── Rate Limit (T-014) ─────────────────
 // IP-based fixed window. Single-instance MVP'de yeterli; multi-replica olduğunda Redis-distributed'a taşınır.
@@ -156,6 +158,8 @@ builder.Services.AddRateLimiter(opts =>
     // Yedi kişiye durum ve istenen görüntü boyutu ayrı ayrı şifrelenip gönderilir.
     opts.AddPolicy("call-signal",          ctx => ByUser(ctx, 300, TimeSpan.FromMinutes(1)));
     opts.AddPolicy("call-beat",            ctx => ByUser(ctx, 90, TimeSpan.FromMinutes(1)));
+    opts.AddPolicy("photo-upload",         ctx => ByUser(ctx, 20, TimeSpan.FromMinutes(1)));
+    opts.AddPolicy("photo-download",       ctx => ByUser(ctx, 240, TimeSpan.FromMinutes(1)));
     opts.AddPolicy("keys-write",           ctx => ByUser(ctx, 20, TimeSpan.FromMinutes(1)));
     // Sıkı tutulur: bir arkadaş karşı tarafın tek kullanımlık anahtarlarını tüketemesin.
     opts.AddPolicy("keys-claim",           ctx => ByUser(ctx, 20, TimeSpan.FromMinutes(1)));

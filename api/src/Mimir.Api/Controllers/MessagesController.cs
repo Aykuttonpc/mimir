@@ -8,6 +8,7 @@ using Mimir.Api.Data;
 using Mimir.Api.Domain;
 using Mimir.Api.Hubs;
 using Mimir.Api.Services.Conversations;
+using Mimir.Api.Services.Photos;
 using Mimir.Api.Services.Pomodoro;
 using Mimir.Api.Services.Push;
 using Mimir.Api.Services.Security;
@@ -31,6 +32,7 @@ public class MessagesController : ControllerBase
     private readonly IPushDispatcher _push;
     private readonly PomodoroService _pomodoro;
     private readonly RoomPulse _pulse;
+    private readonly PhotoStore _photos;
     private readonly ILogger<MessagesController> _logger;
 
     public MessagesController(
@@ -41,6 +43,7 @@ public class MessagesController : ControllerBase
         IPushDispatcher push,
         PomodoroService pomodoro,
         RoomPulse pulse,
+        PhotoStore photos,
         ILogger<MessagesController> logger)
     {
         _db = db;
@@ -50,6 +53,7 @@ public class MessagesController : ControllerBase
         _push = push;
         _pomodoro = pomodoro;
         _pulse = pulse;
+        _photos = photos;
         _logger = logger;
     }
 
@@ -171,6 +175,7 @@ public class MessagesController : ControllerBase
         await _db.Messages
             .Where(m => messageIds.Contains(m.Id) && !_db.MessageDeliveries.Any(d => d.MessageId == m.Id))
             .ExecuteDeleteAsync(ct);
+        await _photos.DropDeliveredAsync(_db, messageIds, ct);
         return NoContent();
     }
 
@@ -301,6 +306,7 @@ public class MessagesController : ControllerBase
         await _db.MessageDeliveries.Where(d => d.MessageId == id && d.UserId == me).ExecuteDeleteAsync(ct);
         await _conversations.QueueDeliveryAsync(msg.Id, msg.ConversationId, except: Origin, ct);
         await _db.SaveChangesAsync(ct);
+        await _photos.DropAsync(_db, p => p.MessageId == id && p.UploaderId == me, ct);
 
         var ev = new MessageDeletedEvent(msg.Id, msg.ConversationId, now, me);
         await _hub.Clients.Groups(await _conversations.GetLiveGroupsAsync(msg.ConversationId, ct)).SendAsync("MessageDeleted", ev, ct);
