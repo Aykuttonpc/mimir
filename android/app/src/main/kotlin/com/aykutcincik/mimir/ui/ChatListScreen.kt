@@ -90,10 +90,11 @@ fun ChatListScreen(
         when (val r = api.listConversations()) {
             is ApiResult.Success -> {
                 // Son mesaj ve okunmamış sayısı cihazdaki kayıttan gelir; sunucu teslim ettiğini saklamaz.
-                val local = currentUserId != null &&
+                if (currentUserId != null) {
                     com.aykutcincik.mimir.crypto.MessageBox.sync(appContext, accessToken, currentUserId)
+                }
                 val readable = r.value.map { c ->
-                    val summary = if (local) com.aykutcincik.mimir.crypto.MessageBox.summary(currentUserId!!, c.id) else null
+                    val summary = currentUserId?.let { com.aykutcincik.mimir.crypto.MessageBox.summary(it, c.id) }
                     val last = summary?.last
                     when {
                         summary == null -> c.copy(

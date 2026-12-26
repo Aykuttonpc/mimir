@@ -21,6 +21,7 @@ import com.aykutcincik.mimir.call.webrtc.signaling.SignalingClient
 import com.aykutcincik.mimir.call.webrtc.signaling.SignalingCommand
 import com.aykutcincik.mimir.call.webrtc.signaling.SignalingEvent
 import com.aykutcincik.mimir.call.webrtc.utils.taggedLogger
+import com.aykutcincik.mimir.crypto.E2eeException
 import com.aykutcincik.mimir.data.ApiResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -110,7 +111,7 @@ class CallSession(
     private val iceLock = Any()
     private val earlyRemoteIce = mutableListOf<Pair<String, IceCandidate>>()
 
-    // Aranan taraf adaylarımızı kaçırmış olabilir (uygulaması kapalıydı); cevap gelince yeniden yollanır.
+    // Arayan, hangi cihazın açacağını cevap gelene kadar bilmez; adaylar o ana dek burada bekler.
     private val localIce = mutableListOf<String>()
 
     // Görüntü hattı her aramada açılır; kamera kapalıyken üzerinden kare akmaz.
@@ -150,6 +151,7 @@ class CallSession(
 
     fun acceptIncoming() {
         val incoming = _state.value as? State.Incoming ?: return
+        signalingClient.accept(incoming.peerId)
         _state.value = State.Connecting(incoming.peerId, incoming.peerUsername)
         scope.launch { doAnswer(incoming.peerId, incoming.sdpOffer) }
     }
@@ -249,7 +251,7 @@ class CallSession(
             startOutgoingTimeout(peerId)
         } catch (e: Exception) {
             logger.e { "outgoing fail: ${e.message}" }
-            end("Hata: ${e.message?.take(60) ?: e.javaClass.simpleName}")
+            end(failureText(e))
         }
     }
 
@@ -273,9 +275,12 @@ class CallSession(
         } catch (e: Exception) {
             logger.e { "answer fail: ${e.message}" }
             runCatching { signalingClient.send(SignalingCommand.REJECT, peerId, "") }
-            end("Hata: ${e.message?.take(60) ?: e.javaClass.simpleName}")
+            end(failureText(e))
         }
     }
+
+    private fun failureText(e: Exception): String =
+        (e as? E2eeException)?.message ?: "Hata: ${e.message?.take(60) ?: e.javaClass.simpleName}"
 
     private fun startOutgoingTimeout(peerId: String) {
         outgoingTimeoutJob?.cancel()
@@ -302,6 +307,10 @@ class CallSession(
                 val s = _state.value
                 val peerId = currentPeerId()
                 if (peerId == ev.peerId) end("Karşı taraf kapattı")
+            }
+            SignalingCommand.HANDLED -> {
+                val s = _state.value
+                if (s is State.Incoming && s.peerId == ev.peerId) end("Başka cihazında yanıtlandı")
             }
         }
     }
@@ -398,8 +407,9 @@ class CallSession(
                     .createIceServer()
             }
         }
-        logger.w { "TURN creds unavailable — Google STUN fallback" }
-        return listOf(PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer())
+        // Dış bir STUN sunucusuna düşülmez: kimin aradığını IP adresiyle öğrenirdi.
+        logger.w { "TURN creds unavailable" }
+        return emptyList()
     }
 
     private fun createPeer(
@@ -420,7 +430,9 @@ class CallSession(
             onIceCandidateRequest = { iceCandidate, _ ->
                 val payload = "${iceCandidate.sdpMid}$ICE_SEPARATOR${iceCandidate.sdpMLineIndex}$ICE_SEPARATOR${iceCandidate.sdp}"
                 synchronized(iceLock) { localIce.add(payload) }
-                scope.launch { runCatching { signalingClient.send(SignalingCommand.ICE, peerId, payload) } }
+                if (_state.value !is State.Outgoing) {
+                    scope.launch { runCatching { signalingClient.send(SignalingCommand.ICE, peerId, payload) } }
+                }
             },
             onAudioTrack = { logger.i { "remote audio track attached" } },
             onVideoTrack = { track -> created?.let { watchRemoteVideo(it, track) } },

@@ -20,11 +20,16 @@ object Apis {
     private val version: String get() = BuildConfig.VERSION_NAME
     private const val PLATFORM = "android"
 
+    /** Bu cihazın rehberdeki kimliği; bilinmeden bekleyen mesaj istenmez, öteki cihazlarınki de gelirdi. */
+    @Volatile var deviceId: String? = null
+
     private val onGate: () -> Unit = { VersionGate.trigger() }
 
     fun mimir() = MimirApi(appVersion = version, appPlatform = PLATFORM, onVersionGate = onGate)
     fun admin(token: String) = AdminApi(accessToken = token, appVersion = version, appPlatform = PLATFORM, onVersionGate = onGate)
-    fun messaging(token: String) = MessagingApi(accessToken = token, appVersion = version, appPlatform = PLATFORM, onVersionGate = onGate)
+    fun messaging(token: String) = MessagingApi(
+        accessToken = token, appVersion = version, appPlatform = PLATFORM, onVersionGate = onGate, deviceId = { deviceId },
+    )
     fun friends(token: String) = FriendsApi(accessToken = token, appVersion = version, appPlatform = PLATFORM, onVersionGate = onGate)
     fun push(token: String) = PushApi(accessToken = token, appVersion = version, appPlatform = PLATFORM, onVersionGate = onGate)
     fun keys(token: String) = KeysApi(accessToken = token, appVersion = version, appPlatform = PLATFORM, onVersionGate = onGate)

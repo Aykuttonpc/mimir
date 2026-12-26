@@ -31,6 +31,8 @@ class MessagingApi(
     private val appVersion: String = "0.0.0",
     private val appPlatform: String = "android",
     private val onVersionGate: () -> Unit = {},
+    /** Sunucu bekleyen mesajları cihaz başına tutar; kimlik verilmezse hepsini tek cihaz sanır. */
+    private val deviceId: () -> String? = { null },
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -47,6 +49,7 @@ class MessagingApi(
             // ADR-015 version gate
             header("X-App-Version", appVersion)
             header("X-App-Platform", appPlatform)
+            deviceId()?.let { header("X-Device-Id", it) }
         }
         install(ContentNegotiation) { json(this@MessagingApi.json) }
         HttpResponseValidator {
@@ -54,7 +57,7 @@ class MessagingApi(
                 if (response.status.value == 426) onVersionGate()
             }
         }
-    }
+    }.withTokenRenewal()
 
     // ──────────────────── Conversations ────────────────────
 
@@ -123,9 +126,9 @@ class MessagingApi(
         parseResult<List<MessageDto>>(resp)
     }.getOrElse { ApiResult.Failure(it) }
 
-    suspend fun sendMessage(conversationId: String, content: String): ApiResult<MessageDto> = runCatching {
+    suspend fun sendMessage(conversationId: String, id: String, content: String): ApiResult<MessageDto> = runCatching {
         val resp: HttpResponse = client.post("api/messages/$conversationId") {
-            setBody(SendMessageRequest(content))
+            setBody(SendMessageRequest(content, id))
         }
         parseResult<MessageDto>(resp)
     }.getOrElse { ApiResult.Failure(it) }

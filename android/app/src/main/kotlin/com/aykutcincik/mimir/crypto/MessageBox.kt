@@ -2,14 +2,21 @@ package com.aykutcincik.mimir.crypto
 
 import android.content.Context
 import com.aykutcincik.mimir.Apis
+import com.aykutcincik.mimir.crypto.ffi.ItemKind
+import com.aykutcincik.mimir.crypto.ffi.OpenedItem
+import com.aykutcincik.mimir.crypto.ffi.isSealed
 import com.aykutcincik.mimir.data.ApiResult
 import com.aykutcincik.mimir.data.MessageDto
+import com.aykutcincik.mimir.data.MessagingApi
+import com.aykutcincik.mimir.data.PendingMessageDto
+import com.aykutcincik.mimir.data.SendPolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.time.Instant
 
 /**
  * Mesajların asıl yeri bu cihazdır. Sunucu mesajı yalnızca teslim edilene kadar tutar:
@@ -19,91 +26,223 @@ object MessageBox {
     /** Sohbet listesi satırı için yerel özet. */
     class Summary(val last: MessageDto?, val unread: Int)
 
+    private const val PAGE = 200
     private const val MAX_ROUNDS = 25
 
-    // Aynı mesajı iki eşitleme birden işlemesin; Olm bir mesajı yalnızca bir kez çözer.
+    // Kilit sırası: önce bu, sonra E2ee. E2ee buraya hiç dönmez.
     private val mutex = Mutex()
+
+    // Açık metin yalnızca grup olduğu bilinen sohbette kabul edilir.
+    private val knownGroups = HashSet<String>()
 
     private val _foreground = MutableStateFlow(false)
     /** Uygulama ekranda mı? Arka plandayken gelen mesaj okunmuş sayılmaz. */
     val foreground: StateFlow<Boolean> = _foreground
 
+    private val _blocked = MutableStateFlow<Set<String>>(emptySet())
+    /** Cihazı onay beklediği için mesajı açılmayan gönderenler; mesajları sunucuda durur. */
+    val blocked: StateFlow<Set<String>> = _blocked
+
     fun setForeground(value: Boolean) { _foreground.value = value }
 
     /**
      * Bekleyen mesajları indirir, çözer, kaydeder ve sunucuya alındı bildirir.
-     * Yerel depo kullanılamıyorsa `false` döner; çağıran eski yola (sunucudan listeleme) düşer.
+     * `false`: bu cihazda şifreleme hazır değil ya da sunucuya ulaşılamadı.
      */
     suspend fun sync(context: Context, accessToken: String, userId: String): Boolean = withContext(Dispatchers.IO) {
-        E2ee.attach(context, accessToken, userId)
+        // Cihaz kimliği olmadan istenirse sunucu öteki cihazların kopyalarını da verir ve siler.
+        if (!E2ee.attach(context, accessToken, userId)) return@withContext false
         val store = E2ee.storeOf(userId) ?: return@withContext false
         val api = Apis.messaging(accessToken)
         try {
-            mutex.withLock {
-                repeat(MAX_ROUNDS) {
-                    val page = (api.pendingMessages() as? ApiResult.Success)?.value ?: return@withLock
-                    if (page.isEmpty()) return@withLock
-                    val done = ArrayList<Long>(page.size)
-                    for (p in page) {
-                        if (!save(store, p.toMessage(), p.unread && p.senderId != userId)) break
-                        done += p.seq
-                    }
-                    // Alındı bildirilemezse mesaj sunucuda kalır ve sonraki eşitlemede yeniden gelir.
-                    if (done.isEmpty() || api.ackMessages(done) !is ApiResult.Success) return@withLock
-                    if (done.size < page.size) return@withLock
+            mutex.withLock { drain(store, api, userId) }
+        } finally {
+            api.close()
+        }
+    }
+
+    private suspend fun drain(store: SecureStore, api: MessagingApi, userId: String): Boolean {
+        repeat(MAX_ROUNDS) {
+            val page = (api.pendingMessages(PAGE) as? ApiResult.Success)?.value ?: return false
+            val waiting = HashSet<String>()
+            val done = ArrayList<Long>(page.size)
+            var interrupted = false
+            for (row in page) {
+                try {
+                    save(store, api, row, userId)
+                    done += row.seq
+                } catch (e: NeedsApprovalException) {
+                    // Mesaj sunucuda bekler; öteki sohbetlerin mesajlarını durdurmaz.
+                    waiting += row.senderId
+                } catch (e: E2eeException) {
+                    interrupted = true
+                    break
                 }
+            }
+            if (!interrupted) _blocked.value = waiting
+            // Alındı bildirilemezse mesaj sunucuda kalır ve sonraki eşitlemede yeniden gelir.
+            if (done.isNotEmpty() && api.ackMessages(done) !is ApiResult.Success) return false
+            if (interrupted) return false
+            if (page.size < PAGE || done.isEmpty()) return true
+        }
+        return true
+    }
+
+    private suspend fun save(store: SecureStore, api: MessagingApi, row: PendingMessageDto, userId: String) {
+        val local = store.messages.get(row.id, store)
+        if (row.deletedAt != null) {
+            // Silmenin sahibi burada doğrulanır; sunucu teslim ettiği mesajı saklamaz.
+            if (local?.message?.senderId == row.senderId) store.messages.delete(row.id)
+            return
+        }
+        if (local != null && (local.message.senderId != row.senderId || (row.editedAt == null && local.readable))) return
+
+        if (isSealed(row.content)) {
+            E2ee.receive(row.senderId, row.conversationId, row.id, row.content) { item ->
+                val text = item?.takeIf { it.kind == ItemKind.MESSAGE || it.kind == ItemKind.EDIT }
+                write(store, row, local, userId, text)
+            }
+            return
+        }
+        // Birebir sohbette açık metin: sunucu kendi yazdığını karşı tarafınmış gibi gösteremesin.
+        if (isDirect(api, row.conversationId, userId)) return write(store, row, local, userId, null)
+        val at = MessageDb.parseMillis(row.editedAt ?: row.createdAt)
+        put(store, row, local, userId, row.content, row.editedAt, at)
+    }
+
+    private fun write(store: SecureStore, row: PendingMessageDto, local: StoredMessage?, userId: String, item: OpenedItem?) {
+        if (item == null) return put(store, row, local, userId, "", null, 0)
+        val editedAt = if (item.kind == ItemKind.EDIT) row.editedAt ?: iso(item.sentAtMs) else null
+        put(store, row, local, userId, item.body, editedAt, item.sentAtMs)
+    }
+
+    private fun put(
+        store: SecureStore, row: PendingMessageDto, local: StoredMessage?, userId: String,
+        content: String, editedAt: String?, written: Long,
+    ) {
+        if (local == null) {
+            val msg = MessageDto(row.id, row.conversationId, row.senderId, content, row.createdAt, editedAt)
+            store.messages.insert(StoredMessage(msg, row.unread && row.senderId != userId, written), store)
+        } else if (written > local.written) {
+            // Eski bir sürüm yeniymiş gibi gelirse yok sayılır.
+            store.messages.update(row.id, content, editedAt, written, store)
+        }
+    }
+
+    private suspend fun isDirect(api: MessagingApi, conversationId: String, userId: String): Boolean {
+        if (E2ee.isKnownDirect(conversationId)) return true
+        if (conversationId in knownGroups) return false
+        val list = (api.listConversations() as? ApiResult.Success)?.value ?: throw E2eeNetworkException()
+        list.forEach { c ->
+            val peer = c.otherUserId
+            if (c.isGroup) knownGroups += c.id
+            else if (peer != null && peer != userId) {
+                try {
+                    E2ee.rememberDirect(c.id, peer)
+                } catch (e: E2eeNetworkException) {
+                    throw e
+                } catch (_: E2eeException) {
+                    // Sohbet başka birine sabitlenmiş: ilk kayıt geçerli kalır, diğer mesajlar bekletilmez.
+                }
+            }
+        }
+        return conversationId !in knownGroups || E2ee.isKnownDirect(conversationId)
+    }
+
+    // ───────────── Gönderme ─────────────
+
+    /** Aynı mesajın yeniden denemesi aynı [id] ile yapılır; iki kez iletilmez. */
+    suspend fun send(
+        accessToken: String, userId: String, conversationId: String, peerUserId: String?, isGroup: Boolean,
+        id: String, text: String,
+    ) = withContext(Dispatchers.IO) {
+        val store = readyStore(userId)
+        val now = System.currentTimeMillis()
+        val content = seal(ItemKind.MESSAGE, conversationId, peerUserId, isGroup, id, text, now)
+        val api = Apis.messaging(accessToken)
+        val sent = try {
+            when (val r = api.sendMessage(conversationId, id, content)) {
+                is ApiResult.Success -> r.value
+                // Önceki deneme ulaşmış ama yanıtı kaybolmuş.
+                is ApiResult.Error ->
+                    if (r.code == 409) MessageDto(id, conversationId, userId, text, iso(now)) else throw refused(r)
+                is ApiResult.Failure -> throw E2eeException("Bağlantı hatası. Mesaj gönderilmedi.")
             }
         } finally {
             api.close()
         }
-        true
+        mutex.withLock {
+            store.messages.insert(StoredMessage(sent.copy(content = text, editedAt = null), false, now), store)
+        }
     }
 
-    /** `false`: mesaj şimdilik çözülemedi; alındı bildirilmez, sonra yeniden denenir. */
-    private suspend fun save(store: SecureStore, msg: MessageDto, unread: Boolean): Boolean {
-        val existing = store.messages.get(msg.id, store)
-        // Sunucu teslim ettiği mesajı saklamaz; düzenleme ve silmenin sahibi burada doğrulanır.
-        if (existing != null && existing.senderId != msg.senderId) return true
-        if (msg.deletedAt != null) {
-            store.messages.delete(msg.id)
-            return true
+    suspend fun edit(
+        accessToken: String, userId: String, message: MessageDto, peerUserId: String?, isGroup: Boolean, text: String,
+    ) = withContext(Dispatchers.IO) {
+        val store = readyStore(userId)
+        val previous = mutex.withLock { store.messages.get(message.id, store) }?.written ?: 0
+        // Saat geri alınmış olsa bile düzenleme öncekinden yeni sayılmalı.
+        val at = maxOf(System.currentTimeMillis(), previous + 1)
+        val content = seal(ItemKind.EDIT, message.conversationId, peerUserId, isGroup, message.id, text, at)
+        val api = Apis.messaging(accessToken)
+        try {
+            when (val r = api.editMessage(message.id, message.conversationId, content)) {
+                is ApiResult.Success -> Unit
+                is ApiResult.Error -> throw refused(r)
+                is ApiResult.Failure -> throw E2eeException("Bağlantı hatası. Düzenleme gönderilmedi.")
+            }
+        } finally {
+            api.close()
         }
-        if (existing != null && existing.editedAt == msg.editedAt) return true
-        val text = E2ee.open(msg.content, msg.senderId) ?: return false
-        store.messages.put(
-            msg.copy(content = text, createdAt = existing?.createdAt ?: msg.createdAt),
-            unread = existing == null && unread,
-            store = store,
-        )
-        return true
+        mutex.withLock { store.messages.update(message.id, text, iso(at), at, store) }
     }
+
+    suspend fun delete(accessToken: String, userId: String, message: MessageDto) = withContext(Dispatchers.IO) {
+        val store = readyStore(userId)
+        val api = Apis.messaging(accessToken)
+        try {
+            when (val r = api.deleteMessage(message.id, message.conversationId)) {
+                is ApiResult.Success -> Unit
+                is ApiResult.Error -> if (r.code != 404) throw refused(r)
+                is ApiResult.Failure -> throw E2eeException("Bağlantı hatası. Mesaj silinmedi.")
+            }
+        } finally {
+            api.close()
+        }
+        mutex.withLock { store.messages.delete(message.id) }
+    }
+
+    private suspend fun seal(
+        kind: ItemKind, conversationId: String, peerUserId: String?, isGroup: Boolean, id: String, text: String, at: Long,
+    ): String {
+        if (SendPolicy.allowsPlaintext(isGroup, E2ee.isKnownDirect(conversationId))) return text
+        val peer = peerUserId ?: throw E2eeException("Sohbet bilgisi alınamadı, tekrar dene.")
+        return E2ee.seal(peer, kind, conversationId, id, text, at)
+    }
+
+    private fun readyStore(userId: String): SecureStore =
+        E2ee.storeOf(userId) ?: throw E2eeException("Bu cihazda şifreleme hazır değil. Gönderilmedi.")
+
+    private fun refused(r: ApiResult.Error) = E2eeException("Sunucu kabul etmedi (HTTP ${r.code}).")
+
+    private fun iso(ms: Long): String = Instant.ofEpochMilli(ms).toString()
+
+    // ───────────── Okuma ─────────────
 
     suspend fun page(userId: String, conversationId: String, limit: Int = 500): List<MessageDto>? =
-        withStore(userId) { it.messages.page(conversationId, limit, it) }
+        withStore(userId) { s -> s.messages.page(conversationId, limit, s).map { it.message } }
 
-    suspend fun summary(userId: String, conversationId: String): Summary? = withStore(userId) {
-        Summary(it.messages.page(conversationId, 1, it).lastOrNull(), it.messages.unreadCount(conversationId))
+    suspend fun summary(userId: String, conversationId: String): Summary? = withStore(userId) { s ->
+        Summary(s.messages.page(conversationId, 1, s).lastOrNull()?.message, s.messages.unreadCount(conversationId))
     }
 
     suspend fun markRead(userId: String, conversationId: String) {
         withStore(userId) { it.messages.markRead(conversationId) }
     }
 
-    /** Kendi düzenlememiz sunucudan geri gelmez; yerel kayıt burada güncellenir. */
-    suspend fun editLocal(userId: String, messageId: String, plaintext: String, editedAt: String) {
-        withStore(userId) { store ->
-            val existing = store.messages.get(messageId, store) ?: return@withStore
-            store.messages.put(existing.copy(content = plaintext, editedAt = editedAt), unread = false, store = store)
-        }
-    }
-
-    suspend fun deleteLocal(userId: String, messageId: String) {
-        withStore(userId) { it.messages.delete(messageId) }
-    }
-
     /** Okunmamış ve henüz bildirimi gösterilmemiş mesajlar; dönenler gösterilmiş sayılır. */
     suspend fun takeUnnotified(userId: String): List<MessageDto> =
-        withStore(userId) { it.messages.takeUnnotified(it) } ?: emptyList()
+        withStore(userId) { s -> s.messages.takeUnnotified(s).map { it.message } } ?: emptyList()
 
     private suspend fun <T> withStore(userId: String, block: (SecureStore) -> T): T? = withContext(Dispatchers.IO) {
         val store = E2ee.storeOf(userId) ?: return@withContext null

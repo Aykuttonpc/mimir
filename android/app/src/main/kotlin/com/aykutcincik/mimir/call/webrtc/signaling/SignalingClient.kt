@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.SharedFlow
  *  - ICE (her iki yön — ICE candidate exchange)
  *  - REJECT (callee → caller, gelen aramayı reddet)
  *  - END (her iki yön, aramayı bitir)
+ *  - HANDLED (yalnızca gelen: kendi başka cihazımız aramayı cevapladı ya da reddetti)
  */
 enum class SignalingCommand {
     OFFER,
@@ -21,6 +22,7 @@ enum class SignalingCommand {
     ICE,
     REJECT,
     END,
+    HANDLED,
 }
 
 /**
@@ -38,7 +40,10 @@ interface SignalingClient {
     /** Gelen sinyal eventleri (SignalR + FCM injection birleştirilmiş). */
     val incoming: SharedFlow<SignalingEvent>
 
-    /** Outgoing sinyal komutu gönder. peerId hedef kullanıcı. */
+    /** Gelen arama açıldı; bundan sonraki sinyaller yalnızca arayan cihaza şifrelenir. */
+    fun accept(peerId: String)
+
+    /** Outgoing sinyal komutu gönder. peerId hedef kullanıcı. Ulaştırılamazsa hata atar. */
     suspend fun send(command: SignalingCommand, peerId: String, payload: String)
 
     /** Connection state — connection açık değilse send başarısız olabilir. */

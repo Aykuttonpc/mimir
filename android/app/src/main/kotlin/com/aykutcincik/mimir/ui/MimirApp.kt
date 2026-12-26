@@ -1,5 +1,14 @@
 package com.aykutcincik.mimir.ui
 
+import androidx.compose.foundation.layout.Column
+import com.aykutcincik.mimir.crypto.E2ee
+import com.aykutcincik.mimir.crypto.MessageBox
+import com.aykutcincik.mimir.data.SavedAuth
+import com.aykutcincik.mimir.data.TokenKeeper
+import com.aykutcincik.mimir.ui.components.SecurityBanner
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -66,6 +75,8 @@ sealed interface AuthDetail {
     data object Call : AuthDetail   // Sprint #12 — fullscreen call UI (CallManager state'inden render)
     data object NewGroup : AuthDetail
     data class GroupDetail(val conversationId: String) : AuthDetail
+    data class Security(val peerUserId: String, val peerUsername: String, val back: Chat) : AuthDetail
+    data object Devices : AuthDetail
 }
 
 @Composable
@@ -79,8 +90,8 @@ fun MimirApp() {
 
     val gateTriggered by VersionGate.triggered.collectAsState()
     LaunchedEffect(gateTriggered) {
+        // Oturum silinmez: güncellemeden sonra yeniden giriş istenmesin.
         if (gateTriggered && screen !is Screen.ForceUpdate) {
-            storage.clear()
             val info = (api.appVersion("android") as? ApiResult.Success)?.value
             screen = Screen.ForceUpdate(
                 current = com.aykutcincik.mimir.BuildConfig.VERSION_NAME,
@@ -92,6 +103,7 @@ fun MimirApp() {
     }
 
     LaunchedEffect(Unit) {
+        TokenKeeper.install(ctx)
         val versionResp = api.appVersion("android")
         if (versionResp is ApiResult.Success) {
             val current = com.aykutcincik.mimir.BuildConfig.VERSION_NAME
@@ -107,30 +119,43 @@ fun MimirApp() {
             screen = Screen.Login
             return@LaunchedEffect
         }
-        when (val r = api.refresh(saved.refreshToken)) {
+        when (val r = TokenKeeper.current(ctx)) {
             is ApiResult.Success -> {
-                storage.save(r.value, saved.userId)
-                PushRegistrar.register(r.value.accessToken)
-                screen = Screen.Authed(r.value.accessToken, r.value.username, r.value.isAdmin, saved.userId)
+                scope.launch { PushRegistrar.register(r.value.accessToken) }
+                screen = r.value.toScreen()
             }
             is ApiResult.Error -> {
                 if (r.code == 426) {
-                    storage.clear()
                     val info = (api.appVersion("android") as? ApiResult.Success)?.value
                     screen = Screen.ForceUpdate(
                         current = com.aykutcincik.mimir.BuildConfig.VERSION_NAME,
                         min = info?.minSupportedVersion ?: "0.0.0",
                         downloadUrl = info?.downloadUrl ?: "",
                     )
-                } else {
-                    storage.clear()
+                } else if (r.code == 401 || r.code == 403) {
+                    TokenKeeper.clear(ctx)
                     screen = Screen.Login
+                } else {
+                    screen = saved.toScreen()
                 }
             }
-            is ApiResult.Failure -> {
-                storage.clear()
-                screen = Screen.Login
+            // Bağlantı yokken oturum kapatılmaz; kayıtlı mesajlar okunabilir kalır.
+            is ApiResult.Failure -> screen = saved.toScreen()
+            null -> screen = Screen.Login
+        }
+    }
+
+    // Ekran, temizlik bitmeden girişe dönmez; yoksa hemen yapılan yeni giriş de silinirdi.
+    fun signOut(accessToken: String) {
+        screen = Screen.Bootstrap
+        scope.launch {
+            withTimeoutOrNull(10_000) {
+                PushRegistrar.unregister(accessToken)
+                storage.load()?.let { api.logout(it.refreshToken) }
             }
+            TokenKeeper.clear(ctx)
+            E2ee.close()
+            screen = Screen.Login
         }
     }
 
@@ -149,10 +174,10 @@ fun MimirApp() {
             onLoggedIn = { auth ->
                 val userId = extractSubFromJwt(auth.accessToken) ?: ""
                 scope.launch {
-                    storage.save(auth, userId)
+                    TokenKeeper.save(ctx, auth, userId)
+                    screen = Screen.Authed(auth.accessToken, auth.username, auth.isAdmin, userId)
                     PushRegistrar.register(auth.accessToken)
                 }
-                screen = Screen.Authed(auth.accessToken, auth.username, auth.isAdmin, userId)
             },
             onAccountPending = { username -> screen = Screen.Pending(username) },
             onGoToRegister = { screen = Screen.Register },
@@ -172,20 +197,8 @@ fun MimirApp() {
         is Screen.Authed -> AuthedScaffold(
             state = s,
             onUpdate = { screen = it },
-            onLogout = {
-                scope.launch {
-                    PushRegistrar.unregister(s.accessToken)
-                    storage.clear()
-                }
-                screen = Screen.Login
-            },
-            onForceLogout = {
-                scope.launch {
-                    PushRegistrar.unregister(s.accessToken)
-                    storage.clear()
-                }
-                screen = Screen.Login
-            },
+            onLogout = { signOut(s.accessToken) },
+            onForceLogout = { signOut(s.accessToken) },
         )
     }
 }
@@ -205,21 +218,38 @@ private fun AuthedScaffold(
     // TEK RealtimeClient — Authed lifecycle. ChatScreen bunu paylaşır.
     val realtime = remember(state.accessToken) { RealtimeClient(state.accessToken) }
     LaunchedEffect(state.accessToken) {
-        realtime.start()
-        // CallManager bind sonrası FCM pending offer varsa consume et
+        // Hub açılmadan hazır olmalı; yoksa ilk gelen arama çözülemez.
+        E2ee.attach(ctx.applicationContext, state.accessToken, state.userId)
         CallManager.bind(ctx, realtime, state.userId, state.accessToken)
         CallManager.consumePendingFcmOffer()
+        realtime.keepConnected {
+            val r = TokenKeeper.current(ctx)
+            if (r is ApiResult.Error && r.code == 401) onForceLogout()
+        }
+    }
+    // Her (yeniden) bağlanışta anahtarlar tamamlanır ve kopukken birikenler indirilir.
+    LaunchedEffect(state.accessToken) {
+        realtime.events.collect { ev ->
+            if (ev is RealtimeClient.RealtimeEvent.Connected) {
+                E2ee.sync(ctx.applicationContext, state.accessToken, state.userId)
+                MessageBox.sync(ctx.applicationContext, state.accessToken, state.userId)
+            }
+        }
     }
     DisposableEffect(state.accessToken) {
         onDispose {
             CallManager.unbind()
-            scope.launch { realtime.stop() }
+            // Ekranın kapsamı bu anda iptal edilir; bağlantı onsuz kapatılmalı.
+            CoroutineScope(Dispatchers.IO).launch { realtime.stop() }
         }
     }
-    // Şifreleme cihazını rehbere kaydet; sohbetler açılmadan anahtarlar hazır olsun.
-    LaunchedEffect(state.accessToken) {
-        com.aykutcincik.mimir.crypto.E2ee.sync(ctx.applicationContext, state.accessToken, state.userId)
-        com.aykutcincik.mimir.crypto.MessageBox.sync(ctx.applicationContext, state.accessToken, state.userId)
+    val storeBroken by E2ee.broken.collectAsState()
+    val ownDeviceWaiting by E2ee.ownDeviceWaiting.collectAsState()
+    if (storeBroken) {
+        BrokenStoreDialog(
+            onReset = { scope.launch { E2ee.reset(ctx.applicationContext, state.accessToken, state.userId) } },
+            onLogout = onLogout,
+        )
     }
     val callState by CallManager.state.collectAsState()
     LaunchedEffect(callState) {
@@ -258,8 +288,21 @@ private fun AuthedScaffold(
                             onUpdate(state.copy(detail = AuthDetail.Call))
                         }
                     } else null,
+                    onOpenSecurity = { peerId ->
+                        onUpdate(state.copy(detail = AuthDetail.Security(peerId, detail.displayName, detail)))
+                    },
                 )
             }
+            is AuthDetail.Security -> SecurityScreen(
+                userId = detail.peerUserId,
+                username = detail.peerUsername,
+                onBack = { onUpdate(state.copy(detail = detail.back)) },
+            )
+            AuthDetail.Devices -> SecurityScreen(
+                userId = state.userId,
+                username = null,
+                onBack = { onUpdate(state.copy(detail = null)) },
+            )
             AuthDetail.AddFriend -> AddFriendScreen(
                 accessToken = state.accessToken,
                 onBack = { onUpdate(state.copy(detail = null)) },
@@ -314,7 +357,14 @@ private fun AuthedScaffold(
             )
         },
     ) { padding ->
-        Box(modifier = Modifier.fillMaxSize().padding(padding)) {
+        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+            if (ownDeviceWaiting) {
+                SecurityBanner(
+                    text = "Hesabına yeni bir cihaz eklendi. Sen değilsen hemen kaldır.",
+                    action = "İncele",
+                    onClick = { onUpdate(state.copy(detail = AuthDetail.Devices)) },
+                )
+            }
             when (state.tab) {
                 AuthTab.Messages -> ChatListScreen(
                     accessToken = state.accessToken,
@@ -346,6 +396,7 @@ private fun AuthedScaffold(
                     accessToken = state.accessToken,
                     isAdmin = state.isAdmin,
                     onChangePassword = { onUpdate(state.copy(detail = AuthDetail.ChangePassword)) },
+                    onOpenDevices = { onUpdate(state.copy(detail = AuthDetail.Devices)) },
                     onOpenAdmin = if (state.isAdmin) {
                         { onUpdate(state.copy(detail = AuthDetail.Admin)) }
                     } else null,
@@ -355,6 +406,8 @@ private fun AuthedScaffold(
         }
     }
 }
+
+private fun SavedAuth.toScreen() = Screen.Authed(accessToken, username, isAdmin, userId)
 
 private fun versionLessThan(a: String, b: String): Boolean {
     val ap = a.split(".").map { it.toIntOrNull() ?: 0 }
