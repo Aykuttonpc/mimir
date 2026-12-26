@@ -17,6 +17,7 @@ Kaynak: `desktop/app/ui/style.css` başındaki değişkenler. Android aynı değ
 | `text` | `#ece6d8` | `#1b1d22` | Metin |
 | `quiet` | `#a9a598` | `#5f5747` | İkincil metin |
 | `primary` / `on-primary` | `#8fbbe6` / `#06213c` | `#1f4468` / `#ffffff` | Ana eylem: **su** |
+| `water` / `wave` | mavi, %18 / %55 | mavi, %20 / %50 | Kuyunun ışığı; yalnızca zeminde ve yarış çizgisinde, yazıda değil |
 | `mine` | `#1f3d5e` | `#d3e2f1` | Kendi balonun |
 | `accent` | `#e5c07b` | `#7a5216` | Seçili, okunmamış, odak halkası: **pirinç** |
 | `ok` | `#8fcaa5` | `#28603f` | Şifreli, konuşuyor, tamam |

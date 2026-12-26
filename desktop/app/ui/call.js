@@ -246,8 +246,8 @@ function callBar(call, participants, conversationId, title, onError) {
   const attempt = (work) => async () => { try { await work(); } catch (e) { onError(message(e)); } };
   const people = participants.map((p) => {
     const state = p.muted ? 'sessizde' : call.speaking(p.userId) ? 'konuşuyor' : here && !call.connected(p.sessionId) ? 'bağlanıyor' : '';
-    return el('span', { className: `voice${state === 'konuşuyor' ? ' speaking' : ''}`, title: state },
-      el('span', { textContent: p.muted ? '🔇' : '🎙' }), p.username, state === 'bağlanıyor' ? '…' : null);
+    return el('span', { className: `voice${state === 'konuşuyor' ? ' speaking' : p.muted ? ' muted' : ''}`, title: state },
+      micMark(p.muted), p.username, state === 'bağlanıyor' ? '…' : null);
   });
   const buttons = here
     ? [micButton(call),

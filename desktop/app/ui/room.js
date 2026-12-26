@@ -92,7 +92,7 @@ class PomodoroRoom {
     this.phase = el('div', { className: 'phase' });
     this.clock = el('div', { className: 'clock', role: 'timer' });
     this.round = el('div', { className: 'round' });
-    this.dial = el('div', { className: 'dial' }, el('div', { className: 'face' }, this.phase, this.clock, this.round));
+    this.dial = el('div', { className: 'dial' }, runes('runes'), runes('runes lit'), el('div', { className: 'face' }, this.phase, this.clock, this.round));
     this.sky = el('div', { className: 'sky', ariaHidden: 'true' });
     this.controls = el('div', { className: 'controls' });
     this.seats = el('div', { className: 'seats' });
@@ -211,7 +211,7 @@ class PomodoroRoom {
       const speaking = voice && this.call.speaking(p.userId);
       return el('div', { className: `seat${speaking ? ' speaking' : ''}${known && !known.has(p.userId) ? ' new' : ''}` },
         avatar(p.username, s.phase === 'Focus' ? 'goz' : s.phase === 'Idle' ? null : 'boynuz'),
-        el('strong', { textContent: p.username + (voice ? (voice.muted ? ' 🔇' : ' 🎙') : '') }),
+        el('strong', {}, p.username, voice ? micMark(voice.muted) : null),
         el('small', { textContent: `bugün ${duration(p.todaySeconds)}` }),
         p.goal ? el('span', { className: 'bubble', textContent: (p.goalDone ? '✅ ' : p.goalDone === false ? '⏳ ' : '') + p.goal }) : null);
     }));
@@ -350,7 +350,8 @@ class PomodoroRoom {
   }
 
   #bell() {
-    this.bell.textContent = PomodoroRoom.silent ? '🔕 Mola sesi kapalı' : '🔔 Mola sesi açık';
+    const bell = 'M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15zM10 21h4';
+    this.bell.replaceChildren(drawn('zil', PomodoroRoom.silent ? `${bell}M4 3l16 18` : bell), PomodoroRoom.silent ? 'Mola sesi kapalı' : 'Mola sesi açık');
   }
 
   // ───── Formlar ─────
@@ -401,6 +402,24 @@ class PomodoroRoom {
         on: { change: (e) => this.#act('manager', { userId: m.userId, canRunTimer: e.target.checked }) },
       }))), null, () => true);
   }
+}
+
+// Eski futhark, sırasıyla 24 harf; 10×16 kutuya çizildi, çünkü run yazı tipi her sistemde yok.
+const RUNES = ['M3 0V16M3 5L9 1M3 10L9 6', 'M2 16V1L8 5V16', 'M3 0V16M3 4L8 8L3 12', 'M3 16V0L9 4M3 5L9 9', 'M2 16V0L8 4L2 8L8 16', 'M8 2L2 8L8 14',
+  'M1 1L9 15M9 1L1 15', 'M3 16V0L8 4L3 8', 'M2 0V16M8 0V16M2 6L8 10', 'M5 0V16M2 6L8 10', 'M5 0V16', 'M5 2L1 6L5 10M5 6L9 10L5 14',
+  'M2 12L5 16V0L8 4', 'M2 0V16M2 0L5 4L8 1M2 16L5 12L8 15', 'M5 0V16M1 1L5 7L9 1', 'M8 0L2 5L8 10L2 16', 'M5 0V16M1 5L5 0L9 5', 'M2 0V16M2 0L7 4L2 8L7 12L2 16',
+  'M2 16V0L5 5L8 0V16', 'M2 16V0L8 7M8 16V0L2 7', 'M3 16V0L8 5', 'M5 3L9 8L5 13L1 8Z', 'M1 1V15L9 1V15Z', 'M2 16L8 7L5 2L2 7L8 16'];
+
+/** Sayacın taş halkası. İki kez çizilir: sönük olanın üstünde yanan, geçen süre kadar açılır. */
+function runes(className) {
+  const make = (tag, props) => {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [name, value] of Object.entries(props)) node.setAttribute(name, value);
+    return node;
+  };
+  const svg = make('svg', { class: className, viewBox: '0 0 320 320', 'aria-hidden': 'true' });
+  svg.append(...RUNES.map((d, i) => make('path', { d, transform: `rotate(${(i + 0.5) * 15} 160 160) translate(155 12)` })));
+  return svg;
 }
 
 function duration(seconds) {

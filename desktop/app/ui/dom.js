@@ -46,4 +46,13 @@ function micButton(call) {
     drawn('mikrofon', call.muted ? `${MIC}M4 3l16 18` : MIC), label);
 }
 
+/** Kişinin aramadaki mikrofonu; durumu yanında yazmadığı için adını kendi taşır. */
+function micMark(muted) {
+  const svg = drawn('mikrofon', muted ? `${MIC}M4 3l16 18` : MIC);
+  svg.removeAttribute('aria-hidden');
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', muted ? 'sessizde' : 'aramada');
+  return svg;
+}
+
 const message = (e) => e?.message ?? String(e);

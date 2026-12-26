@@ -154,18 +154,28 @@ function renderList() {
   list.scrollTop = scroll;
 }
 
+/** Satırdaki resim; adı yanında yazdığı için ekran okuyucuya söylenmez. */
+function face(name, room) {
+  const node = room ? el('span', { className: 'avatar' }, icon('kuyu')) : avatar(name);
+  node.ariaHidden = 'true';
+  return node;
+}
+
 function chatRow(c) {
   const row = el('button', { className: 'row', on: { click: () => openChat(c.id) } },
-    el('strong', {}, c.pomodoro ? icon('kuyu') : null, c.title),
+    face(c.title, c.pomodoro),
+    el('strong', { textContent: c.title }),
     el('time', { textContent: c.lastAtMs ? (day(c.lastAtMs) === 'Bugün' ? time(c.lastAtMs) : day(c.lastAtMs)) : '' }),
-    el('span', { className: 'last', textContent: state.calls.get(c.id)?.length ? `🎙 ${state.calls.get(c.id).length} kişi aramada` : c.lastText ?? 'Henüz mesaj yok' }),
+    el('span', { className: 'last', }, ...(state.calls.get(c.id)?.length
+      ? [micMark(false), `${state.calls.get(c.id).length} kişi aramada`] : [c.lastText ?? 'Henüz mesaj yok'])),
     c.unread ? el('span', { className: 'count', textContent: c.unread, ariaLabel: `${c.unread} okunmamış` }) : null);
   row.setAttribute('aria-current', String(c.id === state.open?.id));
   return row;
 }
 
 function friendRow(f) {
-  return el('button', { className: 'row', on: { click: () => startWith(f) } },
+  return el('button', { className: f.isOnline ? 'row friend online' : 'row friend', on: { click: () => startWith(f) } },
+    face(f.username),
     el('strong', { textContent: f.username }),
     el('time', { textContent: f.isOnline ? 'çevrimiçi' : '' }));
 }
@@ -294,13 +304,13 @@ function renderMessages() {
       lastSender = null;
       nodes.push(el('div', { className: 'day', textContent: lastDay }));
     }
-    nodes.push(bubble(m, !state.open.direct && !m.mine && m.sender !== lastSender));
+    nodes.push(bubble(m, !state.open.direct && !m.mine && m.sender !== lastSender, m.sender !== lastSender));
     lastSender = m.sender;
   }
   $('messages').replaceChildren(...nodes);
 }
 
-function bubble(m, named) {
+function bubble(m, named, first) {
   const name = state.friends.find((f) => f.userId === m.sender)?.username ?? 'Grup üyesi';
   const status = m.status === 'sending' ? 'gönderiliyor' : m.status === 'failed' ? 'gönderilemedi' : time(m.createdAtMs);
   const act = (label, run) => el('button', { className: 'link', textContent: label, on: { click: run } });
@@ -309,7 +319,7 @@ function bubble(m, named) {
     : m.status === 'sent' ? [act('Düzenle', () => startEditing(m)), act('Sil', () => removeMessage(m))] : [];
   const actions = el('span', { className: 'acts' }, ...acts);
   if (m.status === 'failed') actions.style.opacity = 1;
-  return el('div', { className: `msg${m.mine ? ' mine' : ''}` },
+  return el('div', { className: `msg${m.mine ? ' mine' : ''}${first ? ' first' : ''}` },
     named ? el('div', { className: 'who', textContent: name }) : null,
     el('div', { className: 'body', textContent: m.status === 'unreadable' ? 'Bu mesaj bu cihazda açılamıyor.' : m.body }),
     el('div', { className: 'meta' }, actions, el('span', { textContent: status + (m.edited ? ' · düzenlendi' : '') })));
@@ -508,7 +518,7 @@ async function adminSheet(created) {
     el('h3', { textContent: `Onay bekleyenler (${pending.length})` }),
     pending.length ? null : el('p', { className: 'quiet', textContent: 'Bekleyen kullanıcı yok.' }),
     ...pending.map((u) => row(u.username, u.email,
-      el('button', { className: 'primary', textContent: 'Onayla', on: { click: again('decideUser', { userId: u.id, approve: true }) } }),
+      el('button', { textContent: 'Onayla', on: { click: again('decideUser', { userId: u.id, approve: true }) } }),
       el('button', {
         className: 'danger', textContent: 'Reddet',
         on: { click: () => confirmSheet('Başvuruyu reddet', `${u.username} hesabını kullanamaz.`, 'Reddet', again('decideUser', { userId: u.id, approve: false })) },
@@ -619,6 +629,12 @@ window.addEventListener('keydown', (event) => {
     $('search').select();
   }
 });
+
+// Büyük kuyu resmi yoksa ödüldeki küçük olanı yeter.
+for (const well of document.querySelectorAll('.well')) {
+  well.addEventListener('error', () => { well.src = 'odul/kuyu.webp'; }, { once: true });
+  if (well.complete && !well.naturalWidth) well.src = 'odul/kuyu.webp';
+}
 
 boot();
 checkVersion();
