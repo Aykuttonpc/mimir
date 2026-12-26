@@ -1,0 +1,60 @@
+name: iOS yeniden dene
+
+# GitHub 15 dakikada boş Mac bulamazsa işi hiç başlatmadan düşürür; bulunana kadar yeniden istenir.
+on:
+  workflow_run:
+    workflows: [iOS TestFlight, iOS build]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Yeniden denenecek çalışmanın numarası
+        required: true
+
+permissions:
+  actions: write
+
+jobs:
+  yeniden:
+    # Elle iptal "cancelled" biter, Mac bulunamaması "failure".
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+    steps:
+      - name: Retry if no Mac was available
+        run: |
+          set -euo pipefail
+          bilgi=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID" \
+            --jq '[.conclusion, .workflow_id, .run_number, .run_attempt, .event, .head_branch] | @tsv')
+          IFS=$'\t' read -r sonuc akis no deneme olay dal <<< "$bilgi"
+          [ "$sonuc" = failure ] || { echo "Çalışma düşmemiş."; exit 0; }
+
+          # Gerçek hatada iş bir makinede çalışmıştır; onu tekrarlamak hatayı gizler.
+          durum=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs" --jq '
+            if any(.jobs[]; .conclusion == "failure") then "hata"
+            elif any(.jobs[]; .conclusion == "cancelled" and (.runner_id // 0) == 0 and (.steps | length) == 0) then "mac-yok"
+            else "diger" end')
+          [ "$durum" = mac-yok ] || { echo "Neden Mac bulunamaması değil ($durum), yeniden denenmiyor."; exit 0; }
+
+          # Eski çalışma sonradan yayınlanırsa daha yeni sürümün üstüne geçer.
+          son=$(gh api -X GET "repos/$GH_REPO/actions/workflows/$akis/runs" -f branch="$dal" -f event="$olay" -F per_page=1 \
+            --jq '.workflow_runs[0].run_number // 0')
+          if [ "$son" -gt "$no" ]; then
+            echo "Bu dalda daha yeni bir çalışma var."; exit 0
+          fi
+
+          # GitHub bir çalışmayı en çok 50 kez yineletir; ana dalda yenisi açılıp sürdürülür.
+          if [ "$deneme" -ge 50 ]; then
+            if [ "$dal" = main ] && [ "$olay" != pull_request ]; then
+              gh workflow run "$akis" --ref main
+            else
+              echo "::warning::50 deneme doldu."
+            fi
+            exit 0
+          fi
+          gh run rerun "$RUN_ID" --failed
+          echo "Boş Mac bulunamadı, yeniden istendi (deneme $deneme)."
