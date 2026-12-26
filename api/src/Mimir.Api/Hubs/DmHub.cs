@@ -26,6 +26,7 @@ public class DmHub : Hub
     private readonly PresenceTracker _presence;
     private readonly IPushDispatcher _push;
     private readonly PendingCallStore _calls;
+    private readonly GroupCallService _groupCalls;
     private readonly ILogger<DmHub> _logger;
 
     public DmHub(
@@ -35,6 +36,7 @@ public class DmHub : Hub
         PresenceTracker presence,
         IPushDispatcher push,
         PendingCallStore calls,
+        GroupCallService groupCalls,
         ILogger<DmHub> logger)
     {
         _db = db;
@@ -43,6 +45,7 @@ public class DmHub : Hub
         _presence = presence;
         _push = push;
         _calls = calls;
+        _groupCalls = groupCalls;
         _logger = logger;
     }
 
@@ -59,6 +62,7 @@ public class DmHub : Hub
         await Groups.AddToGroupAsync(Context.ConnectionId, $"user-{userId}");
 
         var transitioned = _presence.TrackConnect(userId);
+        _groupCalls.Deliver(userId);
         _logger.LogDebug("DM Hub connected: user={UserId} conn={ConnId} firstConn={First}",
             userId, Context.ConnectionId, transitioned);
         if (transitioned && await SharesLastSeenAsync(userId))
