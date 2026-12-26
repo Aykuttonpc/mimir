@@ -33,10 +33,10 @@ fun AnimatedListItem(
     AnimatedVisibility(
         visible = visible,
         enter = slideInVertically(
-            initialOffsetY = { it / 4 },
-            animationSpec = tween(300, delayMillis = delayMillis, easing = LinearOutSlowInEasing),
-        ) + fadeIn(animationSpec = tween(300, delayMillis = delayMillis)),
-        exit = slideOutVertically(targetOffsetY = { -it / 4 }) + fadeOut(),
+            initialOffsetY = { it / 8 },
+            animationSpec = tween(180, delayMillis = delayMillis, easing = LinearOutSlowInEasing),
+        ) + fadeIn(animationSpec = tween(180, delayMillis = delayMillis)),
+        exit = slideOutVertically(targetOffsetY = { -it / 8 }) + fadeOut(),
         modifier = modifier,
         content = content,
     )

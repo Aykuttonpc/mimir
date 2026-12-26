@@ -12,13 +12,16 @@ public class PendingCallStore
 {
     private static readonly TimeSpan Lifetime = TimeSpan.FromSeconds(60);
 
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(1);
+
     private readonly IConnectionMultiplexer _redis;
-    public PendingCallStore(IConnectionMultiplexer redis) => _redis = redis;
+    private readonly ILogger<PendingCallStore> _logger;
+    public PendingCallStore(IConnectionMultiplexer redis, ILogger<PendingCallStore> logger) { _redis = redis; _logger = logger; }
 
     private static string Key(Guid callee) => $"call:pending:{callee}";
 
-    public Task SaveAsync(Guid callee, IncomingCallEvent offer) =>
-        _redis.GetDatabase().StringSetAsync(Key(callee), JsonSerializer.Serialize(offer), Lifetime);
+    public Task SaveAsync(Guid callee, IncomingCallEvent offer) => TryAsync(
+        _redis.GetDatabase().StringSetAsync(Key(callee), JsonSerializer.Serialize(offer), Lifetime));
 
     public async Task<IncomingCallEvent?> FindAsync(Guid callee)
     {
@@ -27,9 +30,26 @@ public class PendingCallStore
     }
 
     /// <summary> Araya giren başka bir arayanın teklifini silmemek için arayan da eşleşmelidir. </summary>
-    public async Task ClearAsync(Guid callee, Guid caller)
+    public Task ClearAsync(Guid callee, Guid caller) => TryAsync(ClearIfFromAsync(callee, caller));
+
+    private async Task ClearIfFromAsync(Guid callee, Guid caller)
     {
-        if ((await FindAsync(callee))?.CallerId == caller)
-            await _redis.GetDatabase().KeyDeleteAsync(Key(callee));
+        var db = _redis.GetDatabase();
+        var raw = await db.StringGetAsync(Key(callee));
+        if (raw.IsNullOrEmpty || JsonSerializer.Deserialize<IncomingCallEvent>(raw.ToString())?.CallerId != caller) return;
+        var same = db.CreateTransaction();
+        same.AddCondition(Condition.StringEqual(Key(callee), raw));
+        _ = same.KeyDeleteAsync(Key(callee));
+        await same.ExecuteAsync();
+    }
+
+    // Kayıt yalnızca uyuyan telefon içindir; Redis duruyorsa açık cihazların araması beklemesin.
+    private async Task TryAsync(Task work)
+    {
+        try { await work.WaitAsync(Patience); }
+        catch (Exception ex) when (ex is TimeoutException or RedisException)
+        {
+            _logger.LogWarning("Bekleyen arama teklifi güncellenemedi: {Error}", ex.GetType().Name);
+        }
     }
 }

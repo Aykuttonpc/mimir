@@ -99,6 +99,9 @@ android {
 
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("room-assets"))
 
+    // Kural sınamaları Android sınıfı çağırmaz; yalnızca yüklenmeleri hata vermesin.
+    testOptions { unitTests.isReturnDefaultValues = true }
+
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -106,10 +109,10 @@ android {
     }
 }
 
-// Oda ve grup araması ekranı PC ile aynı dosyalardır; kopyası depoya girmez.
+// Oda ekranı PC ile aynı dosyalardır; kopyası depoya girmez.
 val copyRoomPages = tasks.register<Sync>("copyRoomPages") {
     from(rootProject.file("../desktop/app/ui")) {
-        include("room.html", "style.css", "room.css", "dom.js", "call.js", "room.js", "phone.js", "odul/*.webp")
+        include("room.html", "style.css", "room.css", "dom.js", "room.js", "levels.js", "lessons.js", "phone.js", "odul/*.webp")
         into("room")
     }
     into(layout.buildDirectory.dir("room-assets"))
@@ -157,7 +160,7 @@ dependencies {
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.messaging.ktx)
 
-    // WebRTC voice call (Sprint #12)
+    // Birebir ve grup aramaları
     implementation(libs.webrtc.android)
 
     // Uçtan uca şifreleme çekirdeği (Rust) JNA üzerinden çağrılır
@@ -168,7 +171,13 @@ dependencies {
     implementation(libs.play.services.code.scanner)
 
     testImplementation(libs.junit)
+    testImplementation(libs.json)
+    testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
+    // Compose sınaması eski bir Espresso getirir; runner ile aynı kuşaktan olsun.
+    androidTestImplementation(libs.androidx.test.espresso.core)
+    androidTestImplementation(libs.compose.ui.test.junit4)
+    androidTestImplementation(libs.kotlinx.coroutines.test)
 }

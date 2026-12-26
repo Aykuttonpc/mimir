@@ -347,7 +347,10 @@ object E2ee {
         s.machine.open(senderId, conversationId, id, content)
     } catch (e: CryptoException.UnknownDevice) {
         // Rehberimiz eski olabilir: karşı taraf yeni cihaz eklemiştir.
-        refreshDirectory(s, senderId, force = true)
+        val listed = s.api.userDevices(senderId)
+        // Arkadaşlık ya da ortak sohbet bitmiş: mesaj kuyrukta bekler, ötekileri durdurmaz.
+        if (listed is ApiResult.Error && listed.code == 404) throw NeedsApprovalException()
+        applyDirectory(s, senderId, listed.orNetworkError())
         s.machine.open(senderId, conversationId, id, content)
     } catch (e: CryptoException.UntrustedDevice) {
         refreshDirectory(s, senderId, force = false)

@@ -8,6 +8,9 @@ struct ChatView: View {
     let pomodoro: Bool
 
     @EnvironmentObject private var session: Session
+    @Environment(\.dismiss) private var dismiss
+    @State private var renamed: String?
+    @State private var showsGroup = false
     @State private var messages: [Message] = []
     @State private var hasOlder = false
     @State private var draft = ""
@@ -40,7 +43,7 @@ struct ChatView: View {
         }
         .safeAreaInset(edge: .top) { if needsApproval { approvalBanner } }
         .safeAreaInset(edge: .bottom) { composer }
-        .navigationTitle(title)
+        .navigationTitle(renamed ?? title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if direct {
@@ -49,16 +52,21 @@ struct ChatView: View {
                 }
                 .accessibilityLabel("Güvenlik")
             } else {
-                NavigationLink(value: RoomTarget(id: conversationId, title: title, pomodoro: pomodoro)) {
-                    if pomodoro { Image("Kuyu") } else { Image(systemName: "phone") }
+                Button { GroupCalls.shared.open(conversationId, title: title) } label: { Image(systemName: "phone") }
+                    .accessibilityLabel("Grup araması")
+                if pomodoro {
+                    NavigationLink(value: RoomTarget(id: conversationId, title: title)) { Image("Kuyu") }
+                        .accessibilityLabel("Pomodoro odası")
                 }
-                .accessibilityLabel(pomodoro ? "Pomodoro odası" : "Grup araması")
+                Button { showsGroup = true } label: { Image(systemName: "info.circle") }
+                    .accessibilityLabel("Grup bilgisi")
             }
         }
+        .sheet(isPresented: $showsGroup) { GroupView(conversationId: conversationId, title: renamed ?? title) }
         .sheet(isPresented: $showsSecurity, onDismiss: { Task { await checkTrust() } }) {
             if let peer { SecurityView(peer: peer, title: title) }
         }
-        .task(id: session.revision) { await load() }
+        .task(id: session.revision) { await load(); await followGroup() }
         .task { await checkTrust() }
     }
 
@@ -177,6 +185,17 @@ struct ChatView: View {
             try? await session.core.run("markRead", ["conversationId": conversationId])
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+
+    /// Grup silindiyse ya da çıkarıldıysan sohbet kapanır; adı değiştiyse başlık yenilenir.
+    private func followGroup() async {
+        guard !direct, let all: [Conversation] = try? await session.core.call("conversations") else { return }
+        if let group = all.first(where: { $0.id == conversationId }) {
+            renamed = group.title
+        } else {
+            showsGroup = false
+            dismiss()
         }
     }
 

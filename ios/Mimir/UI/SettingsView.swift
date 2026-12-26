@@ -12,6 +12,7 @@ struct SettingsView: View {
                 if let me = session.me {
                     Section("Hesap") {
                         LabeledContent("Kullanıcı adı", value: me.username)
+                        NavigationLink("Parola değiştir") { PasswordView() }
                         if me.isAdmin {
                             NavigationLink("Yönetim") { AdminView() }
                         }

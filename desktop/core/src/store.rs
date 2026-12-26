@@ -202,6 +202,11 @@ impl Store {
         Ok(())
     }
 
+    pub fn delete_conversation(&self, conversation: &str) -> Result<()> {
+        self.db().execute("DELETE FROM messages WHERE conversation = ?1", [conversation])?;
+        Ok(())
+    }
+
     /// Çıkışta her şeyi siler.
     pub fn wipe(&self) -> Result<()> {
         self.db().execute_batch("DELETE FROM messages; DELETE FROM kv; VACUUM;")?;

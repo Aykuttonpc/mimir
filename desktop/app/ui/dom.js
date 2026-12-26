@@ -55,4 +55,9 @@ function micMark(muted) {
   return svg;
 }
 
+/** Aynı düğüm yerinde kalır; yeniden eklenseydi klavye odağı kaybolurdu. */
+function mount(slot, node) {
+  if (slot.firstChild !== node || slot.childNodes.length > 1) slot.replaceChildren(node);
+}
+
 const message = (e) => e?.message ?? String(e);

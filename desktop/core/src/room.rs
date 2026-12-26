@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use mimir_crypto::{Item, ItemKind, PeerTrust};
+use mimir_crypto::{CallCore, CallEvent, Item, ItemKind, PeerTrust};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -63,6 +63,25 @@ impl Client {
         Ok(reply["id"].as_str().ok_or(Error::NotFound)?.to_owned())
     }
 
+    /// Üyeleri ve rolleriyle grubun ayrıntısı.
+    pub fn group(&self, conversation: &str) -> Result<Value> {
+        self.api.call("GET", &format!("api/conversations/{conversation}"), None)
+    }
+
+    pub fn rename_group(&self, conversation: &str, name: &str) -> Result<()> {
+        self.api.send("PATCH", &format!("api/conversations/{conversation}"), Some(json!({ "name": name })))?;
+        self.refresh_conversations()
+    }
+
+    pub fn add_member(&self, conversation: &str, user: &str) -> Result<()> {
+        self.add_members(conversation, &[user.to_owned()])
+    }
+
+    pub fn delete_group(&self, conversation: &str) -> Result<()> {
+        self.api.send("DELETE", &format!("api/conversations/{conversation}"), None)?;
+        self.refresh_conversations()
+    }
+
     /// Odadaki her düğme bir eylemdir; yanıt odanın güncel durumudur.
     pub fn room(&self, conversation: &str, action: &str, value: Value) -> Result<Value> {
         let (method, path) = match action {
@@ -72,6 +91,15 @@ impl Client {
             "leave" => ("DELETE", "/seat"),
             "goal" => ("PUT", "/goal"),
             "goalResult" => ("PUT", "/goal/result"),
+            "pickLesson" => ("PUT", "/lesson"),
+            "addLesson" => ("POST", "/lessons"),
+            "renameLesson" => ("PUT", "/lessons/"),
+            "deleteLesson" => ("DELETE", "/lessons/"),
+            "addTask" => ("POST", "/tasks"),
+            "tickTask" => ("PUT", "/tasks/"),
+            "deleteTask" => ("DELETE", "/tasks/"),
+            "clearTasks" => ("POST", "/tasks/clear"),
+            "dailyGoal" => ("PUT", "/daily-goal"),
             "start" => ("POST", "/start"),
             "pause" => ("POST", "/pause"),
             "skip" => ("POST", "/skip"),
@@ -85,10 +113,16 @@ impl Client {
             other => return Err(Error::BadCommand(other.to_owned())),
         };
         let mut path = format!("api/pomodoro/{conversation}{path}");
-        if action == "manager" {
-            path += value["userId"].as_str().ok_or_else(|| Error::BadCommand("userId".into()))?;
+        let target = match action {
+            "manager" => Some("userId"),
+            "renameLesson" | "deleteLesson" => Some("lessonId"),
+            "tickTask" | "deleteTask" => Some("taskId"),
+            _ => None,
+        };
+        if let Some(target) = target {
+            path += value[target].as_str().ok_or_else(|| Error::BadCommand(target.into()))?;
         }
-        let state = self.api.send(method, &path, (!value.is_null()).then_some(value))?;
+        let state = self.api.send(method, &path, (method != "DELETE" && !value.is_null()).then_some(value))?;
         if state.is_object() {
             self.quiet.lock().unwrap().follow(conversation, &state);
         }
@@ -98,6 +132,18 @@ impl Client {
     /// Odak bitince: bu sürede susturulan mesaj sayısı.
     pub(crate) fn take_held(&self, conversation: &str) -> u32 {
         self.quiet.lock().unwrap().take(conversation)
+    }
+
+    /// Kendi arama makinesini bağlayamayan arayüz (iPhone) için; Kotlin ve PC `CallCore`u doğrudan kullanır.
+    pub fn call_start(&self, session: &str, muted: bool) {
+        *self.call.lock().unwrap() = Some((CallCore::new(session.to_owned(), true, muted), Instant::now()));
+    }
+
+    pub fn call_event(&self, event: CallEvent) -> Result<Value> {
+        let call = self.call.lock().unwrap();
+        let (core, since) = call.as_ref().ok_or(Error::NotFound)?;
+        let actions = core.handle(event, since.elapsed().as_millis() as i64);
+        Ok(json!({ "actions": actions, "view": core.view(), "plan": core.plan() }))
     }
 
     pub fn turn_credentials(&self) -> Result<Value> {
@@ -113,17 +159,30 @@ impl Client {
         self.api.call("POST", &format!("api/groups/{conversation}/call/{session}"), None)
     }
 
-    pub fn beat_call(&self, conversation: &str, session: &str, muted: bool) -> Result<Value> {
-        self.api.call("PUT", &format!("api/groups/{conversation}/call/{session}"), Some(json!({ "muted": muted })))
+    pub fn beat_call(&self, conversation: &str, session: &str, muted: bool, camera: bool, screen: bool) -> Result<Value> {
+        let body = json!({ "muted": muted, "camera": camera, "screen": screen });
+        self.api.call("PUT", &format!("api/groups/{conversation}/call/{session}"), Some(body))
     }
 
     pub fn leave_call(&self, conversation: &str, session: &str) -> Result<()> {
-        *self.call_session.lock().unwrap() = None;
+        {
+            // Başka aramaya geçilmişse geç gelen ayrılış yeni oturumu silmesin.
+            let mut current = self.call_session.lock().unwrap();
+            if current.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(session)) {
+                *current = None;
+            }
+        }
         self.api.send("DELETE", &format!("api/groups/{conversation}/call/{session}"), None).map(|_| ())
     }
 
     /// Bağlantı bilgisini karşı tarafın cihazlarına şifreler; sunucu yalnızca taşır.
     pub fn signal_call(&self, conversation: &str, session: &str, to_user: &str, to_session: &str, body: &Value) -> Result<()> {
+        let kind = match body["type"].as_str() {
+            Some("offer") => ItemKind::CallOffer,
+            Some("answer") => ItemKind::CallAnswer,
+            Some("state") => ItemKind::CallIce,
+            _ => return Err(Error::BadCommand("signal".into())),
+        };
         let sealed = {
             let _guard = self.lock();
             let me = self.session()?;
@@ -133,7 +192,6 @@ impl Client {
                 PeerTrust::Trusted | PeerTrust::NewDevice => {}
             }
             self.open_missing(&me, to_user)?;
-            let kind = if body["type"] == "offer" { ItemKind::CallOffer } else { ItemKind::CallAnswer };
             let inner = json!({ "from": session, "to": to_session, "signal": body });
             let item = Item {
                 kind,
@@ -166,6 +224,7 @@ impl Client {
         let expected = match item.kind {
             ItemKind::CallOffer => "offer",
             ItemKind::CallAnswer => "answer",
+            ItemKind::CallIce => "state",
             _ => return Ok(None),
         };
         if item.conversation_id != row.conversation_id

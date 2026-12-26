@@ -1,5 +1,5 @@
 [workspace]
-members = ["core", "app", "ios"]
+members = ["core", "call", "app", "ios"]
 default-members = ["core"]
 resolver = "2"
 

@@ -9,6 +9,8 @@ on:
       - '!desktop/e2e.sh'
       - '!desktop/core/tests/**'
       - '!desktop/core/examples/**'
+      - '!desktop/call/tests/**'
+      - '!desktop/call/examples/**'
       - 'crypto/**'
       - '.github/workflows/desktop.yml'
   pull_request:
@@ -44,7 +46,7 @@ jobs:
           - os: windows-latest
             bundles: nsis
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       # Aynı numarayla çıkan paket açık uygulamalara güncelleme olarak görünmezdi.
@@ -59,6 +61,21 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libdbus-1-dev librsvg2-dev patchelf file rpm
+      # Hazır libwebrtc'nin libc++'ı clang 21 ister, dağıtımdaki sürüm eski kalıyor.
+      - name: Clang
+        if: runner.os == 'Linux'
+        run: |
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key -o llvm.asc
+          gpg --show-keys --with-colons llvm.asc | grep -q '^fpr:::::::::6084F3CF814B57C1CF12EFD515CF4D18AF4F7421:'
+          sudo install -m 644 llvm.asc /etc/apt/keyrings/llvm.asc && rm llvm.asc
+          echo "deb [signed-by=/etc/apt/keyrings/llvm.asc] https://apt.llvm.org/jammy/ llvm-toolchain-jammy-21 main" | sudo tee /etc/apt/sources.list.d/llvm.list
+          sudo apt-get update
+          sudo apt-get install -y clang-21 libclang1-21
+          echo /usr/lib/llvm-21/bin >> "$GITHUB_PATH"
+          echo LIBCLANG_PATH=/usr/lib/llvm-21/lib >> "$GITHUB_ENV"
+      - name: WebRTC
+        shell: bash
+        run: desktop/webrtc.sh
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -66,6 +83,14 @@ jobs:
       - name: Core tests
         working-directory: desktop
         run: cargo test --locked -p mimir-client
+      - name: Call tests
+        working-directory: desktop
+        run: cargo test --locked -p mimir-call --lib --test loopback -- --test-threads=1
+      - name: Virtual microphone, speaker and screen
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y pulseaudio pulseaudio-utils xvfb
+          desktop/call/sanal-aygit.sh
       - name: Build
         working-directory: desktop/app
         run: npx --yes @tauri-apps/cli@2 build --bundles ${{ matrix.bundles }} -- --locked
@@ -139,5 +164,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "pc-v$version" --title "Mimir PC $version" --target "$GITHUB_SHA" \
-            --notes "Linux ve Windows için Mimir. Uçtan uca şifreli birebir mesajlar, gruplar, pomodoro odası ve sesli grup araması. Windows dosyası imzasızdır, SmartScreen uyarı gösterir." \
+            --notes "Linux ve Windows için Mimir. Uçtan uca şifreli birebir mesajlar, gruplar, pomodoro odası, görüntülü grup araması ve ekran paylaşımı. Windows dosyası imzasızdır, SmartScreen uyarı gösterir." \
             *.deb *.rpm *.AppImage *.exe SHA256SUMS

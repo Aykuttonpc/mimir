@@ -27,7 +27,6 @@ object MessageBox {
     class Summary(val last: MessageDto?, val unread: Int)
 
     private const val PAGE = 200
-    private const val MAX_ROUNDS = 25
 
     // Kilit sırası: önce bu, sonra E2ee. E2ee buraya hiç dönmez.
     private val mutex = Mutex()
@@ -62,9 +61,14 @@ object MessageBox {
     }
 
     private suspend fun drain(store: SecureStore, api: MessagingApi, userId: String): Boolean {
-        repeat(MAX_ROUNDS) {
-            val page = (api.pendingMessages(PAGE) as? ApiResult.Success)?.value ?: return false
-            val waiting = HashSet<String>()
+        val waiting = HashSet<String>()
+        var after = 0L
+        while (true) {
+            // Sunucu sayfayı boyuta göre kısaltabilir ve eskisi imleci tanımaz; bitiş yalnızca yeni satır kalmamasıdır.
+            val page = (api.pendingMessages(PAGE, after) as? ApiResult.Success)?.value?.filter { it.seq > after }
+                ?: return false
+            if (page.isEmpty()) break
+            after = page.maxOf { it.seq }
             val done = ArrayList<Long>(page.size)
             var interrupted = false
             for (row in page) {
@@ -79,17 +83,18 @@ object MessageBox {
                     break
                 }
             }
-            if (!interrupted) _blocked.value = waiting
             // Alındı bildirilemezse mesaj sunucuda kalır ve sonraki eşitlemede yeniden gelir.
             if (done.isNotEmpty() && api.ackMessages(done) !is ApiResult.Success) return false
             if (interrupted) return false
-            if (page.size < PAGE || done.isEmpty()) return true
         }
+        _blocked.value = waiting
         return true
     }
 
     private suspend fun save(store: SecureStore, api: MessagingApi, row: PendingMessageDto, userId: String) {
         val local = store.messages.get(row.id, store)
+        // Gönderen, kendi mesajını bile başka bir sohbete taşıyamaz.
+        if (local != null && local.message.conversationId != row.conversationId) return
         if (row.deletedAt != null) {
             // Silmenin sahibi burada doğrulanır; sunucu teslim ettiği mesajı saklamaz.
             if (local?.message?.senderId == row.senderId) store.messages.delete(row.id)
@@ -97,7 +102,10 @@ object MessageBox {
         }
         if (local != null && (local.message.senderId != row.senderId || (row.editedAt == null && local.readable))) return
 
+        val direct = isDirect(api, row.conversationId, userId)
         if (isSealed(row.content)) {
+            // Gruba konan birebir zarf açılırsa grup birebir diye sabitlenir ve bir daha kullanılamaz.
+            if (!direct) return write(store, row, local, userId, null)
             E2ee.receive(row.senderId, row.conversationId, row.id, row.content) { item ->
                 val text = item?.takeIf { it.kind == ItemKind.MESSAGE || it.kind == ItemKind.EDIT }
                 write(store, row, local, userId, text)
@@ -105,7 +113,7 @@ object MessageBox {
             return
         }
         // Birebir sohbette açık metin: sunucu kendi yazdığını karşı tarafınmış gibi gösteremesin.
-        if (isDirect(api, row.conversationId, userId)) return write(store, row, local, userId, null)
+        if (direct) return write(store, row, local, userId, null)
         val at = MessageDb.parseMillis(row.editedAt ?: row.createdAt)
         put(store, row, local, userId, row.content, row.editedAt, at)
     }
@@ -243,6 +251,16 @@ object MessageBox {
     /** Okunmamış ve henüz bildirimi gösterilmemiş mesajlar; dönenler gösterilmiş sayılır. */
     suspend fun takeUnnotified(userId: String): List<MessageDto> =
         withStore(userId) { s -> s.messages.takeUnnotified(s).map { it.message } } ?: emptyList()
+
+    /** Cihazda mesajı duran sohbetler. */
+    suspend fun conversations(userId: String): Set<String> =
+        withStore(userId) { s -> s.messages.conversations() } ?: emptySet()
+
+    /** Silinen ya da çıkılan grubun mesajları görünmeden cihazda kalmasın. */
+    suspend fun forget(userId: String, conversationIds: Collection<String>) {
+        if (conversationIds.isEmpty()) return
+        withStore(userId) { s -> conversationIds.forEach(s.messages::deleteConversation) }
+    }
 
     private suspend fun <T> withStore(userId: String, block: (SecureStore) -> T): T? = withContext(Dispatchers.IO) {
         val store = E2ee.storeOf(userId) ?: return@withContext null

@@ -37,6 +37,10 @@ public class PomodoroSeat
     public DateTime CountedFrom { get; set; } = DateTime.UtcNow;
     public string? Goal { get; set; }
     public bool? GoalDone { get; set; }
+    /// <summary> Hedef kişinin listesinden seçildiyse oradaki satır. </summary>
+    public Guid? TaskId { get; set; }
+    /// <summary> Süren odağın yazılacağı ders; yalnızca sahibine gösterilir. </summary>
+    public Guid? LessonId { get; set; }
 }
 
 /// <summary> Odak defteri: yarış, seri ve grup hedefi buradan toplanır. </summary>
@@ -49,6 +53,7 @@ public class PomodoroFocus
     public int Seconds { get; set; }
     /// <summary> Turun sonuna kadar kalındı. </summary>
     public bool Completed { get; set; }
+    public Guid? LessonId { get; set; }
 }
 
 public class PomodoroPlanVote

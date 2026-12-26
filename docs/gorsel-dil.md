@@ -55,7 +55,7 @@ Rakam yan yana değişiyorsa (saat, süre) eş genişlikte rakam kullanılır. C
 
 - **Düğme:** ana (dolu `primary`), ikincil (`edge` çizgili), tehlikeli (`error` yazılı, çizgili). Bağlantı düğmesi altı çizili.
 - **Liste satırı:** 40'lık yuvarlak resim, ad 15/600, altında 13 `quiet`, sağda saat ve altın sayaç. Seçili satır `hover` zeminli, solunda 3'lük altın çizgi.
-- **Kişi resmi:** adın baş harfi, serif, kişiye sabit renk `hsl(h 45% 34%)` üstüne beyaz. Pomodoro grubunda kuyu resmi, düz grupta baş harf.
+- **Kişi resmi:** adın baş harfi, serif, kişiye sabit renk `hsl(h 45% 32%)` üstüne beyaz. Pomodoro grubunda kuyu resmi, düz grupta baş harf.
 - **Balon:** kendi balonun sağda `mine`, karşı taraf solda `raised`. Saat balonun yanında, küçük.
 - **Boş ekran:** kuyu resmi, altında tek cümle. Süs metni eklenmez.
 - **Mikrofon:** simge ve yazı birlikte. Kapalıyken simgenin üstü çizili, düğme dolu `error`.

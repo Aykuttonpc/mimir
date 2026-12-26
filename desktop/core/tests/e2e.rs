@@ -351,6 +351,86 @@ fn pomodoro_odasi() {
     assert!(act(&burak, "state", Value::Null).is_err());
 }
 
+/// Seviye: puanı sunucu verir, hedefi yalnızca kişinin kendisi görür.
+#[test]
+#[ignore = "çalışan bir sunucu ister"]
+fn pomodoro_seviyesi() {
+    let ayse = shared("ayse");
+    let burak = shared("burak");
+    let room = ayse.create_group("Seviye", &[id(&burak)], true).unwrap();
+    let mine = |c: &Client| c.room(&room, "state", Value::Null).unwrap()["levels"]["mine"].clone();
+
+    let s = ayse.room(&room, "dailyGoal", json!({ "minutes": 50, "points": 5000 })).unwrap();
+    let level = &s["levels"]["mine"];
+    assert_eq!((level["level"].as_u64(), level["goalMinutes"].as_u64(), level["goalBonus"].as_u64()), (Some(1), Some(50), Some(10)));
+    assert_eq!(mine(&burak)["goalMinutes"], 0);
+
+    // Küçültülen hedef bugün geçerli olmaz
+    ayse.room(&room, "dailyGoal", json!({ "minutes": 15 })).unwrap();
+    assert_eq!((mine(&ayse)["goalMinutes"].as_u64(), mine(&ayse)["tomorrowGoalMinutes"].as_u64()), (Some(50), Some(15)));
+    assert!(ayse.room(&room, "dailyGoal", json!({ "minutes": 1 })).is_err());
+
+    // Başlat/bitir puan getirmez, süren tur bugünün süresinde görünür
+    ayse.room(&room, "join", Value::Null).unwrap();
+    for _ in 0..3 {
+        ayse.room(&room, "start", Value::Null).unwrap();
+        ayse.room(&room, "stop", Value::Null).unwrap();
+    }
+    ayse.room(&room, "start", Value::Null).unwrap();
+    std::thread::sleep(Duration::from_millis(2100));
+    let level = mine(&ayse);
+    assert_eq!(level["points"], 0);
+    assert!(level["todaySeconds"].as_i64().unwrap() >= 2);
+    ayse.room(&room, "leave", Value::Null).unwrap();
+}
+
+/// Dersler ve hedefler: liste kişiye özeldir, seçilen hedef gruba görünür, "bitti" listede de tikler.
+#[test]
+#[ignore = "çalışan bir sunucu ister"]
+fn pomodoro_dersleri() {
+    let ayse = shared("ayse");
+    let burak = shared("burak");
+    let room = ayse.create_group("Ders odası", &[id(&burak)], true).unwrap();
+    let state = |client: &Client| client.room(&room, "state", Value::Null).unwrap();
+
+    let s = ayse.room(&room, "addLesson", json!({ "name": "Matematik" })).unwrap();
+    let lesson = s["lessons"]["items"].as_array().unwrap().last().unwrap()["id"].clone();
+    let s = ayse.room(&room, "addTask", json!({ "text": "Türev 20 soru", "lessonId": lesson })).unwrap();
+    let task = s["lessons"]["tasks"].as_array().unwrap().iter().find(|t| t["lessonId"] == lesson).unwrap()["id"].clone();
+    ayse.room(&room, "renameLesson", json!({ "lessonId": lesson, "name": "Analiz" })).unwrap();
+
+    ayse.room(&room, "join", Value::Null).unwrap();
+    let s = ayse.room(&room, "goal", json!({ "goal": null, "taskId": task })).unwrap();
+    assert_eq!((&s["lessons"]["taskId"], &s["lessons"]["lessonId"]), (&task, &lesson));
+    ayse.room(&room, "start", Value::Null).unwrap();
+    std::thread::sleep(Duration::from_millis(2100));
+
+    let seen = state(&burak);
+    assert_eq!(seen["seats"][0]["goal"], "Türev 20 soru");
+    assert!(!seen.to_string().contains("Analiz"));
+    assert!(burak.room(&room, "tickTask", json!({ "taskId": task, "done": true })).is_err());
+    assert!(burak.room(&room, "deleteLesson", json!({ "lessonId": lesson })).is_err());
+
+    let s = ayse.room(&room, "goalResult", json!({ "done": true })).unwrap();
+    let find = |s: &Value, list: &str, id: &Value| s["lessons"][list].as_array().unwrap().iter().find(|x| x["id"] == *id).cloned();
+    assert_eq!(find(&s, "tasks", &task).unwrap()["done"], true);
+    assert!(find(&s, "items", &lesson).unwrap()["totalSeconds"].as_i64().unwrap() >= 2);
+    let s = ayse.room(&room, "pickLesson", json!({ "lessonId": null })).unwrap();
+    assert!(s["lessons"]["lessonId"].is_null());
+    let s = ayse.room(&room, "tickTask", json!({ "taskId": task, "done": false })).unwrap();
+    assert_eq!(find(&s, "tasks", &task).unwrap()["done"], false);
+    ayse.room(&room, "tickTask", json!({ "taskId": task, "done": true })).unwrap();
+    let s = ayse.room(&room, "clearTasks", json!({ "lessonId": lesson })).unwrap();
+    assert!(find(&s, "tasks", &task).is_none());
+    let s = ayse.room(&room, "addTask", json!({ "text": "Derssiz", "lessonId": null })).unwrap();
+    let loose = s["lessons"]["tasks"].as_array().unwrap().iter().find(|t| t["text"] == "Derssiz").unwrap()["id"].clone();
+    ayse.room(&room, "deleteTask", json!({ "taskId": loose })).unwrap();
+    let s = ayse.room(&room, "deleteLesson", json!({ "lessonId": lesson })).unwrap();
+    assert!(find(&s, "items", &lesson).is_none() && find(&s, "tasks", &loose).is_none());
+    assert_eq!(ayse.room(&room, "deleteLesson", json!({ "lessonId": lesson })).unwrap_err().to_string(), "Bu ders ya da hedef artık listende yok.");
+    ayse.room(&room, "leave", Value::Null).unwrap();
+}
+
 /// Arama: katılanlar görünür, bağlantı bilgisi yalnızca karşı tarafın cihazında açılır.
 #[test]
 #[ignore = "çalışan bir sunucu ister"]
@@ -382,6 +462,7 @@ fn grup_aramasi() {
     ayse.join_call(&group, first).unwrap();
     wait(&|u| matches!(u, Update::Notice { kind, .. } if kind == "call"));
     assert!(ayse.signal_call(&group, first, &id(&burak), second, &offer).is_err(), "karşı taraf aramada değil");
+    assert!(burak.join_call(&group, first).is_err(), "başkasının oturum kimliği alınamaz");
     let state = burak.join_call(&group, second).unwrap();
     assert_eq!(state["participants"].as_array().unwrap().len(), 2);
 
@@ -392,11 +473,15 @@ fn grup_aramasi() {
     let path = format!("api/groups/{group}/call/{first}/signal");
     assert_eq!(raw(&ayse, "POST", &path, json!({ "toSessionId": second, "payload": "v=0 açık" })).0, 400);
 
-    burak.beat_call(&group, second, true).unwrap();
+    burak.beat_call(&group, second, true, false, false).unwrap();
     assert_eq!(ayse.group_call(&group).unwrap()["participants"][1]["muted"], true);
+    ayse.beat_call(&group, first, false, false, true).unwrap();
+    assert!(matches!(burak.beat_call(&group, second, true, true, true), Err(Error::Refused(409, _))));
+    let state = ayse.group_call(&group).unwrap();
+    assert_eq!((&state["participants"][1]["camera"], &state["participants"][1]["screen"]), (&json!(true), &json!(false)));
     burak.leave_call(&group, second).unwrap();
     assert_eq!(ayse.group_call(&group).unwrap()["participants"].as_array().unwrap().len(), 1);
-    assert!(burak.beat_call(&group, second, false).is_err());
+    assert!(burak.beat_call(&group, second, false, false, false).is_err());
     ayse.leave_call(&group, first).unwrap();
     stop.store(true, Ordering::Relaxed);
     worker.join().unwrap();
@@ -417,4 +502,99 @@ fn duz_grup_calismayi_surdurur() {
     burak.sync().unwrap();
     assert_eq!(bodies(&ayse, &chat), ["merhaba!", "selam"]);
     assert_eq!(bodies(&burak, &chat), ["merhaba!", "selam"]);
+}
+
+/// Kötü niyetli bir üye ne grubu bozabilir ne de kuyruğu taşırabilir.
+#[test]
+#[ignore = "çalışan bir sunucu ister"]
+fn kuyruk_ve_zarf_sinirlari() {
+    let (ayse, burak) = (shared("ayse"), shared("burak"));
+    let group = json!({ "type": "Group", "name": "sınır", "memberIds": [id(&burak)] });
+    let (_, reply) = raw(&ayse, "POST", "api/conversations", group);
+    let path = format!("api/messages/{}", reply["id"].as_str().unwrap());
+
+    let (status, reply) = raw(&ayse, "POST", &path, json!({ "content": "mimir-e2ee:2:{}" }));
+    assert_eq!((status, reply["error"].as_str()), (400, Some("direct_envelope_in_group")));
+
+    for _ in 0..40 {
+        assert_eq!(raw(&ayse, "POST", &path, json!({ "content": "\"".repeat(64_000) })).0, 201);
+    }
+    let (_, page) = raw(&burak, "GET", "api/messages/pending?limit=500", Value::Null);
+    let page = page.as_array().unwrap();
+    assert!(!page.is_empty() && page.len() < 40, "sayfa boyutla sınırlanmalı: {}", page.len());
+    let last = page.last().unwrap()["seq"].as_i64().unwrap();
+    let (_, next) = raw(&burak, "GET", &format!("api/messages/pending?limit=5&after={last}"), Value::Null);
+    assert!(next.as_array().unwrap().iter().all(|r| r["seq"].as_i64().unwrap() > last));
+    assert_eq!(burak.sync().unwrap().received, 40);
+}
+
+#[test]
+#[ignore = "çalışan bir sunucu ister"]
+fn grup_yonetimi() {
+    let ayse = shared("ayse");
+    let burak = shared("burak");
+    let cem = shared("cem");
+    ayse.start().unwrap();
+    let has = |c: &Client, group: &str| {
+        c.refresh_conversations().unwrap();
+        c.conversations().unwrap().iter().any(|v| v.id == group)
+    };
+    let roles = |c: &Client, group: &str| -> Vec<(String, String)> {
+        let mut list: Vec<_> = c.group(group).unwrap()["members"].as_array().unwrap().iter()
+            .map(|m| (m["username"].as_str().unwrap().to_owned(), m["role"].as_str().unwrap().to_owned())).collect();
+        list.sort();
+        list
+    };
+    let role = |name: &str, role: &str| (name.to_owned(), role.to_owned());
+
+    let group = ayse.create_group("Yönetim", &[id(&burak)], true).unwrap();
+    assert!(burak.rename_group(&group, "Olmaz").is_err(), "sıradan üye ad değiştiremez");
+    assert!(burak.delete_group(&group).is_err(), "sıradan üye silemez");
+    assert!(cem.delete_group(&group).is_err(), "üye olmayan silemez");
+    ayse.rename_group(&group, "Yeni ad").unwrap();
+    assert!(ayse.conversations().unwrap().iter().any(|v| v.id == group && v.title == "Yeni ad"));
+    ayse.add_member(&group, &id(&cem)).unwrap();
+    assert!(ayse.add_member(&group, &id(&cem)).is_err());
+    ayse.remove_member(&group, &id(&cem)).unwrap();
+    assert!(!has(&cem, &group));
+    ayse.add_member(&group, &id(&cem)).unwrap();
+
+    // Sahip çıkınca grup sürer, sahiplik en eski üyeye geçer
+    ayse.leave_group(&group).unwrap();
+    assert!(!has(&ayse, &group));
+    assert_eq!(roles(&burak, &group), [role("burak", "Owner"), role("cem", "Member")]);
+
+    // Silinen grup herkesten, cihazdaki mesajlarıyla birlikte gider; odadaki de düşer
+    cem.send(&group, "silinecek").unwrap();
+    burak.sync().unwrap();
+    assert_eq!(bodies(&burak, &group), ["silinecek"]);
+    burak.room(&group, "join", Value::Null).unwrap();
+    burak.room(&group, "start", Value::Null).unwrap();
+    burak.delete_group(&group).unwrap();
+    assert!(!has(&burak, &group) && !has(&cem, &group));
+    assert!(bodies(&burak, &group).is_empty() && bodies(&cem, &group).is_empty());
+    assert!(burak.group(&group).is_err() && burak.send(&group, "yok").is_err());
+
+    // Son üye çıkınca grup kalmaz
+    let last = ayse.create_group("Son", &[id(&burak)], false).unwrap();
+    burak.leave_group(&last).unwrap();
+    ayse.leave_group(&last).unwrap();
+    assert!(!has(&ayse, &last));
+
+    // Birebir sohbet silinemez
+    let direct = ayse.open_direct(&id(&burak)).unwrap();
+    assert_eq!(raw(&ayse, "DELETE", &format!("api/conversations/{direct}"), Value::Null).0, 400);
+
+    // Arkadaşlıktan çıkarılan kişi yeni gruba alınamaz
+    cem.remove_friend(&id(&burak)).unwrap();
+    assert!(burak.friends().unwrap().iter().all(|f| f.username != "cem"));
+    assert!(burak.create_group("Olmaz", &[id(&cem)], false).is_err());
+
+    // Parola değişince bu cihaz yeniden parola sormadan çalışmayı sürdürür
+    let old = env("MIMIR_TEST_PASSWORD");
+    assert!(cem.change_password("yanlis-parola", "yeni-parola-1").is_err());
+    cem.change_password(&old, "yeni-parola-1").unwrap();
+    cem.refresh_conversations().unwrap();
+    cem.change_password("yeni-parola-1", &old).unwrap();
+    cem.refresh_conversations().unwrap();
 }

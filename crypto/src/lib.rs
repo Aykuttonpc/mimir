@@ -3,10 +3,15 @@
 //! Kripto burada yazılmaz; `vodozemac` (Olm) sarılır. Arayüz bilerek dizge
 //! tabanlıdır: Kotlin, Swift ve Tauri aynı tipleri sorunsuz taşıyabilsin.
 
+pub mod call;
 mod group;
 mod machine;
 mod protocol;
 
+pub use call::{
+    CallAction, CallCore, CallEvent, CallView, Encoding, LinkState, Participant, PeerStatus, PeerView, SendOutcome,
+    SendPlan, Showing, SignalKind, Source, Stage,
+};
 pub use group::{
     group_header, ClaimedPackage, GroupChange, GroupDevice, GroupEpochInfo, GroupError, GroupLeaf,
     GroupMachine, GroupPlan, KeyPackageUpload, LeafStatus, OutgoingCommit, StateChanges, StatePart,

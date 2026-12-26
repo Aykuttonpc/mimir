@@ -380,7 +380,7 @@ public class MlsController : ControllerBase
         foreach (var user in removedUsers)
         {
             await _pomodoro.LeaveAsync(conversationId, user, ct);
-            await _calls.RemoveUserAsync(conversationId, user, ct);
+            _calls.RemoveUser(conversationId, user);
         }
         var live = await _convs.GetLiveGroupsAsync(conversationId, ct);
         var names = await _db.Users.AsNoTracking().Where(u => addedUsers.Contains(u.Id))
