@@ -1,15 +1,27 @@
 package com.aykutcincik.mimir.ui.components
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.aykutcincik.mimir.R
 
-// Yumuşak elevation'lı kart — list item, info paneli, vs.
+// Zeminden gölgeyle değil ton farkıyla ayrılır.
 @Composable
 fun MimirCard(
     modifier: Modifier = Modifier,
@@ -20,8 +32,6 @@ fun MimirCard(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
-        shadowElevation = 2.dp,
         onClick = onClick ?: {},
         enabled = onClick != null,
     ) {
@@ -29,39 +39,37 @@ fun MimirCard(
     }
 }
 
-// Hero panel — ekranın üstüne büyük bir başlık + açıklama
+/** Büyük kuyu resmi. Süs olduğundan ekran okuyucuya adı yoktur. */
 @Composable
-fun MimirHero(
-    title: String,
-    subtitle: String? = null,
-    modifier: Modifier = Modifier,
-    trailing: (@Composable () -> Unit)? = null,
-) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.primaryContainer,
-        tonalElevation = 0.dp,
+fun WellPicture(size: Dp, modifier: Modifier = Modifier) {
+    Image(
+        painter = painterResource(R.drawable.odul_kuyu_buyuk),
+        contentDescription = null,
+        modifier = modifier.size(size),
+    )
+}
+
+@Composable
+fun MimirEmpty(title: String, text: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier.padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
     ) {
-        Box(modifier = Modifier.padding(20.dp)) {
-            androidx.compose.foundation.layout.Column {
-                androidx.compose.material3.Text(
-                    text = title,
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
-                if (subtitle != null) {
-                    androidx.compose.material3.Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                }
-                if (trailing != null) {
-                    Box(modifier = Modifier.padding(top = 16.dp)) { trailing() }
-                }
-            }
-        }
+        WellPicture(size = 144.dp)
+        Spacer(Modifier.height(16.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onBackground,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
     }
 }

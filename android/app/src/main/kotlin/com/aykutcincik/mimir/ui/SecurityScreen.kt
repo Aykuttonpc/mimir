@@ -74,7 +74,7 @@ fun SecurityScreen(userId: String, username: String?, onBack: () -> Unit) {
 
             if (!mine) {
                 MimirCard {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Güvenlik kodu", style = MaterialTheme.typography.titleMedium)
                         Text(
                             current.safetyNumber ?: "Bu kişinin şifreleme destekli cihazı yok.",
@@ -145,7 +145,7 @@ private fun DeviceCard(
 ) {
     MimirCard {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
@@ -158,7 +158,7 @@ private fun DeviceCard(
                         else -> "Onay bekliyor"
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (device.trusted) MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (device.trusted) MaterialTheme.colorScheme.tertiary
                     else MaterialTheme.colorScheme.error,
                 )
             }

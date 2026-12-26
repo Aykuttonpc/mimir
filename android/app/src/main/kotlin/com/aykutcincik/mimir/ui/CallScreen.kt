@@ -5,12 +5,6 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,7 +43,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -61,13 +54,15 @@ import androidx.core.content.ContextCompat
 import org.webrtc.RendererCommon
 import org.webrtc.SurfaceViewRenderer
 import org.webrtc.VideoTrack
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.aykutcincik.mimir.call.CallManager
 import com.aykutcincik.mimir.call.webrtc.session.CallSession
 import com.aykutcincik.mimir.ui.components.MimirAvatar
 import kotlinx.coroutines.delay
+
+private val CallRed = Color(0xFFA3271F)
+private val CallGreen = Color(0xFF28603F)
 
 /**
  * Tek ekran tüm call state'lerini handle eder.
@@ -90,13 +85,8 @@ fun CallScreen(onClose: () -> Unit) {
         }
     }
 
-    val gradient = Brush.verticalGradient(
-        colors = listOf(
-            MaterialTheme.colorScheme.primary,
-            MaterialTheme.colorScheme.tertiary,
-            MaterialTheme.colorScheme.background,
-        ),
-    )
+    // Yazılar görüntünün üstünde beyaz kaldığı için zemin iki temada da koyu.
+    val gradient = Brush.verticalGradient(listOf(Color(0xFF1F3D5E), Color(0xFF0D1319)))
 
     val remoteVideo by CallManager.remoteVideo.collectAsState()
     val localVideo by CallManager.localVideo.collectAsState()
@@ -112,7 +102,7 @@ fun CallScreen(onClose: () -> Unit) {
                     .align(Alignment.TopEnd)
                     .padding(top = 48.dp, end = 16.dp)
                     .size(width = 110.dp, height = 160.dp)
-                    .clip(RoundedCornerShape(16.dp)),
+                    .clip(RoundedCornerShape(14.dp)),
             )
         }
         when (val s = state) {
@@ -198,20 +188,9 @@ private fun Content(
 
         if (!showAvatar) Spacer(Modifier.weight(1f)) else Box(contentAlignment = Alignment.Center) {
             if (pulsing) {
-                val transition = rememberInfiniteTransition(label = "call-pulse")
-                val pulseScale by transition.animateFloat(
-                    initialValue = 1f,
-                    targetValue = 1.4f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(1500, easing = LinearEasing),
-                        repeatMode = RepeatMode.Reverse,
-                    ),
-                    label = "pulse",
-                )
                 Box(
                     modifier = Modifier
-                        .size(160.dp)
-                        .scale(pulseScale)
+                        .size(164.dp)
                         .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.18f)),
                 )
@@ -222,13 +201,13 @@ private fun Content(
         if (showAvatar) Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.headlineMedium,
                 color = Color.White,
             )
             Spacer(Modifier.size(8.dp))
             Text(
                 text = subtitle,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"),
                 color = Color.White.copy(alpha = 0.85f),
             )
         }
@@ -242,7 +221,7 @@ private fun Content(
                 var muted by remember { mutableStateOf(false) }
                 CircleButton(
                     icon = if (muted) Icons.Filled.MicOff else Icons.Filled.Mic,
-                    bg = Color.White.copy(alpha = 0.2f),
+                    bg = if (muted) CallRed else Color.White.copy(alpha = 0.2f),
                     fg = Color.White,
                 ) {
                     muted = !muted
@@ -269,7 +248,7 @@ private fun Content(
 
             CircleButton(
                 icon = Icons.Filled.CallEnd,
-                bg = Color(0xFFE53935),
+                bg = CallRed,
                 fg = Color.White,
                 size = 76.dp,
                 onClick = onHangup,
@@ -278,7 +257,7 @@ private fun Content(
             if (showAccept && onAccept != null) {
                 CircleButton(
                     icon = Icons.Filled.Call,
-                    bg = Color(0xFF4CAF50),
+                    bg = CallGreen,
                     fg = Color.White,
                     size = 76.dp,
                     onClick = onAccept,

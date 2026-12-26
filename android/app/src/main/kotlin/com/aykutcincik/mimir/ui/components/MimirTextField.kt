@@ -5,6 +5,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
@@ -43,9 +44,19 @@ fun MimirTextField(
         supportingText = supportingText?.let { { Text(it) } },
         isError = isError,
         shape = MaterialTheme.shapes.medium,
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = MaterialTheme.colorScheme.primary,
-            unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-        ),
+        colors = mimirFieldColors(),
+    )
+}
+
+/** Giriş kutusunun zemini `raised`: panelden ve ekran zemininden ayrılır. */
+@Composable
+fun mimirFieldColors(): TextFieldColors {
+    val cs = MaterialTheme.colorScheme
+    return OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = cs.surfaceVariant,
+        unfocusedContainerColor = cs.surfaceVariant,
+        errorContainerColor = cs.surfaceVariant,
+        focusedBorderColor = cs.primary,
+        unfocusedBorderColor = cs.outline,
     )
 }
