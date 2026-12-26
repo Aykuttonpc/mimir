@@ -154,6 +154,7 @@ dialog::backdrop { background: rgb(6 10 14 / .58); }
 .profile { display: flex; align-items: center; gap: 18px; }
 .profile .avatar { flex: none; width: 96px; height: 96px; font-size: 40px; }
 .profile strong { display: block; margin-bottom: 8px; font: 600 22px var(--serif); overflow-wrap: anywhere; }
+.profile button + button { margin-left: 8px; }
 .device { display: flex; align-items: center; gap: 12px; }
 .device + .device { border-top: 1px solid var(--line); padding-top: 14px; }
 .device div { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
