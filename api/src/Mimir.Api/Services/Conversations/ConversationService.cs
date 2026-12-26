@@ -22,7 +22,13 @@ public interface IConversationService
     /// `except` işlemi yapan cihazdır: değişikliği zaten bilir.
     /// </summary>
     Task QueueDeliveryAsync(Guid messageId, Guid conversationId, DeliveryOrigin? except, CancellationToken ct = default);
-    string ResolveSignalRGroup(Guid conversationId) => $"conv-{conversationId}";
+
+    /// <summary>
+    /// Canlı olayın gideceği kişisel gruplar. Üyelik her yayında okunur: bağlantı anında kurulan bir
+    /// sohbet grubu yeni sohbeti kaçırır, çıkarılan üyeye de olay göndermeyi sürdürürdü.
+    /// </summary>
+    async Task<List<string>> GetLiveGroupsAsync(Guid conversationId, CancellationToken ct = default)
+        => (await GetMemberIdsAsync(conversationId, ct)).ConvertAll(id => $"user-{id}");
 }
 
 /// <summary> Değişikliği yapan üye; cihazını bildirmediyse üyenin hiçbir cihazına yeniden teslim edilmez. </summary>

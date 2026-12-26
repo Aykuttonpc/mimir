@@ -198,8 +198,7 @@ public class MessagesController : ControllerBase
         var dto = new MessageDto(msg.Id, conversationId, me, req.Content,
             msg.CreatedAt, null, null);
 
-        // SignalR broadcast — conv-{id} group'una tüm üye cihazları üye
-        await _hub.Clients.Group($"conv-{conversationId}").SendAsync("MessageReceived", dto, ct);
+        await _hub.Clients.Groups(await _conversations.GetLiveGroupsAsync(conversationId, ct)).SendAsync("MessageReceived", dto, ct);
 
         // FCM signal — offline cihazları uyandır (sender hariç)
         var memberIds = await _conversations.GetMemberIdsAsync(conversationId, ct);
@@ -245,7 +244,7 @@ public class MessagesController : ControllerBase
         await _db.SaveChangesAsync(ct);
 
         var ev = new MessageEditedEvent(msg.Id, msg.ConversationId, req.Content, now, me);
-        await _hub.Clients.Group($"conv-{msg.ConversationId}").SendAsync("MessageEdited", ev, ct);
+        await _hub.Clients.Groups(await _conversations.GetLiveGroupsAsync(msg.ConversationId, ct)).SendAsync("MessageEdited", ev, ct);
 
         return NoContent();
     }
@@ -281,7 +280,7 @@ public class MessagesController : ControllerBase
         await _db.SaveChangesAsync(ct);
 
         var ev = new MessageDeletedEvent(msg.Id, msg.ConversationId, now, me);
-        await _hub.Clients.Group($"conv-{msg.ConversationId}").SendAsync("MessageDeleted", ev, ct);
+        await _hub.Clients.Groups(await _conversations.GetLiveGroupsAsync(msg.ConversationId, ct)).SendAsync("MessageDeleted", ev, ct);
 
         return NoContent();
     }

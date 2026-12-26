@@ -152,7 +152,6 @@ fn birebir_mesajlasma() {
 fn canli_olay_gelir_ve_acik_arama_reddedilir() {
     let (cem, _) = device("cem");
     let (burak, _) = device("burak");
-    let chat = cem.open_direct(&id(&burak)).unwrap();
     let base = burak.base().to_owned();
     let token = burak.access_token().unwrap();
     let connected = Arc::new(AtomicBool::new(false));
@@ -168,7 +167,7 @@ fn canli_olay_gelir_ve_acik_arama_reddedilir() {
                 got = Some(value);
                 false
             }
-            Event::Server(..) => true,
+            Event::Server(..) | Event::Idle => true,
         })
         .unwrap();
         got.unwrap()
@@ -180,6 +179,8 @@ fn canli_olay_gelir_ve_acik_arama_reddedilir() {
         std::thread::sleep(Duration::from_millis(100));
     }
     std::thread::sleep(Duration::from_millis(500));
+    // Sohbet, dinleyici bağlandıktan sonra açılır: ilk mesaj da canlı düşmeli.
+    let chat = cem.open_direct(&id(&burak)).unwrap();
     cem.send(&chat, "canlı").unwrap();
     let event = listener.join().unwrap();
     assert_eq!(event["conversationId"], chat.as_str());

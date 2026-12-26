@@ -67,6 +67,10 @@ impl Api {
         Ok(())
     }
 
+    pub fn signed_in(&self) -> bool {
+        self.tokens.lock().unwrap().is_some()
+    }
+
     pub fn logout(&self) {
         if let Some(t) = self.tokens.lock().unwrap().take() {
             let _ = self.raw("POST", "api/auth/logout", Some(&json!({ "refreshToken": t.refresh_token })), None);
@@ -121,7 +125,7 @@ impl Api {
             .method(method)
             .uri(format!("{}{path}", self.base))
             .header("X-App-Version", VERSION)
-            .header("X-App-Platform", "desktop");
+            .header("X-App-Platform", if cfg!(target_os = "ios") { "ios" } else { "desktop" });
         if let Some(token) = token {
             request = request.header("Authorization", format!("Bearer {token}"));
         }

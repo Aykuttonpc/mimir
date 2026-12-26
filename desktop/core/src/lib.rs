@@ -2,7 +2,9 @@
 //! aynı kod gerçek sunucuya karşı uçtan uca sınanır.
 
 mod api;
+pub mod background;
 mod client;
+pub mod commands;
 pub mod realtime;
 mod store;
 
@@ -30,6 +32,8 @@ pub enum Error {
     NoDevices,
     #[error("Sunucu adresi https:// ile başlamalı.")]
     InsecureServer,
+    #[error("Bilinmeyen komut: {0}")]
+    BadCommand(String),
     #[error("Mesaj çok uzun.")]
     TooLong,
     #[error("Sohbet bulunamadı.")]
