@@ -16,8 +16,8 @@ Durum: 2026-12-26. Sıradaki adım: 3.
 2. **iOS'ta birebir şifreleme.** 0.2.0'da yapıldı. Arayüz Swift; ağ, şifreleme ve kayıt
    masaüstüyle ortak çekirdekten (`desktop/core`) gelir, `desktop/ios` ona C yüzeyi açar.
    Anlık bildirim yok: mesajlar uygulama açıkken gelir.
-3. **Grup şifrelemesi.** ADR-024'teki Megolm yerine MLS. Açık karar: hazır OpenMLS
-   kitaplığı mı, ratchet ağacını kendimiz yazmak mı.
+3. **Grup şifrelemesi.** ADR-024'teki Megolm yerine MLS, hazır OpenMLS kitaplığıyla
+   (ADR-028). Çekirdek ve sunucu önce, ekranlar sonra.
 4. **Masaüstü (Linux ve Windows).** Tauri, tek kod tabanı; çekirdeği doğrudan kullanır.
    İlk sürüm yapıldı: birebir metin, cihaz onayı, yönetim paneli. Arama, dosya ve sistem
    tepsisi yok; Windows paketi imzasız.
