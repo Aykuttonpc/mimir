@@ -5,7 +5,7 @@ const PHOTO_BYTES = 2 * 1024 * 1024;
 const PHOTO_SOURCE = 60 * 1024 * 1024;
 const PHOTO_PIXELS = 120e6;
 const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/bmp', 'image/avif'];
-const CAMERA = 'M4.5 7.5h3L9 5h6l1.5 2.5h3a1.5 1.5 0 0 1 1.5 1.5v8.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5V9a1.5 1.5 0 0 1 1.5-1.5zM8.6 13a3.4 3.4 0 1 0 6.8 0a3.4 3.4 0 1 0-6.8 0';
+const PHOTO_ICON = 'M4.5 7.5h3L9 5h6l1.5 2.5h3a1.5 1.5 0 0 1 1.5 1.5v8.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5V9a1.5 1.5 0 0 1 1.5-1.5zM8.6 13a3.4 3.4 0 1 0 6.8 0a3.4 3.4 0 1 0-6.8 0';
 
 const loadImage = (url) => new Promise((done, fail) => {
   const img = new Image();
@@ -55,7 +55,7 @@ class ChatPhotos {
     this.input = el('input', { type: 'file', accept: PHOTO_TYPES.join(','), hidden: true,
       on: { change: () => { const files = [...this.input.files]; this.input.value = ''; this.offer(files); } } });
     this.button = el('button', { type: 'button', className: 'icon photo-pick', title: 'Fotoğraf gönder', ariaLabel: 'Fotoğraf gönder',
-      on: { click: () => this.input.click() } }, drawn('foto', CAMERA));
+      on: { click: () => this.input.click() } }, drawn('foto', PHOTO_ICON));
     this.big = el('img', { alt: '' });
     this.viewer = el('dialog', { className: 'viewer', ariaLabel: 'Fotoğraf', on: { click: () => this.viewer.close() } }, this.big,
       el('button', { textContent: 'Kapat' }));

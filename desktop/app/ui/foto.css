@@ -18,5 +18,6 @@ body.dropping #talk { outline: 2px dashed var(--accent); outline-offset: -8px; }
 @media (max-width: 480px) {
   #composer { flex-wrap: wrap; }
   #composer #draft { order: -1; flex: 1 0 100%; }
-  #composer .primary { flex: 1; padding-inline: 8px; }
+  #composer .primary { flex: 1; min-width: 0; padding-inline: 4px; }
+  .msg:has(.has-photo) { max-width: 100%; }
 }
