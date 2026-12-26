@@ -46,12 +46,26 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build \
             CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= | tail -n 200
+          test -d build/Build/Products/Debug-iphonesimulator/Mimir.app/Frameworks/WebRTC.framework
+          test ! -e build/Build/Products/Debug-iphonesimulator/Mimir.app/PlugIns
+      # İki sahte katılımcı gerçek WebRTC ile görüşür; mikrofon ve kamera kullanılmaz.
+      - name: Test in simulator
+        run: |
+          set -o pipefail
+          id=$(xcrun simctl list devices available -j | jq -r '[.devices[][]|select(.name|startswith("iPhone"))][-1].udid')
+          xcodebuild test \
+            -project Mimir.xcodeproj \
+            -scheme Mimir \
+            -destination "platform=iOS Simulator,id=$id" \
+            -parallel-testing-enabled NO \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= | tail -n 300
       # Uygulama açılıyor, anahtarını saklıyor ve şifreli kaydını kuruyor mu?
       - name: Launch in simulator
         run: |
           set -euo pipefail
           id=$(xcrun simctl list devices available -j | jq -r '[.devices[][]|select(.name|startswith("iPhone"))][-1].udid')
-          xcrun simctl boot "$id"
+          xcrun simctl boot "$id" 2>/dev/null || true
           xcrun simctl bootstatus "$id" -b >/dev/null
           xcrun simctl install "$id" build/Build/Products/Debug-iphonesimulator/Mimir.app
           SIMCTL_CHILD_MIMIR_ODA_DENETIMI=1 xcrun simctl launch "$id" com.aykutcincik.mimir
@@ -62,7 +76,20 @@ jobs:
           test -s "$data/Library/Application Support/Mimir/mimir.db"
           xcrun simctl spawn "$id" launchctl list | grep com.aykutcincik.mimir
           cat "$data/Documents/oda.json"
-          jq -e '.secure and .call and .picture and .id == "function"' "$data/Documents/oda.json"
+          jq -e '.secure and .picture and .id == "function"' "$data/Documents/oda.json"
+      # Ekran paylaşımı uzantısı imza ister; burada yalnızca derlendiği denetlenir.
+      - name: Build with screen sharing extension
+        run: |
+          set -o pipefail
+          xcodegen generate --spec project-ekran.yml
+          xcodebuild build \
+            -project Mimir.xcodeproj \
+            -scheme Mimir \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= | tail -n 200
+          test -d build/Build/Products/Debug-iphonesimulator/Mimir.app/PlugIns/MimirEkran.appex
       - uses: actions/upload-artifact@v4
         if: always()
         with:

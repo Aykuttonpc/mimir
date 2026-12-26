@@ -2,6 +2,7 @@ import SwiftUI
 
 struct RootView: View {
     @EnvironmentObject private var session: Session
+    @ObservedObject private var calls = GroupCalls.shared
 
     var body: some View {
         if session.isRestoring {
@@ -22,6 +23,8 @@ struct RootView: View {
                     .tabItem { Label("Ayarlar", systemImage: "gearshape") }
             }
             .safeAreaInset(edge: .top, spacing: 0) { ActiveCallBar() }
+            .overlay(alignment: .top) { Notice() }
+            .fullScreenCover(item: $calls.shown) { CallScreen(target: $0) }
         }
     }
 }

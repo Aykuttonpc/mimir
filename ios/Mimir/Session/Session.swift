@@ -3,7 +3,11 @@ import Foundation
 @MainActor
 final class Session: ObservableObject {
     @Published private(set) var me: Me? {
-        didSet { if let me, let opened { RoomHost.shared.bind(core: opened, userId: me.id) } }
+        didSet {
+            guard let me, let opened else { return }
+            RoomHost.shared.bind(core: opened, userId: me.id)
+            GroupCalls.shared.bind(core: opened, userId: me.id)
+        }
     }
     @Published private(set) var isRestoring = true
     @Published private(set) var startupError: String?
@@ -63,7 +67,8 @@ final class Session: ObservableObject {
     }
 
     func logout() async throws {
-        await RoomHost.shared.signOut()
+        await GroupCalls.shared.signOut()
+        RoomHost.shared.signOut()
         try await core.run("logout")
         me = nil
         blocked = []
@@ -83,12 +88,17 @@ final class Session: ObservableObject {
             offline = nil
             isOutdated = false
             RoomHost.shared.online()
+            GroupCalls.shared.online()
         case .upgradeRequired: isOutdated = true
         case .offline(let message): offline = message
         case .signedOut:
             me = nil
-            Task { await RoomHost.shared.signOut() }
+            RoomHost.shared.signOut()
+            Task { await GroupCalls.shared.signOut() }
         case .room(let event): RoomHost.shared.receive(event)
+        case .call(let event):
+            GroupCalls.shared.receive(event)
+            RoomHost.shared.receive(event)
         case .friends: revision += 1
         case .changed(let waiting):
             blocked.formUnion(waiting)
