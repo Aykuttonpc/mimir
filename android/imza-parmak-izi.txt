@@ -1,0 +1,4 @@
+Resmî APK'nın imza sertifikası (SHA-256). İndirdiğin dosyayı doğrulamak için:
+apksigner verify --print-certs mimir.apk
+
+8a90049157d610ba5f7cbc851bd7992e6a04ee55bd49de981a255573e5addacb

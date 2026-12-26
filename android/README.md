@@ -79,7 +79,7 @@ cd mimir-mobile
 adb install app/build/outputs/apk/debug/app-debug.apk
 ```
 
-> The repo ships with a **stable debug keystore** (`app/mimir-debug.keystore`) so every CI build signs identically — APK updates install seamlessly without uninstall. Production release builds need a separate keystore (Sprint #14+).
+> The repo ships with a **stable debug keystore** (`app/mimir-debug.keystore`) so every CI build signs identically — APK updates install seamlessly without uninstall. That key is public, so debug builds must not be distributed. Released APKs are signed in CI with a private key; the certificate fingerprint is in [imza-parmak-izi.txt](imza-parmak-izi.txt).
 
 ## 🎨 Theme & Brand
 
