@@ -3,6 +3,8 @@ name: iOS TestFlight
 # main'e giren her iPhone değişikliği TestFlight'a gider; yapı testçilere açılınca eski sürümler kapanır.
 # Gereken depo sırları:
 #   ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (App Store Connect API anahtarı, .p8 içeriği)
+# İsteğe bağlı depo değişkeni: IOS_EKRAN_PAYLASIMI=acik, iPhone ekran paylaşımı uzantısını pakete koyar.
+# Önce Apple hesabında App Group ve uzantının kimliği açılmış olmalı.
 on:
   push:
     branches: [main]
@@ -49,7 +51,10 @@ jobs:
         run: brew install xcodegen
 
       - name: Generate project
-        run: xcodegen generate
+        env:
+          EKRAN: ${{ vars.IOS_EKRAN_PAYLASIMI }}
+        run: |
+          if [ "$EKRAN" = acik ]; then xcodegen generate --spec project-ekran.yml; else xcodegen generate; fi
 
       - name: Write API key
         env:
@@ -74,6 +79,15 @@ jobs:
             -archivePath "$RUNNER_TEMP/Mimir.xcarchive" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             CURRENT_PROJECT_VERSION=${{ github.run_number }} | tail -n 200
+
+      # İmzasız arşivde yetkiler yazılı değildir; dışa aktarım App Group'u bu geçici imzadan okur
+      - name: Keep app group entitlement
+        if: vars.IOS_EKRAN_PAYLASIMI == 'acik'
+        run: |
+          app="$RUNNER_TEMP/Mimir.xcarchive/Products/Applications/Mimir.app"
+          for part in "$app/PlugIns/MimirEkran.appex" "$app"; do
+            codesign --force --sign - --entitlements Ekran/Ekran.entitlements "$part"
+          done
 
       - name: Upload to TestFlight
         env:
