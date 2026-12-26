@@ -4,6 +4,7 @@ using System.Text;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Mimir.Api.Contracts;
+using Mimir.Api.Services.Calls;
 
 namespace Mimir.Api.Controllers;
 
@@ -19,7 +20,17 @@ namespace Mimir.Api.Controllers;
 public class CallController : ControllerBase
 {
     private readonly IConfiguration _config;
-    public CallController(IConfiguration config) { _config = config; }
+    private readonly PendingCallStore _calls;
+    public CallController(IConfiguration config, PendingCallStore calls) { _config = config; _calls = calls; }
+
+    // GET /api/call/pending — uyandırılan telefon cevaplanmamış şifreli teklifi alır
+    [HttpGet("pending")]
+    public async Task<IActionResult> Pending()
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub"), out var me))
+            return Unauthorized();
+        return await _calls.FindAsync(me) is { } offer ? Ok(offer) : NoContent();
+    }
 
     [HttpGet("turn-credentials")]
     public IActionResult GetTurnCredentials()

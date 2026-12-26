@@ -10,5 +10,8 @@ public class MessageDelivery
     public long Seq { get; set; }
     public Guid MessageId { get; set; }
     public Guid UserId { get; set; }
+
+    /// <summary> Teslim edilecek cihaz. Üyenin kayıtlı cihazı yoksa boştur; ilk bağlanan cihaz alır. </summary>
+    public Guid? DeviceId { get; set; }
     public DateTime QueuedAt { get; set; } = DateTime.UtcNow;
 }

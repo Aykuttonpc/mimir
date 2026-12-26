@@ -51,6 +51,18 @@ public class MessagesController : ControllerBase
             ? id
             : throw new InvalidOperationException("user_id_missing");
 
+    // Bildirmeyen eski istemci, kullanıcının bütün kuyruğunu tek cihaz gibi görür.
+    private Guid? CurrentDeviceId =>
+        Guid.TryParse(Request.Headers["X-Device-Id"].FirstOrDefault(), out var id) ? id : null;
+
+    private DeliveryOrigin Origin => new(CurrentUserId, CurrentDeviceId);
+
+    // Birebir sohbette açık metin kabul edilmez; eski ya da hatalı istemci yanlışlıkla sızdıramasın.
+    private Task<bool> RequiresSealingAsync(Guid conversationId, string content, CancellationToken ct) =>
+        MessageLimits.IsSealed(content)
+            ? Task.FromResult(false)
+            : _db.Conversations.AnyAsync(c => c.Id == conversationId && c.Type == ConversationType.Dm, ct);
+
     // GET /api/messages/{conversationId}?before=...&limit=50
     [HttpGet("{conversationId:guid}")]
     public async Task<IActionResult> ListMessages(
@@ -92,10 +104,11 @@ public class MessagesController : ControllerBase
     public async Task<IActionResult> Pending([FromQuery] int limit = 200, CancellationToken ct = default)
     {
         var me = CurrentUserId;
+        var device = CurrentDeviceId;
         var rows = await (
             from d in _db.MessageDeliveries.AsNoTracking()
             join m in _db.Messages.AsNoTracking() on d.MessageId equals m.Id
-            where d.UserId == me
+            where d.UserId == me && (device == null || d.DeviceId == null || d.DeviceId == device)
             orderby d.Seq
             select new { d.Seq, Message = m }
         ).Take(Math.Clamp(limit, 1, 500)).ToListAsync(ct);
@@ -126,14 +139,17 @@ public class MessagesController : ControllerBase
     public async Task<IActionResult> Ack([FromBody] AckMessagesRequest req, CancellationToken ct)
     {
         var me = CurrentUserId;
+        var device = CurrentDeviceId;
         var messageIds = await _db.MessageDeliveries
-            .Where(d => d.UserId == me && req.Seqs.Contains(d.Seq))
+            .Where(d => d.UserId == me && req.Seqs.Contains(d.Seq) &&
+                        (device == null || d.DeviceId == null || d.DeviceId == device))
             .Select(d => d.MessageId)
             .ToListAsync(ct);
         if (messageIds.Count == 0) return NoContent();
 
         await _db.MessageDeliveries
-            .Where(d => d.UserId == me && req.Seqs.Contains(d.Seq))
+            .Where(d => d.UserId == me && req.Seqs.Contains(d.Seq) &&
+                        (device == null || d.DeviceId == null || d.DeviceId == device))
             .ExecuteDeleteAsync(ct);
         await _db.Messages
             .Where(m => messageIds.Contains(m.Id) && !_db.MessageDeliveries.Any(d => d.MessageId == m.Id))
@@ -151,10 +167,23 @@ public class MessagesController : ControllerBase
         var me = CurrentUserId;
         if (await _conversations.GetActiveMemberAsync(conversationId, me, ct) is null)
             return Forbid();
+        if (await RequiresSealingAsync(conversationId, req.Content, ct))
+            return BadRequest(new { error = "encryption_required" });
+
+        if (req.Id is { } wanted)
+        {
+            var taken = await _db.Messages.AsNoTracking().FirstOrDefaultAsync(m => m.Id == wanted, ct);
+            // Cevabı kaybolan gönderim yeniden denenebilir: aynı mesaj ikinci kez yazılmaz.
+            if (taken is not null)
+                return taken.SenderId == me && taken.ConversationId == conversationId && taken.DeletedAt is null
+                    ? Ok(new MessageDto(taken.Id, conversationId, me, req.Content, taken.CreatedAt, taken.EditedAt, null))
+                    : Conflict(new { error = "id_in_use" });
+        }
 
         var cipher = _crypto.Encrypt(req.Content);
         var msg = new Message
         {
+            Id = req.Id ?? Guid.NewGuid(),
             ConversationId = conversationId,
             SenderId = me,
             Iv = cipher.Iv,
@@ -162,7 +191,7 @@ public class MessagesController : ControllerBase
             Tag = cipher.Tag,
         };
         _db.Messages.Add(msg);
-        await _conversations.QueueDeliveryAsync(msg.Id, conversationId, exceptUserId: null, ct);
+        await _conversations.QueueDeliveryAsync(msg.Id, conversationId, except: null, ct);
         await _db.SaveChangesAsync(ct);
         await _conversations.TouchActivityAsync(conversationId, ct);
 
@@ -205,11 +234,14 @@ public class MessagesController : ControllerBase
             _db.Messages.Add(msg);
         }
 
+        if (await RequiresSealingAsync(msg.ConversationId, req.Content, ct))
+            return BadRequest(new { error = "encryption_required" });
+
         msg.Iv = cipher.Iv;
         msg.Ciphertext = cipher.Ciphertext;
         msg.Tag = cipher.Tag;
         msg.EditedAt = now;
-        await _conversations.QueueDeliveryAsync(msg.Id, msg.ConversationId, exceptUserId: me, ct);
+        await _conversations.QueueDeliveryAsync(msg.Id, msg.ConversationId, except: Origin, ct);
         await _db.SaveChangesAsync(ct);
 
         var ev = new MessageEditedEvent(msg.Id, msg.ConversationId, req.Content, now, me);
@@ -245,7 +277,7 @@ public class MessagesController : ControllerBase
         msg.Tag = empty.Tag;
         msg.DeletedAt = now;
         await _db.MessageDeliveries.Where(d => d.MessageId == id && d.UserId == me).ExecuteDeleteAsync(ct);
-        await _conversations.QueueDeliveryAsync(msg.Id, msg.ConversationId, exceptUserId: me, ct);
+        await _conversations.QueueDeliveryAsync(msg.Id, msg.ConversationId, except: Origin, ct);
         await _db.SaveChangesAsync(ct);
 
         var ev = new MessageDeletedEvent(msg.Id, msg.ConversationId, now, me);

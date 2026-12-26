@@ -17,12 +17,16 @@ public interface IConversationService
     Task TouchActivityAsync(Guid conversationId, CancellationToken ct = default);
 
     /// <summary>
-    /// Mesajı etkin üyelerin teslim kuyruğuna koyar (kaydetmek çağırana kalır). Üyenin
-    /// eski kaydı varsa yenisiyle değişir; böylece düzenleme ve silme de yeniden teslim edilir.
+    /// Mesajı etkin üyelerin her cihazının teslim kuyruğuna koyar (kaydetmek çağırana kalır). Eski
+    /// kayıt yenisiyle değişir; böylece düzenleme ve silme de yeniden teslim edilir.
+    /// `except` işlemi yapan cihazdır: değişikliği zaten bilir.
     /// </summary>
-    Task QueueDeliveryAsync(Guid messageId, Guid conversationId, Guid? exceptUserId, CancellationToken ct = default);
+    Task QueueDeliveryAsync(Guid messageId, Guid conversationId, DeliveryOrigin? except, CancellationToken ct = default);
     string ResolveSignalRGroup(Guid conversationId) => $"conv-{conversationId}";
 }
+
+/// <summary> Değişikliği yapan üye; cihazını bildirmediyse üyenin hiçbir cihazına yeniden teslim edilmez. </summary>
+public record DeliveryOrigin(Guid UserId, Guid? DeviceId);
 
 public class ConversationService : IConversationService
 {
@@ -63,14 +67,31 @@ public class ConversationService : IConversationService
             .Select(m => m.UserId)
             .ToListAsync(ct);
 
-    public async Task QueueDeliveryAsync(Guid messageId, Guid conversationId, Guid? exceptUserId, CancellationToken ct = default)
+    public async Task QueueDeliveryAsync(Guid messageId, Guid conversationId, DeliveryOrigin? except, CancellationToken ct = default)
     {
-        var targets = (await GetMemberIdsAsync(conversationId, ct)).Where(id => id != exceptUserId).ToList();
+        var members = await GetMemberIdsAsync(conversationId, ct);
+        var devices = await _db.CryptoDevices.AsNoTracking()
+            .Where(d => members.Contains(d.UserId))
+            .Select(d => new { d.UserId, d.Id })
+            .ToListAsync(ct);
+
+        var targets = members
+            .SelectMany(userId => devices.Where(d => d.UserId == userId).Select(d => (Guid?)d.Id)
+                .DefaultIfEmpty(null)
+                .Select(deviceId => (UserId: userId, DeviceId: deviceId)))
+            .Where(t => except is null || t.UserId != except.UserId ||
+                        (except.DeviceId is not null && t.DeviceId is not null && t.DeviceId != except.DeviceId))
+            .ToList();
+
+        var targetUsers = targets.Select(t => t.UserId).Distinct().ToList();
+        var origin = except?.UserId;
+        var originDevice = except?.DeviceId;
         await _db.MessageDeliveries
-            .Where(d => d.MessageId == messageId && targets.Contains(d.UserId))
+            .Where(d => d.MessageId == messageId && targetUsers.Contains(d.UserId) &&
+                        (d.UserId != origin || d.DeviceId != originDevice))
             .ExecuteDeleteAsync(ct);
-        foreach (var userId in targets)
-            _db.MessageDeliveries.Add(new MessageDelivery { MessageId = messageId, UserId = userId });
+        foreach (var (userId, deviceId) in targets)
+            _db.MessageDeliveries.Add(new MessageDelivery { MessageId = messageId, UserId = userId, DeviceId = deviceId });
     }
 
     public Task TouchActivityAsync(Guid conversationId, CancellationToken ct = default)

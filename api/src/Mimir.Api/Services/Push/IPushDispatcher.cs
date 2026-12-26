@@ -10,7 +10,6 @@ public interface IPushDispatcher
     /// </summary>
     Task SendNewMessageSignalAsync(Guid recipientUserId, Guid senderUserId, Guid conversationId, CancellationToken ct = default);
 
-    // Sprint #12+: incoming voice call. SDP offer payload'a girer — app uyandığında
-    // SignalR'a bağlanmayı beklemeden CallManager state Incoming'e geçer.
-    Task SendIncomingCallSignalAsync(Guid recipientUserId, Guid callerUserId, string callerUsername, string sdpOffer, CancellationToken ct = default);
+    /// <summary> Gelen arama: cihaz uyanıp bekleyen teklifi sunucudan alır, arayan bile bildirilmez. </summary>
+    Task SendIncomingCallSignalAsync(Guid recipientUserId, CancellationToken ct = default);
 }

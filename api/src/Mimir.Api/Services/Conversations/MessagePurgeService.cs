@@ -10,6 +10,9 @@ namespace Mimir.Api.Services.Conversations;
 public class MessagePurgeService : BackgroundService
 {
     public static readonly TimeSpan MaxWait = TimeSpan.FromDays(30);
+
+    /// <summary> Uygulama her açılışta kaydını yeniler; bu kadar görünmeyen cihaz silinmiş sayılır. </summary>
+    public static readonly TimeSpan DeviceIdle = TimeSpan.FromDays(90);
     private static readonly TimeSpan Interval = TimeSpan.FromHours(1);
 
     private readonly IServiceScopeFactory _scopes;
@@ -31,6 +34,8 @@ public class MessagePurgeService : BackgroundService
                 var db = scope.ServiceProvider.GetRequiredService<MimirDbContext>();
                 var cutoff = DateTime.UtcNow - MaxWait;
                 await db.MessageDeliveries.Where(d => d.QueuedAt < cutoff).ExecuteDeleteAsync(stoppingToken);
+                var idle = DateTime.UtcNow - DeviceIdle;
+                await db.CryptoDevices.Where(d => d.LastSeenAt < idle).ExecuteDeleteAsync(stoppingToken);
                 var removed = await db.Messages
                     .Where(m => !db.MessageDeliveries.Any(d => d.MessageId == m.Id))
                     .ExecuteDeleteAsync(stoppingToken);

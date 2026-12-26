@@ -4,9 +4,22 @@ namespace Mimir.Api.Contracts;
 
 // ──────────────────── Messages ────────────────────
 
+/// <summary>
+/// Şifreli içerik her alıcı cihaz için ayrı zarf taşır; sınır buna göre geniştir. `Id` istemcinin
+/// zarfa bağladığı mesaj kimliğidir: sunucu bir mesajı başka kimlikle yeniden gösteremez.
+/// </summary>
 public record SendMessageRequest(
-    [Required, StringLength(4000, MinimumLength = 1)] string Content
+    [Required, StringLength(MessageLimits.MaxContentLength, MinimumLength = 1)] string Content,
+    Guid? Id = null
 );
+
+public static class MessageLimits
+{
+    public const int MaxContentLength = 64_000;
+    public const string SealedPrefix = "mimir-e2ee:";
+    public static bool IsSealed(string? content) =>
+        content is not null && content.StartsWith(SealedPrefix, StringComparison.Ordinal);
+}
 
 /// <summary>
 /// Sprint #14: Message taşıyıcısı artık ConversationId. SenderId her zaman gönderen.
@@ -42,7 +55,7 @@ public record AckMessagesRequest([Required, MaxLength(1000)] List<long> Seqs);
 
 /// <summary> Mesaj sunucudan silinmişse hangi sohbete ait olduğu `ConversationId` ile bildirilir. </summary>
 public record EditMessageRequest(
-    [Required, StringLength(4000, MinimumLength = 1)] string Content,
+    [Required, StringLength(MessageLimits.MaxContentLength, MinimumLength = 1)] string Content,
     Guid? ConversationId = null
 );
 // SenderId: sunucu teslim ettiği mesajı saklamadığı için sahipliği alıcı kendi kaydıyla doğrular.
@@ -118,6 +131,9 @@ public record IncomingCallEvent(Guid CallerId, string CallerUsername, string Sdp
 public record CallAnsweredEvent(Guid AnswererId, string SdpAnswer);
 public record IceCandidateEvent(Guid FromUserId, string Candidate);
 public record CallSimpleEvent(Guid FromUserId);
+
+/// <summary> Arama, aynı hesabın başka bir cihazında cevaplandı ya da reddedildi. </summary>
+public record CallHandledEvent(Guid PeerUserId);
 
 public record TurnCredentialsDto(
     List<string> Urls,

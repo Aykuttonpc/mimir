@@ -126,8 +126,9 @@ public class MimirDbContext : DbContext
             e.HasKey(x => x.Seq);
             e.Property(x => x.Seq).UseIdentityAlwaysColumn();
             e.Property(x => x.QueuedAt).HasDefaultValueSql("now()");
-            e.HasIndex(x => new { x.MessageId, x.UserId }).IsUnique();
+            e.HasIndex(x => new { x.MessageId, x.UserId, x.DeviceId }).IsUnique().AreNullsDistinct(false);
             e.HasIndex(x => new { x.UserId, x.Seq });
+            e.HasOne<CryptoDevice>().WithMany().HasForeignKey(x => x.DeviceId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(x => x.QueuedAt);
             e.HasOne<Message>().WithMany().HasForeignKey(x => x.MessageId).OnDelete(DeleteBehavior.Cascade);
         });
@@ -209,6 +210,9 @@ public class MimirDbContext : DbContext
             e.Property(x => x.Curve25519Key).HasMaxLength(44).IsRequired();
             e.Property(x => x.Ed25519Key).HasMaxLength(44).IsRequired();
             e.Property(x => x.Label).HasMaxLength(60).IsRequired();
+            e.Property(x => x.Signature).HasMaxLength(88);
+            e.Property(x => x.ApprovedByEd25519).HasMaxLength(44);
+            e.Property(x => x.ApprovalSignature).HasMaxLength(88);
             e.Property(x => x.FallbackKeyId).HasMaxLength(32);
             e.Property(x => x.FallbackKey).HasMaxLength(44);
             e.Property(x => x.FallbackKeySignature).HasMaxLength(88);

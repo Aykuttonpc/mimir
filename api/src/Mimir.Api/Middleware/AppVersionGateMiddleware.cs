@@ -7,7 +7,7 @@ namespace Mimir.Api.Middleware;
 ///
 /// Header zorunluluğu:
 ///   X-App-Version: <semver, örn. "0.1.0">
-///   X-App-Platform: "android" | "ios" (opsiyonel, default android)
+///   X-App-Platform: "android" | "ios" | "desktop" (opsiyonel, default android)
 ///
 /// Muaf endpoint'ler: /api/auth/* (login, refresh — ileri APK'ya geçiş için), /api/app/version,
 /// /health, /hubs/* (SignalR negotiation; korumayı REST katmanı sağlar).
@@ -42,7 +42,7 @@ public class AppVersionGateMiddleware
 
         var clientVersion = ctx.Request.Headers["X-App-Version"].FirstOrDefault();
         var platform = ctx.Request.Headers["X-App-Platform"].FirstOrDefault() ?? "android";
-        var key = platform.Equals("ios", StringComparison.OrdinalIgnoreCase) ? "Ios" : "Android";
+        var key = AppPlatform.ConfigKey(platform);
         var minVersion = config[$"MinAppVersion:{key}"] ?? "0.0.0";
 
         if (string.IsNullOrEmpty(clientVersion) || VersionLessThan(clientVersion, minVersion))

@@ -101,6 +101,7 @@ builder.Services.AddSingleton<IPushDispatcher, FcmDispatcher>();
 
 // Presence tracker (Sprint #11) — in-memory, single-instance MVP. Multi-replica → Redis.
 builder.Services.AddSingleton<PresenceTracker>();
+builder.Services.AddSingleton<Mimir.Api.Services.Calls.PendingCallStore>();
 builder.Services.AddHostedService<Mimir.Api.Services.Conversations.MessagePurgeService>();
 
 // ─────────────────────────── Rate Limit (T-014) ─────────────────
@@ -148,7 +149,8 @@ builder.Services.AddRateLimiter(opts =>
 });
 
 // ─────────────────────────── SignalR ───────────────────────────
-builder.Services.AddSignalR();
+// Şifreli arama teklifi her alıcı cihaz için ayrı zarf taşır; varsayılan 32 KB dar kalır.
+builder.Services.AddSignalR(o => o.MaximumReceiveMessageSize = 128 * 1024);
 
 // ─────────────────────────── Web ───────────────────────────────
 builder.Services.AddControllers();

@@ -12,6 +12,12 @@ public record RegisterCryptoDeviceRequest(
     [Required, StringLength(88, MinimumLength = 86)] string Signature
 );
 
+/// <summary> Eski bir cihazın "mimir-approve:{userId}:{curve25519}:{ed25519}" metni üzerindeki imzası. </summary>
+public record ApproveDeviceRequest(
+    [Required, StringLength(44, MinimumLength = 43)] string Ed25519,
+    [Required, StringLength(88, MinimumLength = 86)] string Signature
+);
+
 public record OneTimeKeyDto(
     [Required, StringLength(32, MinimumLength = 1)] string KeyId,
     [Required, StringLength(44, MinimumLength = 43)] string Key,
@@ -28,8 +34,12 @@ public record CryptoDeviceDto(
     string Curve25519,
     string Ed25519,
     string Label,
-    DateTime CreatedAt
+    DateTime CreatedAt,
+    string Signature,
+    ApprovedByDto? ApprovedBy
 );
+
+public record ApprovedByDto(string Ed25519, string Signature);
 
 public record OwnCryptoDeviceDto(
     Guid DeviceId,
