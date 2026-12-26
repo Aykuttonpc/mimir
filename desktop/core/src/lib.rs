@@ -55,6 +55,11 @@ fn describe(code: &str) -> String {
         "too_many_devices" => "Bu hesapta çok fazla cihaz var. Kullanmadıklarını kaldır.",
         "call_full" => "Arama dolu. En fazla 8 kişi konuşabilir.",
         "invalid_time" => "Plan saati geçmişte ya da çok ileride.",
+        "not_friends" => "Gruba yalnızca arkadaşlarını ekleyebilirsin.",
+        "already_member" => "Bu kişi zaten grupta.",
+        "current_password_incorrect" => "Şu anki parolan yanlış.",
+        "new_password_same_as_current" => "Yeni parola eskisiyle aynı olamaz.",
+        "group_full" => "Grup dolu. En fazla 50 kişi olabilir.",
         "" => "Sunucu isteği reddetti.",
         other => return format!("Sunucu isteği reddetti ({other})."),
     }

@@ -76,11 +76,9 @@ class PomodoroRoom {
   #say(text) { this.error.textContent = text; }
 
   #apply(state) {
-    const before = this.state;
     this.state = state;
     this.loadedAt = Date.now();
     this.asked = false;
-    if (before && before.phase !== state.phase && state.seated) this.#celebrate(before);
     this.#render();
   }
 
@@ -324,15 +322,13 @@ class PomodoroRoom {
     if (this.scene?.cheer(canvas, emoji)) node.firstChild.replaceWith(canvas);
   }
 
-  #celebrate(before) {
-    if (before.phase === 'Focus') for (let i = 0; i < 14; i++) setTimeout(() => this.#float(['kuyu', 'kuzgun', 'ates'][i % 3], ''), i * 90);
-  }
-
   static get silent() { return localStorage.getItem('oda-sessiz') === '1'; }
 
   /** Odak başlarken yükselen, mola başlarken alçalan üç nota; bakmadan ayırt edilir. */
-  #chime(focus) {
+  async #chime(focus) {
     if (PomodoroRoom.silent) return;
+    // Linux paketindeki pencere motoru ses çalamaz; orada sesi uygulamanın kendisi çalar.
+    if (await this.host.chime?.(focus).catch(() => false)) return;
     try {
       const audio = this.audio ??= new AudioContext();
       audio.resume();

@@ -401,3 +401,74 @@ fn grup_aramasi() {
     stop.store(true, Ordering::Relaxed);
     worker.join().unwrap();
 }
+
+#[test]
+#[ignore = "çalışan bir sunucu ister"]
+fn grup_yonetimi() {
+    let ayse = shared("ayse");
+    let burak = shared("burak");
+    let cem = shared("cem");
+    ayse.start().unwrap();
+    let has = |c: &Client, group: &str| {
+        c.refresh_conversations().unwrap();
+        c.conversations().unwrap().iter().any(|v| v.id == group)
+    };
+    let roles = |c: &Client, group: &str| -> Vec<(String, String)> {
+        let mut list: Vec<_> = c.group(group).unwrap()["members"].as_array().unwrap().iter()
+            .map(|m| (m["username"].as_str().unwrap().to_owned(), m["role"].as_str().unwrap().to_owned())).collect();
+        list.sort();
+        list
+    };
+    let role = |name: &str, role: &str| (name.to_owned(), role.to_owned());
+
+    let group = ayse.create_group("Yönetim", &[id(&burak)], true).unwrap();
+    assert!(burak.rename_group(&group, "Olmaz").is_err(), "sıradan üye ad değiştiremez");
+    assert!(burak.delete_group(&group).is_err(), "sıradan üye silemez");
+    assert!(cem.delete_group(&group).is_err(), "üye olmayan silemez");
+    ayse.rename_group(&group, "Yeni ad").unwrap();
+    assert!(ayse.conversations().unwrap().iter().any(|v| v.id == group && v.title == "Yeni ad"));
+    ayse.add_member(&group, &id(&cem)).unwrap();
+    assert!(ayse.add_member(&group, &id(&cem)).is_err());
+    ayse.remove_member(&group, &id(&cem)).unwrap();
+    assert!(!has(&cem, &group));
+    ayse.add_member(&group, &id(&cem)).unwrap();
+
+    // Sahip çıkınca grup sürer, sahiplik en eski üyeye geçer
+    ayse.leave_group(&group).unwrap();
+    assert!(!has(&ayse, &group));
+    assert_eq!(roles(&burak, &group), [role("burak", "Owner"), role("cem", "Member")]);
+
+    // Silinen grup herkesten, cihazdaki mesajlarıyla birlikte gider; odadaki de düşer
+    cem.send(&group, "silinecek").unwrap();
+    burak.sync().unwrap();
+    assert_eq!(bodies(&burak, &group), ["silinecek"]);
+    burak.room(&group, "join", Value::Null).unwrap();
+    burak.room(&group, "start", Value::Null).unwrap();
+    burak.delete_group(&group).unwrap();
+    assert!(!has(&burak, &group) && !has(&cem, &group));
+    assert!(bodies(&burak, &group).is_empty() && bodies(&cem, &group).is_empty());
+    assert!(burak.group(&group).is_err() && burak.send(&group, "yok").is_err());
+
+    // Son üye çıkınca grup kalmaz
+    let last = ayse.create_group("Son", &[id(&burak)], false).unwrap();
+    burak.leave_group(&last).unwrap();
+    ayse.leave_group(&last).unwrap();
+    assert!(!has(&ayse, &last));
+
+    // Birebir sohbet silinemez
+    let direct = ayse.open_direct(&id(&burak)).unwrap();
+    assert_eq!(raw(&ayse, "DELETE", &format!("api/conversations/{direct}"), Value::Null).0, 400);
+
+    // Arkadaşlıktan çıkarılan kişi yeni gruba alınamaz
+    cem.remove_friend(&id(&burak)).unwrap();
+    assert!(burak.friends().unwrap().iter().all(|f| f.username != "cem"));
+    assert!(burak.create_group("Olmaz", &[id(&cem)], false).is_err());
+
+    // Parola değişince bu cihaz yeniden parola sormadan çalışmayı sürdürür
+    let old = env("MIMIR_TEST_PASSWORD");
+    assert!(cem.change_password("yanlis-parola", "yeni-parola-1").is_err());
+    cem.change_password(&old, "yeni-parola-1").unwrap();
+    cem.refresh_conversations().unwrap();
+    cem.change_password("yeni-parola-1", &old).unwrap();
+    cem.refresh_conversations().unwrap();
+}

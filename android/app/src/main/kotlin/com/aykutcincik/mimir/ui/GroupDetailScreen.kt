@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.PersonRemove
@@ -77,6 +78,7 @@ fun GroupDetailScreen(
     var renameText by remember { mutableStateOf("") }
     var addOpen by remember { mutableStateOf(false) }
     var leaveConfirm by remember { mutableStateOf(false) }
+    var deleteConfirm by remember { mutableStateOf(false) }
     var removeConfirm by remember { mutableStateOf<ConversationMemberDto?>(null) }
 
     suspend fun reload() {
@@ -177,6 +179,15 @@ fun GroupDetailScreen(
                     danger = true,
                     modifier = Modifier.weight(1f),
                 )
+                if (myRole == "Owner") {
+                    ActionTile(
+                        icon = Icons.Default.Delete,
+                        label = "Grubu sil",
+                        onClick = { deleteConfirm = true },
+                        danger = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
             Spacer(Modifier.size(16.dp))
 
@@ -258,18 +269,21 @@ fun GroupDetailScreen(
 
     // Leave confirm
     if (leaveConfirm) {
-        val isOwner = myRole == "Owner"
+        val alone = detail?.members?.size == 1
         AlertDialog(
             onDismissRequest = { leaveConfirm = false },
-            title = { Text(if (isOwner) "Owner ayrılamaz" else "Gruptan ayrıl") },
+            title = { Text("Gruptan ayrıl") },
             text = {
                 Text(
-                    if (isOwner) "Grup sahibi gruptan ayrılamaz. Önce başka bir üyeyi admin yapıp sahipliği devretmen gerekir (yakında)."
-                    else "Bu gruptan ayrılmak istediğine emin misin? Tekrar eklenmek için bir admin'in seni davet etmesi gerekir."
+                    when {
+                        alone -> "Grupta senden başka kimse yok. Ayrılırsan grup ve mesajları silinir."
+                        myRole == "Owner" -> "Grubun sahibi sensin. Ayrılırsan sahiplik bir yöneticiye, yoksa en eski üyeye geçer."
+                        else -> "Grubun mesajları bu telefondan silinir. Geri dönmen için bir yöneticinin seni eklemesi gerekir."
+                    }
                 )
             },
             confirmButton = {
-                if (!isOwner) TextButton(onClick = {
+                TextButton(onClick = {
                     leaveConfirm = false
                     scope.launch {
                         when (val r = msgApi.removeMember(conversationId, currentUserId)) {
@@ -279,11 +293,30 @@ fun GroupDetailScreen(
                         }
                     }
                 }) { Text("Ayrıl") }
-                else TextButton(onClick = { leaveConfirm = false }) { Text("Tamam") }
             },
-            dismissButton = if (!isOwner) {
-                { TextButton(onClick = { leaveConfirm = false }) { Text("Vazgeç") } }
-            } else null,
+            dismissButton = { TextButton(onClick = { leaveConfirm = false }) { Text("Vazgeç") } },
+        )
+    }
+
+    // Delete group confirm
+    if (deleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { deleteConfirm = false },
+            title = { Text("Grubu sil") },
+            text = { Text("\"${detail?.name ?: "Grup"}\" mesajları ve odasıyla birlikte herkes için silinir. Geri alınamaz.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    deleteConfirm = false
+                    scope.launch {
+                        when (val r = msgApi.deleteGroup(conversationId)) {
+                            is ApiResult.Success -> onLeft()
+                            is ApiResult.Error -> errorText = "Silinemedi (HTTP ${r.code}) ${r.errorKey ?: ""}"
+                            is ApiResult.Failure -> errorText = "Bağlantı: ${r.cause.message}"
+                        }
+                    }
+                }) { Text("Herkes için sil", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { deleteConfirm = false }) { Text("Vazgeç") } },
         )
     }
 
@@ -370,7 +403,7 @@ private fun MemberRow(
                 )
                 if (m.role != "Member") {
                     Text(
-                        text = m.role,
+                        text = if (m.role == "Owner") "Sahibi" else "Yönetici",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.secondary,
                     )

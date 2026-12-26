@@ -48,6 +48,14 @@ pub fn dispatch(client: &Client, command: &str, args: &Value) -> Result<Value> {
             let members: Vec<String> = arg(args, "members")?;
             out(client.create_group(&text("name")?, &members, arg(args, "pomodoro")?)?)
         }
+        "group" => out(client.group(&text("conversationId")?)?),
+        "renameGroup" => out(client.rename_group(&text("conversationId")?, &text("name")?)?),
+        "addMember" => out(client.add_member(&text("conversationId")?, &text("userId")?)?),
+        "removeMember" => out(client.remove_member(&text("conversationId")?, &text("userId")?)?),
+        "leaveGroup" => out(client.leave_group(&text("conversationId")?)?),
+        "deleteGroup" => out(client.delete_group(&text("conversationId")?)?),
+        "removeFriend" => out(client.remove_friend(&text("userId")?)?),
+        "changePassword" => out(client.change_password(&text("current")?, &text("new")?)?),
         "room" => out(client.room(&text("conversationId")?, &text("action")?, args["value"].clone())?),
         "turnCredentials" => out(client.turn_credentials()?),
         "groupCall" => out(client.group_call(&text("conversationId")?)?),

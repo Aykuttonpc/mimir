@@ -25,6 +25,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -219,9 +220,21 @@ private fun AuthedScaffold(
     val realtime = remember(state.accessToken) { RealtimeClient(state.accessToken) }
     remember(state.accessToken) { RoomHost.bind(ctx, state.accessToken, state.userId) }
     val voice by RoomHost.voice.collectAsState()
+    val shown by rememberUpdatedState(state)
     LaunchedEffect(state.accessToken) {
         realtime.events.collect { ev ->
             when (ev) {
+                is RealtimeClient.RealtimeEvent.MemberRemoved -> if (ev.event.userId == shown.userId) {
+                    val gone = ev.event.conversationId
+                    MessageBox.forget(shown.userId, listOf(gone))
+                    val open = when (val d = shown.detail) {
+                        is AuthDetail.Chat -> d.conversationId
+                        is AuthDetail.Room -> d.conversationId
+                        is AuthDetail.GroupDetail -> d.conversationId
+                        else -> null
+                    }
+                    if (open == gone) onUpdate(shown.copy(detail = null))
+                }
                 is RealtimeClient.RealtimeEvent.Room -> RoomHost.event(ev.name, ev.json)
                 is RealtimeClient.RealtimeEvent.Connected -> RoomHost.online()
                 else -> {}

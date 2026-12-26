@@ -111,6 +111,8 @@ aside header { display: flex; align-items: center; gap: 10px; padding-left: 8px;
 #open-chat > header:has(+ .tabs[hidden]) { border-bottom: 1px solid var(--line); }
 #chat-title { font: 600 18px/1.3 var(--serif); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lock { flex: none; min-height: 32px; padding: 4px 12px; border-radius: 99px; border-color: var(--line); font-size: 13px; font-weight: 400; white-space: nowrap; }
+#open-chat > header h2 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.info { flex: none; min-height: 32px; padding: 4px 12px; font-size: 13px; }
 .lock.ok { color: var(--ok); }
 .lock.warn { color: var(--error); border-color: currentColor; }
 /* Grupta şifre olmaması bir arıza değil, kalıcı bir bilgi: okunur kalır ama bağırmaz. */

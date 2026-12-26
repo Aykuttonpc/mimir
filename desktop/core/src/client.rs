@@ -404,6 +404,10 @@ impl Client {
             }
         }
         self.persist(&session.machine)?;
+        // Silinen ya da çıkılan grubun mesajları görünmeden cihazda kalmasın.
+        for gone in self.cached_conversations()?.iter().filter(|o| !o.is_direct() && !list.iter().any(|c| c.id == o.id)) {
+            self.store.delete_conversation(&gone.id)?;
+        }
         self.store.put(CONVERSATIONS, &list)?;
         Ok(list)
     }
@@ -760,6 +764,17 @@ impl Client {
 
     pub fn friends(&self) -> Result<Vec<Friend>> {
         self.api.call("GET", "api/friends", None)
+    }
+
+    pub fn remove_friend(&self, user: &str) -> Result<()> {
+        self.api.send("DELETE", &format!("api/friends/{user}"), None).map(|_| ())
+    }
+
+    /// Sunucu parola değişince bütün oturumları kapatır; bu cihaz yeni parolayla hemen yeniden girer.
+    pub fn change_password(&self, current: &str, new: &str) -> Result<()> {
+        let username = self.session()?.me.username.clone();
+        self.api.send("POST", "api/auth/change-password", Some(json!({ "currentPassword": current, "newPassword": new })))?;
+        self.api.login(&username, new)
     }
 
     pub fn friend_requests(&self) -> Result<Vec<FriendRequest>> {

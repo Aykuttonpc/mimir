@@ -55,6 +55,19 @@ struct Conversation: Decodable, Identifiable, Hashable {
     let unread: Int
 }
 
+struct GroupMember: Decodable, Identifiable {
+    let userId: String
+    let username: String
+    /// Owner, Admin, Member
+    let role: String
+    var id: String { userId }
+}
+
+struct GroupDetail: Decodable {
+    let name: String?
+    let members: [GroupMember]
+}
+
 struct Message: Decodable, Identifiable, Equatable {
     let id: String
     let sender: String
