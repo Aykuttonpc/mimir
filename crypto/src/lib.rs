@@ -3,9 +3,14 @@
 //! Kripto burada yazılmaz; `vodozemac` (Olm) sarılır. Arayüz bilerek dizge
 //! tabanlıdır: Kotlin, Swift ve Tauri aynı tipleri sorunsuz taşıyabilsin.
 
+mod group;
 mod machine;
 mod protocol;
 
+pub use group::{
+    group_header, ClaimedPackage, GroupChange, GroupDevice, GroupEpochInfo, GroupError, GroupLeaf,
+    GroupMachine, GroupPlan, KeyPackageUpload, LeafStatus, OutgoingCommit, StateChanges, StatePart,
+};
 pub use machine::CryptoMachine;
 pub use protocol::{
     ApprovedBy, ClaimedKey, DirectoryDevice, Item, ItemKind, KnownDevice, OpenedItem, PeerTrust,
