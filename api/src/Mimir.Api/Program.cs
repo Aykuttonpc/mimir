@@ -32,8 +32,10 @@ builder.Services.AddDbContext<MimirDbContext>(opts => opts.UseNpgsql(connStr));
 // ─────────────────────────── Redis ─────────────────────────────
 var redisConnStr = builder.Configuration["Redis:ConnectionString"]
     ?? throw new InvalidOperationException("Redis:ConnectionString missing");
-builder.Services.AddSingleton<IConnectionMultiplexer>(_ =>
-    ConnectionMultiplexer.Connect(redisConnStr));
+// Redis geç açılırsa ilk istekler hata alıp canlı bağlantıları düşürmesin; bağlantı arkadan denenir.
+var redisOptions = ConfigurationOptions.Parse(redisConnStr);
+redisOptions.AbortOnConnectFail = false;
+builder.Services.AddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(redisOptions));
 
 // ─────────────────────────── Auth (JWT) ────────────────────────
 var jwt = builder.Configuration.GetSection("Jwt");
@@ -103,6 +105,7 @@ builder.Services.AddSingleton<IPushDispatcher, FcmDispatcher>();
 builder.Services.AddSingleton<PresenceTracker>();
 builder.Services.AddSingleton<Mimir.Api.Services.Calls.PendingCallStore>();
 builder.Services.AddSingleton<Mimir.Api.Services.Calls.GroupCallService>();
+builder.Services.AddHostedService<Mimir.Api.Services.Calls.CallHandover>();
 builder.Services.AddSingleton<Mimir.Api.Services.Pomodoro.RoomPulse>();
 builder.Services.AddScoped<Mimir.Api.Services.Pomodoro.PomodoroService>();
 builder.Services.AddHostedService<Mimir.Api.Services.Pomodoro.RoomClock>();
@@ -253,8 +256,10 @@ using (var scope = app.Services.CreateScope())
     // Sprint #14: Eski DM-pair seed kaldırıldı — AddConversations migration mevcut DM mesajlarını
     // Conversation entity'sine taşıyor (DM = 2 ConversationMember). Friendship auto-accept iş bitti.
 
-    // FCM eager-init — startup'ta yüklensin ki log "FCM ready" veya "disabled" net görünsün.
+    // Eager-init: Redis bağlantısı ilk canlı bağlantıların içinde beklenmesin.
+    // FCM — startup'ta yüklensin ki log "FCM ready" veya "disabled" net görünsün.
     sp.GetRequiredService<Mimir.Api.Services.Push.IPushDispatcher>();
+    sp.GetRequiredService<IConnectionMultiplexer>();
 }
 
 app.UseForwardedHeaders();

@@ -73,8 +73,20 @@ Sunucu DTLS parmak izini göremez, değiştiremez. Medya DTLS-SRTP'dir.
 ## Sunucu
 
 `PUT api/groups/{id}/call/{session}` gövdesi `{muted, camera, screen}`. Yer yoksa
-409 `camera_full` ya da `screen_busy`; süre yine yenilenir. Katılımcı kaydına
+409 `camera_full` ya da `screen_busy`; süre yine yenilenir. Oturum aramada değilse 404; gövdede
+`{"error":"replaced"}` varsa aynı kişi başka cihazdan girmiştir ve istemci yeniden
+katılmaz, yoksa cihazlar birbirini düşürüp durur. Katılımcı kaydına
 `camera` ve `screen` eklendi. Durum bellektedir, veritabanı değişmez, kayıt tutulmaz.
+
+- **Yeniden başlatma.** Liste kaybolursa istemciler bütün bağlantılarını kapatıp baştan
+  katılır. Kapanan sunucu süren aramaların listesini (grup, kişi, oturum, kamera/ekran)
+  sunucu anahtarıyla şifreleyip Redis'e bırakır; açılan sunucu okur ve siler, okunmazsa
+  60 saniyede düşer. Çökmede devir olmaz, istemciler yeniden katılır.
+- **Sıra.** Liste, tek kilit içinde ve beklenmeden gönderilir. İstemci listede olmayanın
+  bağlantısını kestiği için eski liste yenisinin ardından gitmemelidir.
+- **Kopuk alıcı.** Canlı bağlantısı olmayan katılanın sinyali en çok 15 saniye ve 32 mesaj
+  bellekte bekler; iki oturumdan biri aramadan çıktıysa atılır.
+- **Aktarma (TURN) bilgisi** 12 saat geçerlidir ve kullanıcı kimliği yerine takma ad taşır.
 
 Açma: önce sunucudan yer istenir, sonra yakalama başlar, sonra `state` gönderilir.
 Kapatma: yakalama hemen durur, haber arkadan gider. Yeniden katılınca kamera ve ekran

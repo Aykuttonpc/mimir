@@ -416,8 +416,9 @@ public class ConversationsController : ControllerBase
 
         if (!await LeaveAsync(id, userId, ct)) return await DeleteGroupAsync(id, ct);
 
+        // Önce arama: odadan ayrılma bildirimleri sürerken çıkarılan kişi dinlemeyi sürdürmesin.
+        _calls.RemoveUser(id, userId);
         await _pomodoro.LeaveAsync(id, userId, ct);
-        await _calls.RemoveUserAsync(id, userId, ct);
 
         // Çıkarılan kişi artık üye değildir ama bunu öğrenmesi gerekir.
         await _hub.Clients.Groups([.. await _convs.GetLiveGroupsAsync(id, ct), $"user-{userId}"])
