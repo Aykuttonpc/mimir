@@ -401,3 +401,20 @@ fn grup_aramasi() {
     stop.store(true, Ordering::Relaxed);
     worker.join().unwrap();
 }
+
+#[test]
+#[ignore = "çalışan bir sunucu ister"]
+fn duz_grup_calismayi_surdurur() {
+    let ayse = shared("ayse");
+    let burak = shared("burak");
+    let chat = ayse.create_group("Düz", &[id(&burak)], false).unwrap();
+    burak.refresh_conversations().unwrap();
+    let first = ayse.send(&chat, "merhaba").unwrap();
+    burak.sync().unwrap();
+    burak.send(&chat, "selam").unwrap();
+    ayse.sync().unwrap();
+    ayse.edit(&first, "merhaba!").unwrap();
+    burak.sync().unwrap();
+    assert_eq!(bodies(&ayse, &chat), ["merhaba!", "selam"]);
+    assert_eq!(bodies(&burak, &chat), ["merhaba!", "selam"]);
+}

@@ -343,3 +343,46 @@ fn es_zamanli_yazma_ve_uyelik() {
         assert_eq!(seen, all);
     }
 }
+
+#[test]
+#[ignore = "çalışan bir sunucu ister"]
+fn paket_bir_kez_verilir_ve_islenen_commit_silinir() {
+    let (oya, _) = device("oya");
+    let (nur, _) = device("nur");
+    let curve = this_device(&nur).curve25519;
+    let claim = || {
+        let (status, found) = raw(&oya, "POST", "api/mls/key-packages/claim", json!({ "devices": [curve] }));
+        assert_eq!((status, found.as_array().unwrap().len()), (200, 1));
+        found[0].clone()
+    };
+    let (first, second) = (claim(), claim());
+    assert!(first["lastResort"] == false && second["lastResort"] == false && first["content"] != second["content"]);
+    // Tanımadığı kişinin anahtarı verilmez: yönetici kimsenin arkadaşı değil.
+    let (admin, _) = device("yonetici");
+    let (_, found) = raw(&admin, "POST", "api/mls/key-packages/claim", json!({ "devices": [curve] }));
+    assert_eq!(found, json!([]));
+
+    // Yeni kurulan kısa ömürlü gruptaki bütün cihazlar geçince commit'ler durmaz. Aynı hesapların
+    // önceki sınamalardan kalan sessiz cihazları önce kaldırılır.
+    for client in [&oya, &nur] {
+        for old in client.security(&id(client)).unwrap().devices.iter().filter(|d| !d.this_device) {
+            client.remove_own_device(&old.device_id).unwrap();
+        }
+    }
+    let chat = oya.create_group("Kısa", &[id(&nur)], false).unwrap();
+    oya.encrypt_group(&chat).unwrap();
+    let kept = |after: u64| {
+        let (status, list) = raw(&oya, "GET", &format!("api/mls/{chat}/commits?generation=1&after={after}"), json!({}));
+        assert_eq!(status, 200);
+        list.as_array().unwrap().len()
+    };
+    nur.sync().unwrap();
+    let guest = oya.friends().unwrap().into_iter().find(|f| f.username == "mert").unwrap().user_id;
+    let mert = device("mert");
+    oya.add_members(&chat, std::slice::from_ref(&guest)).unwrap();
+    assert_eq!(kept(1), 1, "nur henüz geçmedi");
+    oya.remove_member(&chat, &guest).unwrap();
+    nur.sync().unwrap();
+    assert_eq!(kept(0), 0);
+    drop(mert);
+}
