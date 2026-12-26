@@ -4,23 +4,13 @@ import WebKit
 struct RoomTarget: Hashable {
     let id: String
     let title: String
-    let pomodoro: Bool
 }
 
-/// Pomodoro odası ve grup aramasını çizen sayfayı barındırır. Tek ve kalıcıdır:
-/// odadan çıkınca arama sürsün diye.
+/// Pomodoro odasını çizen sayfayı barındırır. Tek ve kalıcıdır:
+/// odadan çıkınca mola sesi ve sayaç sürsün diye.
 @MainActor
-final class RoomHost: NSObject, ObservableObject {
+final class RoomHost: NSObject {
     static let shared = RoomHost()
-
-    struct Voice: Equatable {
-        var active = false
-        var muted = false
-        var conversationId = ""
-        var title = ""
-    }
-
-    @Published private(set) var voice = Voice()
 
     private var core: Core?
     private var userId = ""
@@ -29,6 +19,7 @@ final class RoomHost: NSObject, ObservableObject {
     private var target: RoomTarget?
     private var queue: [String] = []
     private let alarms = RoomAlarms()
+    private var lastSpeaking = ""
 
     func bind(core: Core, userId: String) {
         if self.userId != userId { close() }
@@ -36,11 +27,7 @@ final class RoomHost: NSObject, ObservableObject {
         self.userId = userId
     }
 
-    /// Çıkıştan önce: aramadakiler ayrıldığımızı hemen görsün.
-    func signOut() async {
-        if voice.active, let web {
-            _ = try? await web.callAsyncJavaScript("await Phone.leaveCall()", contentWorld: .page)
-        }
+    func signOut() {
         close()
         userId = ""
         core = nil
@@ -53,8 +40,9 @@ final class RoomHost: NSObject, ObservableObject {
         ready = false
         target = nil
         queue = []
+        lastSpeaking = ""
         alarms.clear()
-        follow(Voice())
+        GroupCalls.shared.room(open: nil)
     }
 
     // MARK: Ekran
@@ -65,19 +53,19 @@ final class RoomHost: NSObject, ObservableObject {
         view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         container.addSubview(view)
         self.target = target
+        GroupCalls.shared.room(open: target.id)
         if ready { show(target) }
     }
 
     fileprivate func detach(from container: UIView) {
         guard let web, web.superview === container else { return }
         target = nil
+        GroupCalls.shared.room(open: nil)
         run("Phone.close()")
         park(web)
     }
 
-    func leaveCall() { run("Phone.leaveCall()") }
-
-    // Pencerede olmayan sayfayı sistem uyutur; arama ve mola sesi için ekranın arkasında durur.
+    // Pencerede olmayan sayfayı sistem uyutur; mola sesi için ekranın arkasında durur.
     private func park(_ view: WKWebView) {
         let window = UIApplication.shared.connectedScenes
             .compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
@@ -94,7 +82,6 @@ final class RoomHost: NSObject, ObservableObject {
         let view = WKWebView(frame: UIScreen.main.bounds, configuration: configuration)
         view.isOpaque = false
         view.backgroundColor = .clear
-        view.uiDelegate = self
         view.navigationDelegate = self
         view.load(URLRequest(url: RoomPages.start))
         web = view
@@ -103,7 +90,7 @@ final class RoomHost: NSObject, ObservableObject {
     }
 
     private func show(_ target: RoomTarget) {
-        run("Phone.open(\(Self.json(["me": ["id": userId], "id": target.id, "title": target.title, "pomodoro": target.pomodoro])))")
+        run("Phone.open(\(Self.json(["me": ["id": userId], "id": target.id, "title": target.title])))")
     }
 
     private func run(_ script: String) {
@@ -115,6 +102,14 @@ final class RoomHost: NSObject, ObservableObject {
     }
 
     // MARK: Canlı olaylar
+
+    /// Oda sayfası da kimin konuştuğunu gösterir.
+    func speaking(_ conversationId: String, _ users: [String]) {
+        let now = Self.json(["type": "voice", "conversationId": conversationId, "speaking": users])
+        guard ready, now != lastSpeaking else { return }
+        lastSpeaking = now
+        run("Phone.push(\(now))")
+    }
 
     /// Çekirdeğin oda ve arama olayları sayfaya olduğu gibi geçer.
     func receive(_ text: String) {
@@ -141,11 +136,6 @@ final class RoomHost: NSObject, ObservableObject {
         }
     }
 
-    private func follow(_ now: Voice) {
-        voice = now
-        UIApplication.shared.isIdleTimerDisabled = now.active
-    }
-
     private func answer(_ id: Int, _ command: String, _ args: [String: Any]) async {
         guard let core else { return }
         let reply = await core.raw(command, Self.json(args))
@@ -166,9 +156,9 @@ extension RoomHost: WKScriptMessageHandler {
             if let target { show(target) }
             queue.forEach(run)
             queue = []
-        case "voice":
-            follow(Voice(active: args["active"] as? Bool ?? false, muted: args["muted"] as? Bool ?? false,
-                         conversationId: args["conversationId"] as? String ?? "", title: args["title"] as? String ?? ""))
+        case "openCall":
+            guard let id = args["conversationId"] as? String else { return }
+            GroupCalls.shared.open(id, title: args["title"] as? String ?? "")
         case "bell":
             RoomAlarms.silent = args["silent"] as? Bool ?? false
             refreshAlarms()
@@ -179,13 +169,7 @@ extension RoomHost: WKScriptMessageHandler {
     }
 }
 
-extension RoomHost: WKUIDelegate, WKNavigationDelegate {
-    func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
-                 initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
-                 decisionHandler: @escaping @MainActor (WKPermissionDecision) -> Void) {
-        decisionHandler(origin.protocol == RoomPages.scheme && type == .microphone ? .grant : .deny)
-    }
-
+extension RoomHost: WKNavigationDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
         decisionHandler(action.request.url?.scheme == RoomPages.scheme ? .allow : .cancel)
@@ -193,7 +177,6 @@ extension RoomHost: WKUIDelegate, WKNavigationDelegate {
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         ready = false
-        follow(Voice())
         webView.load(URLRequest(url: RoomPages.start))
     }
 }
@@ -248,29 +231,9 @@ struct RoomView: View {
     }
 }
 
-/// Odadan çıkınca da aramada olduğu unutulmasın.
-struct ActiveCallBar: View {
-    @ObservedObject private var host = RoomHost.shared
-
-    var body: some View {
-        if host.voice.active {
-            HStack {
-                Text("\(host.voice.muted ? "🔇" : "🎙") Aramadasın: \(host.voice.title)")
-                    .font(.footnote)
-                    .lineLimit(1)
-                Spacer()
-                Button("Ayrıl") { host.leaveCall() }.font(.footnote.bold())
-            }
-            .padding(.horizontal)
-            .padding(.vertical, 8)
-            .background(.thinMaterial)
-        }
-    }
-}
-
 #if DEBUG
 extension RoomHost {
-    /// Derleme denetimi: sayfa açılıyor ve ses için gerekenler var mı?
+    /// Derleme denetimi: sayfa açılıyor ve gerekenler var mı?
     func check() async {
         _ = page()
         for _ in 0..<40 where !ready { try? await Task.sleep(for: .milliseconds(250)) }
@@ -278,7 +241,7 @@ extension RoomHost {
             const picture = new Image();
             picture.src = "odul/goz.webp";
             await picture.decode().catch(() => {});
-            return JSON.stringify({secure: isSecureContext, call: GroupCall.supported, id: typeof crypto.randomUUID, picture: picture.naturalWidth > 0});
+            return JSON.stringify({secure: isSecureContext, id: typeof crypto.randomUUID, picture: picture.naturalWidth > 0});
             """
         let result = ready ? (try? await web?.callAsyncJavaScript(script, contentWorld: .page)) as? String : nil
         let file = URL.documentsDirectory.appendingPathComponent("oda.json")

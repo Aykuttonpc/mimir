@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct NewGroupView: View {
-    let onCreated: (RoomTarget) -> Void
+    let onCreated: (Conversation) -> Void
 
     @EnvironmentObject private var session: Session
     @Environment(\.dismiss) private var dismiss
@@ -62,7 +62,8 @@ struct NewGroupView: View {
                 "createGroup", ["name": trimmed, "members": Array(chosen), "pomodoro": pomodoro])
             session.changed()
             dismiss()
-            onCreated(RoomTarget(id: id, title: trimmed, pomodoro: pomodoro))
+            onCreated(Conversation(id: id, title: trimmed, direct: false, pomodoro: pomodoro,
+                                   peer: nil, lastText: nil, lastAtMs: nil, unread: 0))
         } catch {
             self.error = error.localizedDescription
         }

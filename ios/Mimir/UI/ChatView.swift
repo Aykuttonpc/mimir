@@ -49,10 +49,12 @@ struct ChatView: View {
                 }
                 .accessibilityLabel("Güvenlik")
             } else {
-                NavigationLink(value: RoomTarget(id: conversationId, title: title, pomodoro: pomodoro)) {
-                    if pomodoro { Image("Kuyu") } else { Image(systemName: "phone") }
+                Button { GroupCalls.shared.open(conversationId, title: title) } label: { Image(systemName: "phone") }
+                    .accessibilityLabel("Grup araması")
+                if pomodoro {
+                    NavigationLink(value: RoomTarget(id: conversationId, title: title)) { Image("Kuyu") }
+                        .accessibilityLabel("Pomodoro odası")
                 }
-                .accessibilityLabel(pomodoro ? "Pomodoro odası" : "Grup araması")
             }
         }
         .sheet(isPresented: $showsSecurity, onDismiss: { Task { await checkTrust() } }) {
