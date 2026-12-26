@@ -232,6 +232,51 @@ fn one_cikan_kisi_buyuk_digerleri_kucuk_goruntu_ister() {
 }
 
 #[test]
+fn kucuk_goruntu_donmadan_ve_tam_hizda_akar() {
+    let hall = Arc::new(Hall::default());
+    let people: Vec<_> =
+        (0..3).map(|i| person(&hall, &format!("h{i}"), Synthetic::new(40 + i * 60))).collect();
+    people.iter().for_each(Person::join);
+    until("üçlü ağ", SOON, || people.iter().all(|p| p.engine.report().len() == 2).then_some(()));
+    let ids: Vec<_> = people.iter().map(|p| session(&p.engine)).collect();
+    people[1].engine.set_camera(true, None);
+    people[2].engine.set_camera(true, None);
+    people[0].engine.set_showing(Showing::Full, Some(ids[1].clone()));
+    let small = || link(&people[0].engine, &ids[2]).map_or((0, 0), |r| (r.camera_width, r.camera_frames));
+    until("küçük görüntü", SOON, || (small().0 == 320).then_some(()));
+    std::thread::sleep(Duration::from_secs(2));
+    let speeds: Vec<_> = (0..4)
+        .map(|_| {
+            let before = small().1;
+            std::thread::sleep(Duration::from_secs(2));
+            small().1 - before
+        })
+        .collect();
+    // Hedef 30; yüklü sınama makinesine pay bırakılır.
+    assert!(speeds.iter().all(|&frames| frames >= 24), "2 saniyelik kare sayıları: {speeds:?}");
+}
+
+#[test]
+fn iki_kisilik_kamera_akici_kalir() {
+    let hall = Arc::new(Hall::default());
+    let people = ["p", "r"].map(|name| person(&hall, name, Synthetic { grainy: true, ..Synthetic::new(90) }));
+    people.iter().for_each(Person::join);
+    until("bağlantı", SOON, || people.iter().all(|p| p.engine.report().len() == 1).then_some(()));
+    let ids = [session(&people[0].engine), session(&people[1].engine)];
+    people.iter().for_each(|p| p.engine.set_camera(true, None));
+    let frames = |i: usize| link(&people[i].engine, &ids[1 - i]).map_or(0, |r| r.camera_frames);
+    until("ilk kareler", SOON, || (frames(0) > 5 && frames(1) > 5).then_some(()));
+    std::thread::sleep(Duration::from_secs(4));
+    let before = [frames(0), frames(1)];
+    std::thread::sleep(Duration::from_secs(5));
+    // Kaynak 30 kare verir; 15'e düşüp takılmak burada yakalanır.
+    for i in 0..2 {
+        let speed = (frames(i) - before[i]) / 5;
+        assert!(speed >= 22, "saniyede {speed} kare");
+    }
+}
+
+#[test]
 fn degistirilen_parmak_iziyle_baglanti_kurulmaz() {
     let hall = Arc::new(Hall::default());
     hall.tamper.store(true, Ordering::Release);

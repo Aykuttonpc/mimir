@@ -49,7 +49,7 @@ struct Video {
 pub struct Link {
     pub session: String,
     factory: PeerConnectionFactory,
-    pc: PeerConnection,
+    pub(crate) pc: PeerConnection,
     video: [Video; 2],
     candidates: Arc<Mutex<Vec<String>>>,
     gathered: watch::Receiver<bool>,
@@ -68,7 +68,8 @@ impl Video {
     fn apply(&self, kind: Kind, quality: Option<Quality>) -> Result<(), RtcError> {
         let mut parameters = self.sender.parameters();
         parameters.set_degradation_preference(match kind {
-            Kind::Camera => DegradationPreference::Balanced,
+            // Dengeli kip kareyi 10-15'e indirip orada bırakıyordu; hareket çözünürlükten önemli.
+            Kind::Camera => DegradationPreference::MaintainFramerate,
             // Yazı okunur kalsın: bant daralınca kare sayısı düşer, çözünürlük değil.
             Kind::Screen => DegradationPreference::MaintainResolution,
         });
