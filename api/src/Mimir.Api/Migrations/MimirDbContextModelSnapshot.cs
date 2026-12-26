@@ -404,6 +404,179 @@ namespace Mimir.Api.Migrations
                     b.ToTable("message_deliveries", (string)null);
                 });
 
+            modelBuilder.Entity("Mimir.Api.Domain.MlsCommit", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("ConversationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<long>("Epoch")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Generation")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("SenderCurve25519")
+                        .IsRequired()
+                        .HasMaxLength(44)
+                        .HasColumnType("character varying(44)");
+
+                    b.Property<Guid>("SenderId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedAt");
+
+                    b.HasIndex("ConversationId", "Generation", "Epoch")
+                        .IsUnique();
+
+                    b.ToTable("mls_commits", (string)null);
+                });
+
+            modelBuilder.Entity("Mimir.Api.Domain.MlsGroup", b =>
+                {
+                    b.Property<Guid>("ConversationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<long>("Epoch")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Generation")
+                        .HasColumnType("integer");
+
+                    b.HasKey("ConversationId");
+
+                    b.ToTable("mls_groups", (string)null);
+                });
+
+            modelBuilder.Entity("Mimir.Api.Domain.MlsKeyPackage", b =>
+                {
+                    b.Property<long>("Seq")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Seq"));
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("LastResort")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("PackageId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.HasKey("Seq");
+
+                    b.HasIndex("DeviceId", "PackageId")
+                        .IsUnique();
+
+                    b.ToTable("mls_key_packages", (string)null);
+                });
+
+            modelBuilder.Entity("Mimir.Api.Domain.MlsMember", b =>
+                {
+                    b.Property<Guid>("ConversationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Curve25519Key")
+                        .HasMaxLength(44)
+                        .HasColumnType("character varying(44)");
+
+                    b.Property<long>("AckedEpoch")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid?>("DeviceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("Rejoining")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("ConversationId", "Curve25519Key");
+
+                    b.HasIndex("DeviceId");
+
+                    b.ToTable("mls_members", (string)null);
+                });
+
+            modelBuilder.Entity("Mimir.Api.Domain.MlsWelcome", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("ConversationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<long>("Epoch")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Generation")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ConversationId");
+
+                    b.ToTable("mls_welcomes", (string)null);
+                });
+
+            modelBuilder.Entity("Mimir.Api.Domain.MlsWelcomeTarget", b =>
+                {
+                    b.Property<Guid>("WelcomeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("WelcomeId", "DeviceId");
+
+                    b.HasIndex("DeviceId");
+
+                    b.ToTable("mls_welcome_targets", (string)null);
+                });
+
             modelBuilder.Entity("Mimir.Api.Domain.OneTimeKey", b =>
                 {
                     b.Property<Guid>("Id")
@@ -785,6 +958,71 @@ namespace Mimir.Api.Migrations
                     b.HasOne("Mimir.Api.Domain.Message", null)
                         .WithMany()
                         .HasForeignKey("MessageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Mimir.Api.Domain.MlsCommit", b =>
+                {
+                    b.HasOne("Mimir.Api.Domain.MlsGroup", null)
+                        .WithMany()
+                        .HasForeignKey("ConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Mimir.Api.Domain.MlsGroup", b =>
+                {
+                    b.HasOne("Mimir.Api.Domain.Conversation", null)
+                        .WithOne()
+                        .HasForeignKey("Mimir.Api.Domain.MlsGroup", "ConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Mimir.Api.Domain.MlsKeyPackage", b =>
+                {
+                    b.HasOne("Mimir.Api.Domain.CryptoDevice", null)
+                        .WithMany()
+                        .HasForeignKey("DeviceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Mimir.Api.Domain.MlsMember", b =>
+                {
+                    b.HasOne("Mimir.Api.Domain.MlsGroup", null)
+                        .WithMany()
+                        .HasForeignKey("ConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Mimir.Api.Domain.CryptoDevice", null)
+                        .WithMany()
+                        .HasForeignKey("DeviceId")
+                        .OnDelete(DeleteBehavior.SetNull);
+                });
+
+            modelBuilder.Entity("Mimir.Api.Domain.MlsWelcome", b =>
+                {
+                    b.HasOne("Mimir.Api.Domain.MlsGroup", null)
+                        .WithMany()
+                        .HasForeignKey("ConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Mimir.Api.Domain.MlsWelcomeTarget", b =>
+                {
+                    b.HasOne("Mimir.Api.Domain.CryptoDevice", null)
+                        .WithMany()
+                        .HasForeignKey("DeviceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Mimir.Api.Domain.MlsWelcome", null)
+                        .WithMany()
+                        .HasForeignKey("WelcomeId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

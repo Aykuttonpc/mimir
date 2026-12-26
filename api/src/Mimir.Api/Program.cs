@@ -95,6 +95,7 @@ builder.Services.AddScoped<IFriendshipChecker, FriendshipChecker>();
 // Sprint #14 — Conversation domain helper (membership lookup, idempotent DM, activity touch)
 builder.Services.AddScoped<Mimir.Api.Services.Conversations.IConversationService,
     Mimir.Api.Services.Conversations.ConversationService>();
+builder.Services.AddScoped<Mimir.Api.Services.Conversations.GroupKeyService>();
 
 // FCM push (ADR-017) — signal-only. Singleton, eager-resolved aşağıda.
 builder.Services.AddSingleton<IPushDispatcher, FcmDispatcher>();
@@ -152,6 +153,8 @@ builder.Services.AddRateLimiter(opts =>
     opts.AddPolicy("keys-write",           ctx => ByUser(ctx, 20, TimeSpan.FromMinutes(1)));
     // Sıkı tutulur: bir arkadaş karşı tarafın tek kullanımlık anahtarlarını tüketemesin.
     opts.AddPolicy("keys-claim",           ctx => ByUser(ctx, 20, TimeSpan.FromMinutes(1)));
+    // Her commit bütün cihazlara iş çıkarır.
+    opts.AddPolicy("mls-write",            ctx => ByUser(ctx, 60, TimeSpan.FromMinutes(1)));
 });
 
 // ─────────────────────────── SignalR ───────────────────────────

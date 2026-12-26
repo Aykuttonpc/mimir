@@ -27,6 +27,7 @@ public class ConversationsController : ControllerBase
     private readonly MimirDbContext _db;
     private readonly IMessageCrypto _crypto;
     private readonly IConversationService _convs;
+    private readonly GroupKeyService _groupKeys;
     private readonly IFriendshipChecker _friends;
     private readonly IHubContext<DmHub> _hub;
     private readonly PomodoroService _pomodoro;
@@ -37,6 +38,7 @@ public class ConversationsController : ControllerBase
         MimirDbContext db,
         IMessageCrypto crypto,
         IConversationService convs,
+        GroupKeyService groupKeys,
         IFriendshipChecker friends,
         IHubContext<DmHub> hub,
         PomodoroService pomodoro,
@@ -46,6 +48,7 @@ public class ConversationsController : ControllerBase
         _db = db;
         _crypto = crypto;
         _convs = convs;
+        _groupKeys = groupKeys;
         _friends = friends;
         _hub = hub;
         _pomodoro = pomodoro;
@@ -341,6 +344,12 @@ public class ConversationsController : ControllerBase
         if (req.UserId == me)
             return BadRequest(new { error = "already_member" });
 
+        await using var tx = await _db.Database.BeginTransactionAsync(ct);
+        await _groupKeys.LockAsync(id, ct);
+        // Şifreli gruba kişi yalnızca imzalı bir commit ile girer (POST /api/mls/{id}/commits).
+        if (await _db.MlsGroups.AnyAsync(g => g.ConversationId == id, ct))
+            return Conflict(new { error = "group_encrypted" });
+
         // Arkadaşlık zorunlu (ADR-016)
         if (!await _friends.AreAcceptedAsync(me, req.UserId, ct))
             return BadRequest(new { error = "not_friends" });
@@ -375,6 +384,7 @@ public class ConversationsController : ControllerBase
             return BadRequest(new { error = "group_full", max = 50 });
 
         await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
 
         var username = await _db.Users.AsNoTracking()
             .Where(u => u.Id == req.UserId)
@@ -415,8 +425,13 @@ public class ConversationsController : ControllerBase
         if (target.Role == ConversationMemberRole.Owner)
             return BadRequest(new { error = "owner_cannot_leave_or_be_removed" });
 
-        target.LeftAt = DateTime.UtcNow;
-        await _db.SaveChangesAsync(ct);
+        await using (var tx = await _db.Database.BeginTransactionAsync(ct))
+        {
+            await _groupKeys.LockAsync(id, ct);
+            target.LeftAt = DateTime.UtcNow;
+            await _db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        }
 
         await _pomodoro.LeaveAsync(id, userId, ct);
         await _calls.RemoveUserAsync(id, userId, ct);

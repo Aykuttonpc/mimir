@@ -25,6 +25,12 @@ public class MimirDbContext : DbContext
     public DbSet<PomodoroSeat> PomodoroSeats => Set<PomodoroSeat>();
     public DbSet<PomodoroFocus> PomodoroFocus => Set<PomodoroFocus>();
     public DbSet<PomodoroPlanVote> PomodoroPlanVotes => Set<PomodoroPlanVote>();
+    public DbSet<MlsGroup> MlsGroups => Set<MlsGroup>();
+    public DbSet<MlsKeyPackage> MlsKeyPackages => Set<MlsKeyPackage>();
+    public DbSet<MlsMember> MlsMembers => Set<MlsMember>();
+    public DbSet<MlsCommit> MlsCommits => Set<MlsCommit>();
+    public DbSet<MlsWelcome> MlsWelcomes => Set<MlsWelcome>();
+    public DbSet<MlsWelcomeTarget> MlsWelcomeTargets => Set<MlsWelcomeTarget>();
 
     protected override void OnModelCreating(ModelBuilder mb)
     {
@@ -278,6 +284,68 @@ public class MimirDbContext : DbContext
             e.HasOne<CryptoDevice>().WithMany().HasForeignKey(x => x.DeviceId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(x => new { x.DeviceId, x.KeyId }).IsUnique();
             e.HasIndex(x => new { x.DeviceId, x.CreatedAt });
+        });
+
+        mb.Entity<MlsGroup>(e =>
+        {
+            e.ToTable("mls_groups");
+            e.HasKey(x => x.ConversationId);
+            e.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
+            e.HasOne<Conversation>().WithOne().HasForeignKey<MlsGroup>(x => x.ConversationId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        mb.Entity<MlsKeyPackage>(e =>
+        {
+            e.ToTable("mls_key_packages");
+            e.HasKey(x => x.Seq);
+            e.Property(x => x.Seq).UseIdentityAlwaysColumn();
+            e.Property(x => x.PackageId).HasMaxLength(100).IsRequired();
+            e.Property(x => x.Content).IsRequired();
+            e.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
+            e.HasIndex(x => new { x.DeviceId, x.PackageId }).IsUnique();
+            e.HasOne<CryptoDevice>().WithMany().HasForeignKey(x => x.DeviceId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        mb.Entity<MlsMember>(e =>
+        {
+            e.ToTable("mls_members");
+            e.HasKey(x => new { x.ConversationId, x.Curve25519Key });
+            e.Property(x => x.Curve25519Key).HasMaxLength(44);
+            e.HasIndex(x => x.DeviceId);
+            e.HasOne<MlsGroup>().WithMany().HasForeignKey(x => x.ConversationId).OnDelete(DeleteBehavior.Cascade);
+            // Cihaz silinince satır kalır: anahtarı ağaçtan çıkarılana kadar grup beklemelidir.
+            e.HasOne<CryptoDevice>().WithMany().HasForeignKey(x => x.DeviceId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        mb.Entity<MlsCommit>(e =>
+        {
+            e.ToTable("mls_commits");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.SenderCurve25519).HasMaxLength(44).IsRequired();
+            e.Property(x => x.Content).IsRequired();
+            e.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
+            e.HasIndex(x => new { x.ConversationId, x.Generation, x.Epoch }).IsUnique();
+            e.HasIndex(x => x.CreatedAt);
+            e.HasOne<MlsGroup>().WithMany().HasForeignKey(x => x.ConversationId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        mb.Entity<MlsWelcome>(e =>
+        {
+            e.ToTable("mls_welcomes");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Content).IsRequired();
+            e.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
+            e.HasIndex(x => x.ConversationId);
+            e.HasOne<MlsGroup>().WithMany().HasForeignKey(x => x.ConversationId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        mb.Entity<MlsWelcomeTarget>(e =>
+        {
+            e.ToTable("mls_welcome_targets");
+            e.HasKey(x => new { x.WelcomeId, x.DeviceId });
+            e.HasIndex(x => x.DeviceId);
+            e.HasOne<MlsWelcome>().WithMany().HasForeignKey(x => x.WelcomeId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<CryptoDevice>().WithMany().HasForeignKey(x => x.DeviceId).OnDelete(DeleteBehavior.Cascade);
         });
     }
 }
