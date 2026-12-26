@@ -82,8 +82,8 @@ class GroupCallEngineTest {
         val calls = ArrayList<String>()
         var fails = false
         var starts: suspend () -> Boolean = { true }
-        var muted = false
-        var deaf = false
+        var quiet = false
+        var deafened = false
         var closed = false
 
         override fun link(onState: (LinkState) -> Unit) = Link(onState).also {
@@ -97,8 +97,8 @@ class GroupCallEngineTest {
         }
 
         override fun stop(source: Source) { calls += "stop $source" }
-        override fun setMuted(muted: Boolean) { this.muted = muted }
-        override fun setDeaf(deaf: Boolean) { this.deaf = deaf }
+        override fun setMuted(muted: Boolean) { quiet = muted }
+        override fun setDeaf(deaf: Boolean) { deafened = deaf }
         override suspend fun ownLevel() = 0.0
         override fun close() { closed = true }
     }
@@ -287,7 +287,7 @@ class GroupCallEngineTest {
         assertFalse(engine.state.value.joining)
         assertEquals(2, cores.size)
         assertNotEquals(cores[0].session, cores[1].session)
-        assertTrue(cores[1].muted && media.muted)
+        assertTrue(cores[1].muted && media.quiet)
         assertEquals("s2", engine.session)
         assertTrue(cores[1].events.none { it is CallEvent.Link })
     }
@@ -307,19 +307,19 @@ class GroupCallEngineTest {
         val engine = joined()
         engine.setHeld(true)
         runCurrent()
-        assertTrue(media.muted && media.deaf)
+        assertTrue(media.quiet && media.deafened)
         assertEquals(CallEvent.SetMuted(true), last<CallEvent.SetMuted>())
         assertFalse(engine.state.value.muted)
         engine.setHeld(false)
         runCurrent()
-        assertFalse(media.muted || media.deaf)
+        assertFalse(media.quiet || media.deafened)
 
         engine.setMuted(true)
         engine.setHeld(true)
         engine.setHeld(false)
         runCurrent()
-        assertTrue(media.muted)
-        assertFalse(media.deaf)
+        assertTrue(media.quiet)
+        assertFalse(media.deafened)
     }
 
     @Test
