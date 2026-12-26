@@ -8,6 +8,7 @@ final class Session: ObservableObject {
             RoomHost.shared.bind(core: opened, userId: me.id)
             GroupCalls.shared.bind(core: opened, userId: me.id)
             Push.shared.bind(core: opened)
+            Avatars.shared.bind(core: opened)
         }
     }
     @Published private(set) var isRestoring = true
@@ -71,6 +72,7 @@ final class Session: ObservableObject {
         await GroupCalls.shared.signOut()
         RoomHost.shared.signOut()
         await Push.shared.signOut()
+        Avatars.shared.forget()
         try await core.run("logout")
         me = nil
         blocked = []
@@ -91,6 +93,7 @@ final class Session: ObservableObject {
             isOutdated = false
             RoomHost.shared.online()
             Push.shared.send()
+            Task { await Avatars.shared.load() }
             GroupCalls.shared.online()
         case .upgradeRequired: isOutdated = true
         case .offline(let message): offline = message
@@ -98,12 +101,15 @@ final class Session: ObservableObject {
             me = nil
             RoomHost.shared.signOut()
             Push.shared.forget()
+            Avatars.shared.forget()
             Task { await GroupCalls.shared.signOut() }
         case .room(let event): RoomHost.shared.receive(event)
         case .call(let event):
             GroupCalls.shared.receive(event)
             RoomHost.shared.receive(event)
-        case .friends: revision += 1
+        case .friends:
+            revision += 1
+            Task { await Avatars.shared.load() }
         case .changed(let waiting):
             blocked.formUnion(waiting)
             revision += 1

@@ -192,6 +192,8 @@ async function enter() {
   await voice.resume();
   renderList();
   loadPeople();
+  await loadPhotos(false);
+  loadPhotos();
 }
 
 // ───── Sol liste ─────
@@ -202,6 +204,50 @@ async function loadPeople() {
     renderList();
     if (state.open) renderMessages();
   } catch { /* Bağlantı yokken sohbetler yine açılır; kişiler sonraki bağlantıda gelir. */ }
+}
+
+async function loadPhotos(refresh = true) {
+  try {
+    showPhotos(await call('avatars', { refresh }));
+    renderList();
+    room.renderCall();
+  } catch { /* Fotoğrafsız da çalışır; sonraki bağlantıda yeniden denenir. */ }
+}
+
+/** Seçilen resmin ortasından küçük bir kare; özgün dosya bilgisayardan çıkmaz. */
+async function smallPhoto(file) {
+  const image = await createImageBitmap(file).catch(() => { throw 'Bu dosya bir resim olarak açılamadı.'; });
+  const side = Math.min(image.width, image.height);
+  const canvas = el('canvas', { width: 256, height: 256 });
+  const paint = canvas.getContext('2d');
+  paint.imageSmoothingQuality = 'high';
+  // JPEG saydamlık taşımaz; zemin verilmezse saydam yerler siyah çıkar.
+  paint.fillStyle = '#fff';
+  paint.fillRect(0, 0, 256, 256);
+  paint.drawImage(image, (image.width - side) / 2, (image.height - side) / 2, side, side, 0, 0, 256, 256);
+  image.close();
+  return canvas.toDataURL('image/jpeg', .85).split(',')[1];
+}
+
+/** Kendi adın ve fotoğrafın. */
+function profile(name) {
+  const error = el('p', { className: 'error' });
+  const save = async (work) => {
+    error.textContent = '';
+    try { await work(); } catch (e) { error.textContent = message(e); return; }
+    await loadPhotos();
+    node.replaceWith(profile(name));
+  };
+  const file = el('input', { type: 'file', accept: 'image/*', hidden: true, on: {
+    change: () => file.files[0] && save(async () => call('setAvatar', { jpeg: await smallPhoto(file.files[0]) })),
+  } });
+  const picture = avatar(name);
+  picture.ariaHidden = 'true';
+  const node = el('div', { className: 'profile' }, picture, el('div', {},
+    el('strong', { textContent: name }), file,
+    el('button', { textContent: photos.has(name) ? 'Fotoğrafı değiştir' : 'Fotoğraf seç', on: { click: () => file.click() } }),
+    photos.has(name) ? el('button', { textContent: 'Kaldır', on: { click: () => save(() => call('removeAvatar')) } }) : null, error));
+  return node;
 }
 
 function renderList() {
@@ -226,15 +272,16 @@ function renderList() {
 }
 
 /** Satırdaki resim; adı yanında yazdığı için ekran okuyucuya söylenmez. */
-function face(name, room) {
-  const node = room ? el('span', { className: 'avatar' }, icon('kuyu')) : avatar(name);
+function face(name, room, group) {
+  // Birinin adını taşıyan grup onun fotoğrafıyla görünmez.
+  const node = room ? el('span', { className: 'avatar' }, icon('kuyu')) : group ? avatar(name, null, null) : avatar(name);
   node.ariaHidden = 'true';
   return node;
 }
 
 function chatRow(c) {
   const row = el('button', { className: 'row', on: { click: () => openChat(c.id) } },
-    face(c.title, c.pomodoro),
+    face(c.title, c.pomodoro, !c.peer),
     el('strong', { textContent: c.title }),
     el('time', { textContent: c.lastAtMs ? (day(c.lastAtMs) === 'Bugün' ? time(c.lastAtMs) : day(c.lastAtMs)) : '' }),
     el('span', { className: 'last', }, ...(state.calls.get(c.id)?.length
@@ -655,7 +702,9 @@ $('open-account').addEventListener('click', async () => {
     try { await call(command, args); } catch (e) { return notice('İşlem yapılamadı', message(e)); }
     $('open-account').click();
   };
-  sheet(me.username,
+  sheet('Profil',
+    profile(me.username),
+    el('p', { className: 'quiet', textContent: 'Fotoğrafını arkadaşların ve aynı gruptakiler görür. Mesajların gibi şifreli değildir, sunucuda durur.' }),
     me.friendKey ? el('p', { textContent: 'Arkadaşlık anahtarın. Seni eklemek isteyene bunu ver:' }) : null,
     me.friendKey ? el('div', { className: 'code', textContent: me.friendKey }) : null,
     el('h3', { textContent: 'Cihazların' }),
@@ -801,10 +850,10 @@ listen('update', async ({ payload }) => {
   voice.update(payload);
   room.update(payload);
   switch (payload.type) {
-    case 'online': $('net').textContent = ''; loadPeople(); break;
+    case 'online': $('net').textContent = ''; loadPeople(); loadPhotos(); break;
     case 'offline': $('net').textContent = 'Bağlanılıyor…'; $('net').title = payload.message; break;
     case 'signedOut': location.reload(); break;
-    case 'friends': loadPeople(); break;
+    case 'friends': loadPeople(); loadPhotos(); break;
     case 'call':
       state.calls.set(payload.state.conversationId, payload.state.participants);
       renderCall();

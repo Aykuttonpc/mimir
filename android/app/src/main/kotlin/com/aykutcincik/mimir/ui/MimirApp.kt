@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.aykutcincik.mimir.Apis
+import com.aykutcincik.mimir.Avatars
 import com.aykutcincik.mimir.call.CallManager
 import com.aykutcincik.mimir.call.CallWatch
 import com.aykutcincik.mimir.call.group.GroupCalls
@@ -178,6 +179,7 @@ fun MimirApp() {
             TokenKeeper.clear(ctx)
             GroupCalls.signOut()
             RoomHost.signOut()
+            Avatars.signOut()
             E2ee.close()
             screen = Screen.Login
         }
@@ -288,6 +290,10 @@ private fun AuthedScaffold(
         }
     }
     LaunchedEffect(state.accessToken) {
+        Avatars.bind(ctx, state.accessToken, state.userId)
+        Avatars.refresh()
+    }
+    LaunchedEffect(state.accessToken) {
         // Hub açılmadan hazır olmalı; yoksa ilk gelen arama çözülemez.
         E2ee.attach(ctx.applicationContext, state.accessToken, state.userId)
         CallManager.bind(ctx, realtime, state.userId, state.accessToken)
@@ -301,6 +307,7 @@ private fun AuthedScaffold(
     LaunchedEffect(state.accessToken) {
         realtime.events.collect { ev ->
             if (ev is RealtimeClient.RealtimeEvent.Connected) {
+                launch { Avatars.refresh() }
                 E2ee.sync(ctx.applicationContext, state.accessToken, state.userId)
                 MessageBox.sync(ctx.applicationContext, state.accessToken, state.userId)
             }

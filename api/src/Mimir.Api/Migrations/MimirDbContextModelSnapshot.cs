@@ -915,6 +915,23 @@ namespace Mimir.Api.Migrations
                     b.ToTable("users", (string)null);
                 });
 
+            modelBuilder.Entity("Mimir.Api.Domain.UserAvatar", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("Jpeg")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<Guid>("Version")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("user_avatars", (string)null);
+                });
+
             modelBuilder.Entity("Mimir.Api.Domain.UserDeviceToken", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1110,6 +1127,15 @@ namespace Mimir.Api.Migrations
                     b.HasOne("Mimir.Api.Domain.PomodoroRoom", null)
                         .WithMany()
                         .HasForeignKey("ConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Mimir.Api.Domain.UserAvatar", b =>
+                {
+                    b.HasOne("Mimir.Api.Domain.User", null)
+                        .WithOne()
+                        .HasForeignKey("Mimir.Api.Domain.UserAvatar", "UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

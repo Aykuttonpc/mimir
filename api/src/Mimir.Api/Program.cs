@@ -157,6 +157,7 @@ builder.Services.AddRateLimiter(opts =>
     opts.AddPolicy("friend-request",       ctx => ByIp(ctx, 5,  TimeSpan.FromMinutes(1)));
     opts.AddPolicy("friend-code-create",   ctx => ByUser(ctx, 20, TimeSpan.FromMinutes(1)));
     opts.AddPolicy("friend-code-redeem",   ctx => ByUser(ctx, 10, TimeSpan.FromMinutes(1)));
+    opts.AddPolicy("avatar",               ctx => ByUser(ctx, 10, TimeSpan.FromMinutes(1)));
     opts.AddPolicy("room-cheer",           ctx => ByUser(ctx, 60, TimeSpan.FromMinutes(1)));
     // Yedi kişiye durum ve istenen görüntü boyutu ayrı ayrı şifrelenip gönderilir.
     opts.AddPolicy("call-signal",          ctx => ByUser(ctx, 300, TimeSpan.FromMinutes(1)));

@@ -8,6 +8,7 @@ public class MimirDbContext : DbContext
     public MimirDbContext(DbContextOptions<MimirDbContext> options) : base(options) { }
 
     public DbSet<User> Users => Set<User>();
+    public DbSet<UserAvatar> UserAvatars => Set<UserAvatar>();
     public DbSet<Invitation> Invitations => Set<Invitation>();
     public DbSet<OtpCode> OtpCodes => Set<OtpCode>();
     public DbSet<AdminApproval> AdminApprovals => Set<AdminApproval>();
@@ -56,6 +57,14 @@ public class MimirDbContext : DbContext
             e.HasIndex(x => x.Username).IsUnique();
             e.HasIndex(x => x.Email).IsUnique();
             e.HasIndex(x => x.FriendKey).IsUnique();
+        });
+
+        mb.Entity<UserAvatar>(e =>
+        {
+            e.ToTable("user_avatars");
+            e.HasKey(x => x.UserId);
+            e.Property(x => x.UserId).ValueGeneratedNever();
+            e.HasOne<User>().WithOne().HasForeignKey<UserAvatar>(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
         mb.Entity<Invitation>(e =>

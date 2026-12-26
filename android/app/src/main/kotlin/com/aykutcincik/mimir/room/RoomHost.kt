@@ -14,6 +14,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.aykutcincik.mimir.Apis
+import com.aykutcincik.mimir.Avatars
 import com.aykutcincik.mimir.call.group.GroupCallEngine
 import com.aykutcincik.mimir.call.group.GroupCalls
 import com.aykutcincik.mimir.crypto.MessageBox
@@ -251,6 +252,10 @@ object RoomHost {
         val conversation = args.optString("conversationId")
         return when (command) {
             "room" -> room(conversation, args.getString("action"), args.optJSONObject("value"))
+            "avatars" -> {
+                Avatars.refresh()
+                JSONArray(Avatars.photos.map { (name, photo) -> JSONObject().put("username", name).put("jpeg", photo.jpeg) }).toString()
+            }
             "groupCall" -> send("GET", "api/groups/$conversation/call")
             else -> throw RoomError("Bilinmeyen istek: $command")
         }

@@ -151,12 +151,12 @@ public sealed class TestServer : IObserver<DiagnosticListener>, IObserver<KeyVal
     public async Task<(int Status, JsonElement Body)> CallAsync(User user, HttpMethod method, string path, object? body = null)
     {
         var jwt = await InScopeAsync(s => Task.FromResult(s.GetRequiredService<IJwtService>().IssueAccessToken(user).Value));
-        using var request = new HttpRequestMessage(method, "api/pomodoro/" + path);
+        using var request = new HttpRequestMessage(method, path.StartsWith("api/") ? path : "api/pomodoro/" + path);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
         if (body is not null) request.Content = JsonContent.Create(body);
         using var reply = await _http.SendAsync(request);
         var text = await reply.Content.ReadAsStringAsync();
-        return ((int)reply.StatusCode, text.StartsWith('{') ? JsonDocument.Parse(text).RootElement : default);
+        return ((int)reply.StatusCode, text is ['{' or '[', ..] ? JsonDocument.Parse(text).RootElement : default);
     }
 
     void IObserver<DiagnosticListener>.OnNext(DiagnosticListener listener)

@@ -26,6 +26,7 @@ const DIRECTORY_TTL: Duration = Duration::from_secs(60);
 const MAX_TEXT: usize = 4_000;
 const PAGE: usize = 100;
 const FALLBACK_AT: &str = "fallback_at";
+const AVATARS: &str = "avatars";
 const FALLBACK_MAX_AGE_MS: i64 = 7 * 24 * 60 * 60 * 1_000;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -117,6 +118,17 @@ pub struct Friend {
     pub user_id: String,
     pub username: String,
     pub is_online: bool,
+}
+
+/// Profil fotoğrafı; resim base64 JPEG'dir.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Avatar {
+    pub user_id: String,
+    pub username: String,
+    pub version: String,
+    #[serde(default)]
+    pub jpeg: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -827,6 +839,41 @@ impl Client {
     }
 
     /// Telefonun bildirim adresini bu hesaba bağlar.
+    /// `refresh` yokken yalnızca saklananlar döner; ekran bağlantıyı beklemeden dolar.
+    pub fn avatars(&self, refresh: bool) -> Result<Vec<Avatar>> {
+        // Okunamayan önbellek yok sayılır, yenisi indirilir.
+        let known: Vec<Avatar> = self.store.get(AVATARS).ok().flatten().unwrap_or_default();
+        if !refresh {
+            return Ok(known);
+        }
+        let mut now: Vec<Avatar> = self.api.call("GET", "api/avatars", None)?;
+        for a in &mut now {
+            a.jpeg = match known.iter().find(|k| k.user_id == a.user_id && k.version == a.version) {
+                Some(k) => k.jpeg.clone(),
+                None => match self.api.call::<Value>("GET", &format!("api/avatars/{}", a.user_id), None) {
+                    Ok(image) => image["jpeg"].as_str().unwrap_or_default().to_owned(),
+                    // Listeyle indirme arasında silinmiş olabilir.
+                    Err(Error::Refused(404, _)) => String::new(),
+                    Err(e) => return Err(e),
+                },
+            };
+        }
+        now.retain(|a| !a.jpeg.is_empty());
+        // Bu sırada çıkış yapıldıysa silinen depoya yeniden yazılmaz.
+        let _guard = self.lock();
+        self.session()?;
+        self.store.put(AVATARS, &now)?;
+        Ok(now)
+    }
+
+    pub fn set_avatar(&self, jpeg: &str) -> Result<()> {
+        self.api.send("PUT", "api/avatars/me", Some(json!({ "jpeg": jpeg }))).map(|_| ())
+    }
+
+    pub fn remove_avatar(&self) -> Result<()> {
+        self.api.send("DELETE", "api/avatars/me", None).map(|_| ())
+    }
+
     pub fn register_push(&self, token: &str, platform: &str) -> Result<()> {
         self.api.send("POST", "api/me/devices", Some(json!({ "fcmToken": token, "platform": platform }))).map(|_| ())
     }

@@ -583,3 +583,21 @@ fn grup_yonetimi() {
     cem.change_password("yeni-parola-1", &old).unwrap();
     cem.refresh_conversations().unwrap();
 }
+
+#[test]
+#[ignore = "çalışan bir sunucu ister"]
+fn profil_fotografi() {
+    const JPEG: &str = "/9j/4AAHSkZJRgD/wAALCABAAEABAREA/9oACAEBAAA/AAECA//Z";
+    // cem ile burak'ın arkadaşlığını başka bir sınama bitiriyor.
+    let ayse = shared("ayse");
+    let burak = shared("burak");
+    burak.open_direct(&id(&ayse)).unwrap();
+    let seen = |refresh| burak.avatars(refresh).unwrap().into_iter().find(|a| a.username == "ayse");
+
+    ayse.set_avatar(JPEG).unwrap();
+    assert_eq!(seen(true).unwrap().jpeg, JPEG);
+    assert_eq!(seen(false).unwrap().jpeg, JPEG, "indirilen fotoğraf saklanmadı");
+    assert!(ayse.set_avatar("AAAA").is_err());
+    ayse.remove_avatar().unwrap();
+    assert!(seen(true).is_none() && seen(false).is_none());
+}

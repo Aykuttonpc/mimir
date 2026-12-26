@@ -428,3 +428,15 @@ sealed class ApiResult<out T> {
     data class Error(val code: Int, val errorKey: String? = null, val message: String? = null) : ApiResult<Nothing>()
     data class Failure(val cause: Throwable) : ApiResult<Nothing>()
 }
+
+// ─────────── Profil fotoğrafı ───────────
+
+@Serializable
+data class AvatarRef(val userId: String, val username: String, val version: String)
+
+/** [jpeg] base64'tür. */
+@Serializable
+data class AvatarImageDto(val version: String, val jpeg: String)
+
+@Serializable
+data class SetAvatarRequest(val jpeg: String)

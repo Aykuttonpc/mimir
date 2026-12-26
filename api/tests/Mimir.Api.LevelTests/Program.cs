@@ -8,7 +8,7 @@ var failed = 0;
 try
 {
     await server.StartAsync();
-    var tests = new[] { typeof(LevelTests), typeof(AccountTests), typeof(PushTests) }
+    var tests = new[] { typeof(LevelTests), typeof(AccountTests), typeof(PushTests), typeof(AvatarTests) }
         .SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
         .Where(m => m.ReturnType == typeof(Task) && (args.Length == 0 || args.Any(a => m.Name.Contains(a, StringComparison.OrdinalIgnoreCase))));
     foreach (var test in tests)
