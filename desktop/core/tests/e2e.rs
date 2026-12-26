@@ -382,6 +382,7 @@ fn grup_aramasi() {
     ayse.join_call(&group, first).unwrap();
     wait(&|u| matches!(u, Update::Notice { kind, .. } if kind == "call"));
     assert!(ayse.signal_call(&group, first, &id(&burak), second, &offer).is_err(), "karşı taraf aramada değil");
+    assert!(burak.join_call(&group, first).is_err(), "başkasının oturum kimliği alınamaz");
     let state = burak.join_call(&group, second).unwrap();
     assert_eq!(state["participants"].as_array().unwrap().len(), 2);
 
@@ -394,6 +395,10 @@ fn grup_aramasi() {
 
     burak.beat_call(&group, second, true, false, false).unwrap();
     assert_eq!(ayse.group_call(&group).unwrap()["participants"][1]["muted"], true);
+    ayse.beat_call(&group, first, false, false, true).unwrap();
+    assert!(matches!(burak.beat_call(&group, second, true, true, true), Err(Error::Refused(409, _))));
+    let state = ayse.group_call(&group).unwrap();
+    assert_eq!((&state["participants"][1]["camera"], &state["participants"][1]["screen"]), (&json!(true), &json!(false)));
     burak.leave_call(&group, second).unwrap();
     assert_eq!(ayse.group_call(&group).unwrap()["participants"].as_array().unwrap().len(), 1);
     assert!(burak.beat_call(&group, second, false, false, false).is_err());

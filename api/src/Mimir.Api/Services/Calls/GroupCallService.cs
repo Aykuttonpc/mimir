@@ -32,6 +32,8 @@ public class GroupCallService(IHubContext<DmHub> hub, IServiceScopeFactory scope
         lock (_calls)
         {
             if (!_calls.TryGetValue(conversation, out var list)) _calls[conversation] = list = [];
+            // Başkasının oturum kimliğiyle girip ona giden sinyali üstüne çekmek olmaz.
+            if (list.Exists(e => e.Info.SessionId == session && e.Info.UserId != user)) return (null, false);
             opened = list.Count == 0;
             // Aynı kişi başka cihazdan girerse eskisinin yerini alır.
             list.RemoveAll(e => e.Info.UserId == user);
