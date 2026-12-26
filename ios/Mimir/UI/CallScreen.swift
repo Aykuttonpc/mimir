@@ -291,10 +291,7 @@ private struct TileBox: View {
                 VideoPane(track: track, mirror: tile.mirror)
             } else {
                 VStack(spacing: 6) {
-                    Text(tile.name.prefix(1).uppercased(with: Locale(identifier: "tr_TR")))
-                        .font(small ? .headline : .largeTitle)
-                        .frame(width: small ? 36 : 72, height: small ? 36 : 72)
-                        .background(Color.accentColor.opacity(0.25), in: Circle())
+                    AvatarView(name: tile.name, size: small ? 36 : 72)
                     if !small, let status = tile.status {
                         Text(status).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     }

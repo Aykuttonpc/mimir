@@ -61,12 +61,14 @@ private struct ConversationRow: View {
     let conversation: Conversation
 
     var body: some View {
-        HStack {
+        HStack(spacing: 12) {
+            if conversation.pomodoro {
+                Image("Kuyu").frame(width: 40, height: 40)
+            } else {
+                AvatarView(name: conversation.title, group: !conversation.direct)
+            }
             VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    if conversation.pomodoro { Image("Kuyu") }
-                    Text(conversation.title).font(.headline)
-                }
+                Text(conversation.title).font(.headline)
                 if let last = conversation.lastText {
                     Text(last)
                         .font(.subheadline)

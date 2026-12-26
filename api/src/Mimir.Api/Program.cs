@@ -80,6 +80,7 @@ builder.Services.AddAuthorization(opts =>
 builder.Services.AddSingleton<TokenGenerator>();
 builder.Services.AddSingleton<IPasswordHasher, BCryptPasswordHasher>();
 builder.Services.AddSingleton<IJwtService, JwtService>();
+builder.Services.AddSingleton<PasswordReset>();
 
 // Email: Smtp:Host varsa gerçek SMTP, yoksa console fallback (mock)
 var smtpHost = builder.Configuration["Smtp:Host"];
@@ -100,7 +101,9 @@ builder.Services.AddScoped<Mimir.Api.Services.Conversations.IConversationService
 builder.Services.AddScoped<Mimir.Api.Services.Conversations.GroupKeyService>();
 
 // FCM push (ADR-017) — signal-only. Singleton, eager-resolved aşağıda.
-builder.Services.AddSingleton<IPushDispatcher, FcmDispatcher>();
+builder.Services.AddSingleton<FcmDispatcher>();
+builder.Services.AddSingleton<ApnsDispatcher>();
+builder.Services.AddSingleton<IPushDispatcher, PushFanout>();
 
 // Presence tracker (Sprint #11) — in-memory, single-instance MVP. Multi-replica → Redis.
 builder.Services.AddSingleton<PresenceTracker>();
@@ -149,10 +152,13 @@ builder.Services.AddRateLimiter(opts =>
     opts.AddPolicy("auth-login",           ctx => ByIp(ctx, 10, TimeSpan.FromMinutes(1)));
     opts.AddPolicy("auth-verify",          ctx => ByIp(ctx, 30, TimeSpan.FromMinutes(1)));
     opts.AddPolicy("auth-change-password", ctx => ByIp(ctx, 5,  TimeSpan.FromMinutes(1)));
+    opts.AddPolicy("auth-forgot",          ctx => ByIp(ctx, 5,  TimeSpan.FromMinutes(1)));
+    opts.AddPolicy("auth-reset",           ctx => ByIp(ctx, 10, TimeSpan.FromMinutes(1)));
     opts.AddPolicy("admin-invite",         ctx => ByIp(ctx, 20, TimeSpan.FromMinutes(1)));
     opts.AddPolicy("friend-request",       ctx => ByIp(ctx, 5,  TimeSpan.FromMinutes(1)));
     opts.AddPolicy("friend-code-create",   ctx => ByUser(ctx, 20, TimeSpan.FromMinutes(1)));
     opts.AddPolicy("friend-code-redeem",   ctx => ByUser(ctx, 10, TimeSpan.FromMinutes(1)));
+    opts.AddPolicy("avatar",               ctx => ByUser(ctx, 10, TimeSpan.FromMinutes(1)));
     opts.AddPolicy("room-cheer",           ctx => ByUser(ctx, 60, TimeSpan.FromMinutes(1)));
     // Yedi kişiye durum ve istenen görüntü boyutu ayrı ayrı şifrelenip gönderilir.
     opts.AddPolicy("call-signal",          ctx => ByUser(ctx, 300, TimeSpan.FromMinutes(1)));

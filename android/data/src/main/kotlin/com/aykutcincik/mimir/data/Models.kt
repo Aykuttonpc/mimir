@@ -48,6 +48,23 @@ data class VerifyEmailResponse(
 )
 
 @Serializable
+data class ForgotPasswordRequest(
+    @SerialName("usernameOrEmail") val usernameOrEmail: String,
+)
+
+@Serializable
+data class ResetPasswordRequest(
+    @SerialName("usernameOrEmail") val usernameOrEmail: String,
+    @SerialName("code") val code: String,
+    @SerialName("newPassword") val newPassword: String,
+)
+
+@Serializable
+data class ResetPasswordResponse(
+    @SerialName("status") val status: String,
+)
+
+@Serializable
 data class ChangePasswordRequest(
     @SerialName("currentPassword") val currentPassword: String,
     @SerialName("newPassword") val newPassword: String,
@@ -411,3 +428,15 @@ sealed class ApiResult<out T> {
     data class Error(val code: Int, val errorKey: String? = null, val message: String? = null) : ApiResult<Nothing>()
     data class Failure(val cause: Throwable) : ApiResult<Nothing>()
 }
+
+// ─────────── Profil fotoğrafı ───────────
+
+@Serializable
+data class AvatarRef(val userId: String, val username: String, val version: String)
+
+/** [jpeg] base64'tür. */
+@Serializable
+data class AvatarImageDto(val version: String, val jpeg: String)
+
+@Serializable
+data class SetAvatarRequest(val jpeg: String)

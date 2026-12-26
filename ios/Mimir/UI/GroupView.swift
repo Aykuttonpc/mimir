@@ -83,6 +83,7 @@ struct GroupView: View {
 
     private func row(_ member: GroupMember) -> some View {
         HStack {
+            AvatarView(name: member.username, size: 32)
             Text(member.userId == session.me?.id ? "\(member.username) (sen)" : member.username)
             Spacer()
             if member.role != "Member" {

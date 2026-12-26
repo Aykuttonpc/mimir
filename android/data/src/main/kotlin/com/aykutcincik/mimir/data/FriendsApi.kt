@@ -11,6 +11,7 @@ import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.patch
 import io.ktor.client.request.post
+import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.http.ContentType
@@ -114,6 +115,26 @@ class FriendsApi(
         val r: HttpResponse = client.delete("api/friends/$userId")
         if (r.status == HttpStatusCode.NoContent || r.status.value in 200..299)
             ApiResult.Success(Unit) else ApiResult.Error(r.status.value)
+    }.getOrElse { ApiResult.Failure(it) }
+
+    // ─────────── Profil fotoğrafı ───────────
+
+    suspend fun avatars(): ApiResult<List<AvatarRef>> = runCatching {
+        parseResult<List<AvatarRef>>(client.get("api/avatars"))
+    }.getOrElse { ApiResult.Failure(it) }
+
+    suspend fun avatar(userId: String): ApiResult<AvatarImageDto> = runCatching {
+        parseResult<AvatarImageDto>(client.get("api/avatars/$userId"))
+    }.getOrElse { ApiResult.Failure(it) }
+
+    suspend fun setAvatar(jpeg: String): ApiResult<Unit> = runCatching {
+        val r: HttpResponse = client.put("api/avatars/me") { setBody(SetAvatarRequest(jpeg)) }
+        if (r.status.value in 200..299) ApiResult.Success(Unit) else ApiResult.Error(r.status.value)
+    }.getOrElse { ApiResult.Failure(it) }
+
+    suspend fun removeAvatar(): ApiResult<Unit> = runCatching {
+        val r: HttpResponse = client.delete("api/avatars/me")
+        if (r.status.value in 200..299) ApiResult.Success(Unit) else ApiResult.Error(r.status.value)
     }.getOrElse { ApiResult.Failure(it) }
 
     private suspend inline fun <reified Resp> parseResult(resp: HttpResponse): ApiResult<Resp> =
