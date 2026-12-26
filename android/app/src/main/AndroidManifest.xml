@@ -13,12 +13,17 @@
     <!-- Sprint #12: sesli arama -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
-    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />   <!-- bluetooth headset için -->
+    <!-- Android 11 ve öncesinde sesi Bluetooth kulaklığa vermek için; sonrasında gerekmiyor -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
-    <!-- Grup araması uygulama arkadayken sürsün -->
+    <!-- Wi-Fi'dan mobil ağa geçince arama yeniden bağlansın -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- Arama ve ekran paylaşımı uygulama arkadayken sürsün -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
 
     <!-- Görüntülü arama; kamerasız cihaza da kurulabilsin -->
     <uses-permission android:name="android.permission.CAMERA" />
@@ -36,6 +41,8 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection"
+            android:supportsPictureInPicture="true"
             android:theme="@style/Theme.Mimir.Starting">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -55,9 +62,9 @@
         </provider>
 
         <service
-            android:name=".room.CallService"
+            android:name=".call.CallService"
             android:exported="false"
-            android:foregroundServiceType="microphone" />
+            android:foregroundServiceType="microphone|mediaProjection" />
 
         <!-- ADR-017: FCM service. onMessageReceived burada handle edilir. -->
         <service

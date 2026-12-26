@@ -7,7 +7,7 @@ const call = (command, args = {}) => invoke('call', { command, args });
 
 const state = {
   me: null, conversations: [], friends: [], requests: [],
-  open: null, messages: [], editing: null, blocked: new Set(), trust: null, tab: 'room', calls: new Map(),
+  open: null, members: new Map(), messages: [], editing: null, blocked: new Set(), trust: null, tab: 'room', calls: new Map(),
 };
 
 const time = (ms) => new Date(ms).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
@@ -25,8 +25,19 @@ function show(view) {
   for (const id of ['problem', 'update', 'login', 'app']) $(id).hidden = id !== view;
 }
 
-const host = { call, get me() { return state.me; } };
-const voice = new GroupCall(host, () => renderCall());
+const host = {
+  call,
+  chime: (focus) => invoke('chime', { focus }),
+  get me() { return state.me; },
+  title: (id) => state.conversations.find((c) => c.id === id)?.title ?? '',
+  sheet: (title, ...children) => sheet(title, ...children),
+  closeSheet: () => $('sheet').close(),
+};
+const voice = new VoiceCall(host, invoke, () => renderCall());
+$('in-call').append(voice.card);
+$('sharing').replaceWith(Object.assign(voice.sharing, { id: 'sharing', hidden: true }));
+$('call-stage').replaceWith(voice.stage);
+document.body.append(voice.said);
 const room = new PomodoroRoom($('room'), host, voice);
 
 // ───── Zorunlu güncelleme ─────
@@ -119,6 +130,7 @@ $('problem-reset').addEventListener('click', () => {
 async function enter() {
   show('app');
   state.conversations = await call('conversations');
+  await voice.resume();
   renderList();
   loadPeople();
 }
@@ -208,6 +220,7 @@ async function openChat(id) {
   if (state.open?.id !== id) { $('draft').value = ''; stopEditing(); }
   state.open = chat;
   state.trust = null;
+  $('chat-info').hidden = chat.direct;
   $('empty').hidden = true;
   $('open-chat').hidden = false;
   $('chat-title').textContent = chat.title;
@@ -220,7 +233,39 @@ async function openChat(id) {
   if (!chat.direct) {
     const reply = await call('groupCall', { conversationId: id }).catch(() => null);
     if (reply) { state.calls.set(id, reply.participants); renderCall(); renderList(); }
+    loadMembers(id);
   }
+}
+
+/** Arkadaşın olmayan üyelerin adı yalnızca grubun ayrıntısında yazar. */
+async function loadMembers(id) {
+  const group = await call('group', { conversationId: id }).catch(() => null);
+  if (!group) return;
+  for (const m of group.members) state.members.set(m.userId, m.username);
+  if (state.open?.id === id) renderMessages();
+}
+
+/** Açık sohbet listeden düştüyse (silindi, çıkarıldın) kapanır; adı değiştiyse yenilenir. */
+function followOpen() {
+  const calling = voice.active?.conversationId;
+  if (calling && !state.conversations.some((c) => c.id === calling)) voice.leave();
+  if (!state.open) return;
+  const chat = state.conversations.find((c) => c.id === state.open.id);
+  if (chat) {
+    if (chat.title !== state.open.title || chat.memberCount !== state.open.memberCount) {
+      if (!chat.direct) loadMembers(chat.id);
+    }
+    state.open = chat;
+    $('chat-title').textContent = chat.title;
+    return;
+  }
+  stopEditing();
+  room.close();
+  state.open = null;
+  state.messages = [];
+  $('open-chat').hidden = true;
+  $('empty').hidden = false;
+  renderCall();
 }
 
 function selectTab(tab) {
@@ -243,17 +288,10 @@ function renderCall() {
   const inRoom = !$('room').hidden;
   if (inRoom) room.renderCall();
   $('call-slot').hidden = !chat || chat.direct || inRoom;
-  if (!$('call-slot').hidden) {
-    $('call-slot').replaceChildren(callBar(voice, state.calls.get(chat.id) ?? [], chat.id, chat.title, (text) => { $('chat-error').textContent = text; }));
-  }
+  if (!$('call-slot').hidden) mount($('call-slot'), callBar(voice, state.calls.get(chat.id) ?? [], chat.id, chat.title));
+  voice.render(chat?.id === voice.active?.conversationId);
   // Başka sohbete geçince de arama elinin altında kalsın.
-  const active = voice.active;
-  $('in-call').hidden = !active;
-  if (active) {
-    $('in-call').replaceChildren(el('strong', { textContent: `Aramadasın: ${active.title}` }), el('div', { className: 'pair' },
-      micButton(voice),
-      el('button', { className: 'danger', textContent: 'Ayrıl', on: { click: () => voice.leave() } })));
-  }
+  $('in-call').hidden = !voice.active && !voice.cardNote.textContent;
 }
 
 async function loadMessages(toEnd = false) {
@@ -311,7 +349,7 @@ function renderMessages() {
 }
 
 function bubble(m, named, first) {
-  const name = state.friends.find((f) => f.userId === m.sender)?.username ?? 'Grup üyesi';
+  const name = state.friends.find((f) => f.userId === m.sender)?.username ?? state.members.get(m.sender) ?? 'Grup üyesi';
   const status = m.status === 'sending' ? 'gönderiliyor' : m.status === 'failed' ? 'gönderilemedi' : time(m.createdAtMs);
   const act = (label, run) => el('button', { className: 'link', textContent: label, on: { click: run } });
   const acts = !m.mine ? [] : m.status === 'failed'
@@ -337,6 +375,7 @@ async function attempt(work) {
   } finally {
     await loadMessages();
     state.conversations = await call('conversations');
+    followOpen();
     renderList();
   }
 }
@@ -450,7 +489,104 @@ async function securitySheet() {
 const device = (d, note, ...buttons) => el('div', { className: 'device' },
   el('div', { textContent: d.label }, el('small', { textContent: note })), ...buttons);
 
+// ───── Grup bilgisi ─────
+
+$('chat-info').addEventListener('click', () => groupSheet());
+
+const ROLES = { Owner: 'Grubun sahibi', Admin: 'Yönetici', Member: 'Üye' };
+
+async function groupSheet() {
+  const chat = state.open;
+  let group;
+  try { group = await call('group', { conversationId: chat.id }); } catch (e) { return notice('Grup bilgisi alınamadı', message(e)); }
+  const mine = group.members.find((m) => m.userId === state.me.id)?.role;
+  const manages = mine === 'Owner' || mine === 'Admin';
+  const refresh = async () => {
+    state.conversations = await call('conversations');
+    followOpen();
+    renderList();
+  };
+  const run = (command, args = {}) => async () => {
+    try {
+      await call(command, { conversationId: chat.id, ...args });
+    } catch (e) { return notice('İşlem yapılamadı', message(e)); }
+    await refresh();
+    if (state.open?.id === chat.id) groupSheet();
+  };
+  const row = (name, note, ...buttons) => el('div', { className: 'device' },
+    el('div', { textContent: name }, el('small', { textContent: note })), ...buttons);
+
+  const name = el('input', { value: group.name ?? '', ariaLabel: 'Grubun adı', maxLength: 100, required: true });
+  const rename = el('form', {
+    className: 'invite', on: { submit: (event) => { event.preventDefault(); if (name.value.trim()) run('renameGroup', { name: name.value.trim() })(); } },
+  }, name, el('button', { textContent: 'Adı kaydet' }));
+  const inside = new Set(group.members.map((m) => m.userId));
+  const others = state.friends.filter((f) => !inside.has(f.userId));
+  const alone = group.members.length === 1;
+
+  sheet(group.name ?? 'Grup',
+    manages ? rename : null,
+    el('h3', { textContent: `Üyeler (${group.members.length})` }),
+    ...group.members.map((m) => row(m.userId === state.me.id ? `${m.username} (sen)` : m.username, ROLES[m.role] ?? m.role,
+      manages && m.role !== 'Owner' && m.userId !== state.me.id ? el('button', {
+        className: 'danger', textContent: 'Çıkar',
+        on: { click: () => confirmSheet('Üyeyi çıkar', `${m.username} gruptan çıkarılır ve yeni mesajları göremez.`, 'Çıkar', run('removeMember', { userId: m.userId })) },
+      }) : null)),
+    manages && others.length ? el('h3', { textContent: 'Üye ekle' }) : null,
+    ...(manages ? others.map((f) => row(f.username, 'Arkadaşın', el('button', { textContent: 'Ekle', on: { click: run('addMember', { userId: f.userId }) } }))) : []),
+    actions(
+      alone ? null : el('button', {
+        className: 'danger', textContent: 'Gruptan çık',
+        on: { click: () => confirmSheet('Gruptan çık', mine === 'Owner'
+          ? 'Grup diğerleriyle sürer, sahipliği başka bir üyeye geçer. Bu gruptaki mesajlar senin cihazlarından silinir.'
+          : 'Bu gruptaki mesajlar senin cihazlarından silinir.', 'Çık', run('leaveGroup')) },
+      }),
+      mine === 'Owner' ? el('button', {
+        className: 'danger', textContent: 'Grubu sil',
+        on: { click: () => confirmSheet('Grubu sil', `“${group.name}” ve bütün mesajları herkes için silinir. Geri alınamaz.`, 'Herkes için sil', run('deleteGroup')) },
+      }) : null));
+}
+
 // ───── Hesap ─────
+
+function passwordSheet() {
+  const field = (label, autocomplete) => el('input', { type: 'password', placeholder: label, ariaLabel: label, autocomplete, required: true, maxLength: 72 });
+  const current = field('Şu anki parolan', 'current-password');
+  const next = field('Yeni parola (en az 8 karakter)', 'new-password');
+  const again = field('Yeni parola, tekrar', 'new-password');
+  next.minLength = 8;
+  const error = el('p', { className: 'error' });
+  const go = el('button', { className: 'primary', textContent: 'Değiştir' });
+  go.setAttribute('form', 'password-form');
+  const form = el('form', {
+    id: 'password-form', className: 'invite', on: {
+      submit: async (event) => {
+        event.preventDefault();
+        if (next.value !== again.value) { error.textContent = 'Yeni parolalar aynı değil.'; return; }
+        go.disabled = true;
+        try {
+          await call('changePassword', { current: current.value, new: next.value });
+          notice('Parola değişti', 'Diğer cihazların yeni parolayla yeniden giriş yapmalı.');
+        } catch (e) { error.textContent = message(e); } finally { go.disabled = false; }
+      },
+    },
+  }, current, next, again, error);
+  sheet('Parola değiştir', form, actions(go));
+  current.focus();
+}
+
+function friendsSheet() {
+  sheet('Arkadaşların',
+    state.friends.length ? null : el('p', { className: 'quiet', textContent: 'Henüz arkadaşın yok.' }),
+    ...state.friends.map((f) => el('div', { className: 'device' }, el('div', { textContent: f.username }), el('button', {
+      className: 'danger', textContent: 'Çıkar',
+      on: { click: () => confirmSheet('Arkadaşlıktan çıkar', `${f.username} listenden çıkar. Var olan sohbetiniz durur; yeni grup kurarken onu ekleyemezsin.`, 'Çıkar', async () => {
+        await call('removeFriend', { userId: f.userId });
+        await loadPeople();
+        friendsSheet();
+      }) },
+    }))), actions());
+}
 
 $('open-account').addEventListener('click', async () => {
   const me = state.me;
@@ -469,7 +605,9 @@ $('open-account').addEventListener('click', async () => {
       d.thisDevice ? 'Bu bilgisayar' : d.trusted ? 'Onaylı' : 'Tanımıyorsan kaldır, seninse onayla',
       d.trusted ? null : el('button', { textContent: 'Onayla', on: { click: again('approveOwnDevice', { deviceId: d.deviceId, curve25519: d.curve25519 }) } }),
       d.thisDevice ? null : el('button', { className: 'danger', textContent: 'Kaldır', on: { click: again('removeOwnDevice', { deviceId: d.deviceId }) } }))),
-    actions(me.isAdmin ? el('button', { textContent: 'Yönetim', on: { click: () => adminSheet() } }) : null, el('button', {
+    actions(el('button', { textContent: 'Arkadaşlar', on: { click: friendsSheet } }),
+      el('button', { textContent: 'Parola değiştir', on: { click: passwordSheet } }),
+      me.isAdmin ? el('button', { textContent: 'Yönetim', on: { click: () => adminSheet() } }) : null, el('button', {
       className: 'danger', textContent: 'Çıkış yap',
       on: {
         click: () => confirmSheet('Çıkış yap', 'Bu bilgisayardaki mesajlar kalıcı olarak silinir. Telefonundakiler durur.', 'Çık ve sil', async () => {
@@ -616,6 +754,7 @@ listen('update', async ({ payload }) => {
     case 'changed':
       payload.blocked.forEach((user) => state.blocked.add(user));
       state.conversations = await call('conversations');
+      followOpen();
       renderList();
       if (state.open) { await loadMessages(); renderTrust(); }
       if (payload.received) loadPeople();

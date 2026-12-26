@@ -5,8 +5,13 @@ struct APIError: LocalizedError {
     let key: String?
 
     var errorDescription: String? {
-        if let key { return "\(key) (\(status))" }
-        return "Sunucu hatası (\(status))"
+        switch key {
+        case "invalid_or_expired_invitation": return "Davet kodu geçersiz ya da süresi dolmuş."
+        case "registration_failed": return "Bu e-posta ya da kullanıcı adı kullanılıyor."
+        case let key?: return "\(key) (\(status))"
+        case nil where status == 400: return "Bilgilerden biri kabul edilmedi. Alanları kontrol et."
+        case nil: return "Sunucu hatası (\(status))"
+        }
     }
 }
 

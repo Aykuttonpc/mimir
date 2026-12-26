@@ -13,13 +13,6 @@ import com.aykutcincik.mimir.call.webrtc.utils.mungeCodecs
 import com.aykutcincik.mimir.call.webrtc.utils.setValue
 import com.aykutcincik.mimir.call.webrtc.utils.stringify
 import com.aykutcincik.mimir.call.webrtc.utils.taggedLogger
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.webrtc.CandidatePairChangeEvent
@@ -29,7 +22,6 @@ import org.webrtc.IceCandidateErrorEvent
 import org.webrtc.MediaConstraints
 import org.webrtc.MediaStream
 import org.webrtc.PeerConnection
-import org.webrtc.RTCStatsReport
 import org.webrtc.RtpReceiver
 import org.webrtc.RtpTransceiver
 import org.webrtc.SessionDescription
@@ -39,7 +31,6 @@ import org.webrtc.VideoTrack
  * Wrapper around the WebRTC connection. Manages SDP exchange + ICE candidate buffering.
  */
 class StreamPeerConnection(
-    private val coroutineScope: CoroutineScope,
     private val type: StreamPeerType,
     private val mediaConstraints: MediaConstraints,
     private val onStreamAdded: ((MediaStream) -> Unit)? = null,
@@ -56,10 +47,9 @@ class StreamPeerConnection(
     lateinit var connection: PeerConnection
         private set
 
-    private var statsJob: Job? = null
+    @Volatile private var closed = false
     private val pendingIceMutex = Mutex()
     private val pendingIceCandidates = mutableListOf<IceCandidate>()
-    private val statsFlow: MutableStateFlow<RTCStatsReport?> = MutableStateFlow(null)
 
     fun initialize(peerConnection: PeerConnection) {
         this.connection = peerConnection
@@ -90,6 +80,7 @@ class StreamPeerConnection(
     }
 
     suspend fun addIceCandidate(iceCandidate: IceCandidate): Result<Unit> {
+        if (closed) return Result.failure(IllegalStateException("bağlantı kapandı"))
         if (connection.remoteDescription == null) {
             logger.w { "addIceCandidate postponed (no remoteDescription)" }
             pendingIceMutex.withLock { pendingIceCandidates.add(iceCandidate) }
@@ -98,15 +89,10 @@ class StreamPeerConnection(
         return connection.addRtcIceCandidate(iceCandidate)
     }
 
-    fun getStats(): StateFlow<RTCStatsReport?> = statsFlow
-
-    private fun observeStats() = coroutineScope.launch {
-        while (isActive) {
-            delay(10_000L)
-            try {
-                connection.getStats { statsFlow.value = it }
-            } catch (_: Exception) {}
-        }
+    /** Kapandıktan sonra geç gelen adaylar silinmiş bağlantıya dokunmasın. */
+    fun close() {
+        closed = true
+        connection.close()
     }
 
     // ─── Observer callbacks ───
@@ -136,13 +122,6 @@ class StreamPeerConnection(
 
     override fun onIceConnectionChange(newState: PeerConnection.IceConnectionState?) {
         logger.i { "ICE: $newState" }
-        when (newState) {
-            PeerConnection.IceConnectionState.CLOSED,
-            PeerConnection.IceConnectionState.FAILED,
-            PeerConnection.IceConnectionState.DISCONNECTED -> statsJob?.cancel()
-            PeerConnection.IceConnectionState.CONNECTED -> statsJob = observeStats()
-            else -> Unit
-        }
         if (newState != null) onIceConnectionState?.invoke(newState)
     }
 

@@ -2,10 +2,12 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Mimir.Api.Contracts;
 using Mimir.Api.Data;
 using Mimir.Api.Domain;
+using Mimir.Api.Hubs;
 using Mimir.Api.Services.Presence;
 
 namespace Mimir.Api.Controllers;
@@ -20,8 +22,10 @@ public class FriendsController : ControllerBase
 {
     private readonly MimirDbContext _db;
     private readonly PresenceTracker _presence;
-    public FriendsController(MimirDbContext db, PresenceTracker presence)
+    private readonly IHubContext<DmHub> _hub;
+    public FriendsController(MimirDbContext db, PresenceTracker presence, IHubContext<DmHub> hub)
     {
+        _hub = hub;
         _db = db;
         _presence = presence;
     }
@@ -219,6 +223,11 @@ public class FriendsController : ControllerBase
 
         _db.Friendships.Remove(f);
         await _db.SaveChangesAsync(ct);
+
+        // Arkadaş olmayanın kapatma isteği taşınmaz; süren arama bu yüzden buradan kapanır.
+        // İstemci yalnızca bu kişiyle konuşuyorsa kapatır.
+        _ = _hub.Clients.Group($"user-{userId}").SendAsync("CallEnded", new CallSimpleEvent(me));
+        _ = _hub.Clients.Group($"user-{me}").SendAsync("CallEnded", new CallSimpleEvent(userId));
         return NoContent();
     }
 

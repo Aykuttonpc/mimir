@@ -66,6 +66,8 @@
 .race, .feed { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .racer { display: flex; align-items: baseline; gap: 8px; }
 .racer strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
+/* Taşma gizlenince satır küçülebiliyor ve ş, ç, ğ, p, y harflerinin altı kesiliyordu. */
+.seat strong, .place strong, .racer strong { line-height: 1.6; min-height: calc(1.6em + 4px); padding-block: 2px; margin-block: -2px; }
 .race .me strong { font-weight: 600; }
 .rank { min-width: 1.5em; }
 .rank svg { font-size: 23px; }
@@ -103,7 +105,32 @@
 .field.check { display: flex; justify-content: space-between; align-items: center; padding: 4px 0; }
 .field.check input { width: 20px; height: 20px; }
 
+.levels, .levelcard > div, .daygoal { display: grid; gap: 8px; min-width: 0; }
+.levels { gap: 12px; }
+.levelcard { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; background: var(--panel); }
+.levelcard > div { flex: 1; }
+.levelcard > .glyph { flex: none; width: 56px; height: 56px; }
+.levelcard strong { font: 600 18px/1.3 var(--serif); }
+.levels small, .levelnews small { font-size: 13px; color: var(--quiet); }
+.daynow { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-variant-numeric: tabular-nums; }
+.race { grid-template-columns: minmax(0, 1fr); }
+.racer .total { white-space: nowrap; }
+.lv { font-size: 13px; color: var(--quiet); white-space: nowrap; }
+.levelnews { display: flex; align-items: center; gap: 12px; width: min(440px, 100%); padding: 12px 14px; border-radius: 14px; background: var(--panel); animation: appear .18s ease-out; }
+.levelnews > .glyph { flex: none; width: 44px; height: 44px; }
+.levelnews p { flex: 1; display: grid; min-width: 0; }
+.guide { display: grid; gap: 14px; }
+.rules { margin: 0; padding-left: 20px; display: grid; gap: 4px; font-size: 14px; }
+.badges { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+.badges li { display: grid; grid-template-columns: 40px minmax(0, 1fr); column-gap: 10px; align-content: center; }
+.badges .glyph { grid-row: span 2; align-self: center; width: 40px; height: 40px; }
+.badges small { font-size: 13px; color: var(--quiet); }
+.badges .locked .glyph { filter: grayscale(1); opacity: .4; }
+.badges .locked strong { font-weight: 400; color: var(--quiet); }
+.badges .here strong { color: var(--accent); }
+
 @media (max-width: 860px) { .room { grid-template-columns: minmax(0, 1fr); } }
+@keyframes appear { from { opacity: 0; } }
 @keyframes breathe { 50% { box-shadow: 0 0 34px color-mix(in srgb, var(--glow) 45%, transparent); } }
 @keyframes speak { to { box-shadow: 0 0 0 7px color-mix(in srgb, var(--ok) 55%, transparent); } }
 @keyframes arrive { from { transform: translateY(18px) scale(.8); opacity: 0; } }
@@ -122,14 +149,6 @@
 
 /* Telefon kabuğu */
 body.phone { overflow: auto; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
-/* Mikrofon düğmesi aramada kaydırmadan elinin altında kalır. */
-body.phone .callbar.live { position: fixed; z-index: 2; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); background: var(--raised); box-shadow: 0 6px 24px rgb(0 0 0 / .3); }
-body.phone .callbar.live .voices { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; }
-body.phone .callbar.live .callbuttons { width: 100%; }
-body.phone .callbar.live .callbuttons button { flex: 1; }
-body.phone:has(.callbar.live) { padding-bottom: 170px; }
 body.phone .room { overflow: visible; padding: 16px; }
 body.phone button { min-height: 44px; }
-body.phone .callslot .live button { font-size: 15px; }
 body.phone input { font-size: 16px; }
-body.phone #only-call { padding: 24px 16px; display: grid; gap: 18px; text-align: center; }

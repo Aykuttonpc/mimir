@@ -252,6 +252,16 @@ object MessageBox {
     suspend fun takeUnnotified(userId: String): List<MessageDto> =
         withStore(userId) { s -> s.messages.takeUnnotified(s).map { it.message } } ?: emptyList()
 
+    /** Cihazda mesajı duran sohbetler. */
+    suspend fun conversations(userId: String): Set<String> =
+        withStore(userId) { s -> s.messages.conversations() } ?: emptySet()
+
+    /** Silinen ya da çıkılan grubun mesajları görünmeden cihazda kalmasın. */
+    suspend fun forget(userId: String, conversationIds: Collection<String>) {
+        if (conversationIds.isEmpty()) return
+        withStore(userId) { s -> conversationIds.forEach(s.messages::deleteConversation) }
+    }
+
     private suspend fun <T> withStore(userId: String, block: (SecureStore) -> T): T? = withContext(Dispatchers.IO) {
         val store = E2ee.storeOf(userId) ?: return@withContext null
         mutex.withLock { block(store) }

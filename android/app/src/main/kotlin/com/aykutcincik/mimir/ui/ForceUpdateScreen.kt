@@ -11,12 +11,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Upgrade
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.style.TextAlign
 import com.aykutcincik.mimir.ui.components.MimirPrimaryButton
 import com.aykutcincik.mimir.ui.components.MimirSecondaryButton
 import androidx.compose.runtime.Composable
@@ -28,7 +28,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.aykutcincik.mimir.update.ApkInstaller
 import kotlinx.coroutines.launch
@@ -54,17 +53,19 @@ fun ForceUpdateScreen(
         Icon(
             imageVector = Icons.Default.Upgrade,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
+            tint = MaterialTheme.colorScheme.secondary,
             modifier = Modifier.size(72.dp),
         )
         Spacer(Modifier.height(16.dp))
         Text(
             text = "Yeni sürüm gerekli",
-            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Medium),
+            style = MaterialTheme.typography.headlineMedium,
+            textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(12.dp))
         Text(
             text = "Mevcut: $currentVersion\nGerekli: en az $minVersion",
+            textAlign = TextAlign.Center,
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -75,6 +76,7 @@ fun ForceUpdateScreen(
                 if (downloadUrl.isBlank()) {
                     Text(
                         text = "İndirme bağlantısı tanımlı değil. Admin'le iletişime geç.",
+                        textAlign = TextAlign.Center,
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodyMedium,
                     )
@@ -111,6 +113,7 @@ fun ForceUpdateScreen(
                         Spacer(Modifier.height(8.dp))
                         Text(
                             text = "İzin verdiyseniz buraya tekrar bas. Vermediyseniz Settings → Mimir → Bilinmeyen kaynaklara izin ver.",
+                            textAlign = TextAlign.Center,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -129,19 +132,22 @@ fun ForceUpdateScreen(
                 Spacer(Modifier.height(12.dp))
                 Text(
                     text = "İndiriliyor… (bildirim çubuğunda ilerleme görünür)",
+                    textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
             UpdatePhase.ReadyToInstall -> {
                 Text(
                     text = "İndirme tamamlandı. Sistem yükleyici açıldı — onaylayın.",
+                    textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = MaterialTheme.colorScheme.tertiary,
                 )
             }
             UpdatePhase.Failed -> {
                 Text(
                     text = "İndirme başarısız oldu. Bağlantını kontrol et, tekrar dene.",
+                    textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodyMedium,
                 )

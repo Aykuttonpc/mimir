@@ -1,6 +1,13 @@
 package com.aykutcincik.mimir.ui
 
+import android.Manifest
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import com.aykutcincik.mimir.crypto.E2ee
 import com.aykutcincik.mimir.crypto.E2eeException
 import com.aykutcincik.mimir.crypto.MessageBox
@@ -12,14 +19,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -27,22 +32,32 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.aykutcincik.mimir.Apis
 import com.aykutcincik.mimir.call.CallManager
+import com.aykutcincik.mimir.call.CallWatch
+import com.aykutcincik.mimir.call.group.GroupCalls
 import com.aykutcincik.mimir.data.ApiResult
 import com.aykutcincik.mimir.data.DataStoreTokenStorage
 import com.aykutcincik.mimir.push.PushRegistrar
 import com.aykutcincik.mimir.realtime.RealtimeClient
 import com.aykutcincik.mimir.room.RoomHost
-import com.aykutcincik.mimir.ui.components.MimirBottomBar
+import com.aykutcincik.mimir.ui.call.ActiveCallBanner
+import com.aykutcincik.mimir.ui.call.GroupCallScreen
+import com.aykutcincik.mimir.ui.call.NO_MICROPHONE
+import com.aykutcincik.mimir.ui.call.Pip
+import com.aykutcincik.mimir.ui.call.rememberPermitted
 import com.aykutcincik.mimir.ui.components.MimirTab
+import com.aykutcincik.mimir.ui.components.MimirTabFrame
 import com.aykutcincik.mimir.util.VersionGate
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 
 sealed interface Screen {
@@ -76,7 +91,9 @@ sealed interface AuthDetail {
     data object ChangePassword : AuthDetail
     data object Call : AuthDetail   // Sprint #12 — fullscreen call UI (CallManager state'inden render)
     data object NewGroup : AuthDetail
-    data class Room(val conversationId: String, val title: String, val pomodoro: Boolean) : AuthDetail
+    data class Room(val conversationId: String, val title: String) : AuthDetail
+    /** [back]: arama ekranından geri dönülecek yer. [join]: kullanıcı katılmayı zaten istedi. */
+    data class GroupCall(val conversationId: String, val title: String, val back: AuthDetail?, val join: Boolean = false) : AuthDetail
     data class GroupDetail(val conversationId: String) : AuthDetail
     data class Security(val peerUserId: String, val peerUsername: String, val back: Chat) : AuthDetail
     data object Devices : AuthDetail
@@ -150,6 +167,7 @@ fun MimirApp() {
 
     // Ekran, temizlik bitmeden girişe dönmez; yoksa hemen yapılan yeni giriş de silinirdi.
     fun signOut(accessToken: String) {
+        GroupCalls.leave()
         screen = Screen.Bootstrap
         scope.launch {
             withTimeoutOrNull(10_000) {
@@ -157,6 +175,7 @@ fun MimirApp() {
                 storage.load()?.let { api.logout(it.refreshToken) }
             }
             TokenKeeper.clear(ctx)
+            GroupCalls.signOut()
             RoomHost.signOut()
             E2ee.close()
             screen = Screen.Login
@@ -221,13 +240,46 @@ private fun AuthedScaffold(
 
     // TEK RealtimeClient — Authed lifecycle. ChatScreen bunu paylaşır.
     val realtime = remember(state.accessToken) { RealtimeClient(state.accessToken) }
-    remember(state.accessToken) { RoomHost.bind(ctx, state.accessToken, state.userId) }
-    val voice by RoomHost.voice.collectAsState()
+    remember(state.accessToken) {
+        RoomHost.bind(ctx, state.accessToken, state.userId)
+        GroupCalls.bind(ctx, state.accessToken, state.userId)
+        CallWatch.start(ctx)
+    }
+    val groupCall by GroupCalls.state.collectAsState()
+    val current by rememberUpdatedState(state)
+    DisposableEffect(Unit) {
+        RoomHost.openCall = { id, title ->
+            onUpdate(current.copy(detail = AuthDetail.GroupCall(id, title, back = current.detail, join = true)))
+        }
+        onDispose { RoomHost.openCall = null }
+    }
+    LaunchedEffect(Unit) {
+        merge(GroupCalls.notices, CallManager.notices).collect { Toast.makeText(ctx, it, Toast.LENGTH_LONG).show() }
+    }
     LaunchedEffect(state.accessToken) {
         realtime.events.collect { ev ->
             when (ev) {
-                is RealtimeClient.RealtimeEvent.Room -> RoomHost.event(ev.name, ev.json)
-                is RealtimeClient.RealtimeEvent.Connected -> RoomHost.online()
+                is RealtimeClient.RealtimeEvent.MemberRemoved -> if (ev.event.userId == current.userId) {
+                    val gone = ev.event.conversationId
+                    MessageBox.forget(current.userId, listOf(gone))
+                    if (GroupCalls.state.value?.conversationId == gone) GroupCalls.leave()
+                    val open = when (val d = current.detail) {
+                        is AuthDetail.Chat -> d.conversationId
+                        is AuthDetail.Room -> d.conversationId
+                        is AuthDetail.GroupCall -> d.conversationId
+                        is AuthDetail.GroupDetail -> d.conversationId
+                        else -> null
+                    }
+                    if (open == gone) onUpdate(current.copy(detail = null))
+                }
+                is RealtimeClient.RealtimeEvent.Room -> {
+                    RoomHost.event(ev.name, ev.json)
+                    GroupCalls.event(ev.name, ev.json)
+                }
+                is RealtimeClient.RealtimeEvent.Connected -> {
+                    RoomHost.online()
+                    GroupCalls.online()
+                }
                 else -> {}
             }
         }
@@ -267,16 +319,19 @@ private fun AuthedScaffold(
         )
     }
     val callState by CallManager.state.collectAsState()
-    LaunchedEffect(callState) {
-        // İki arama aynı mikrofonu paylaşamaz; birebir arama öne geçer.
-        if (callState is com.aykutcincik.mimir.call.webrtc.session.CallSession.State.Outgoing ||
-            callState is com.aykutcincik.mimir.call.webrtc.session.CallSession.State.Connecting
-        ) RoomHost.leaveCall()
-        if (callState is com.aykutcincik.mimir.call.webrtc.session.CallSession.State.Incoming &&
-            state.detail != AuthDetail.Call) {
-            onUpdate(state.copy(detail = AuthDetail.Call))
-        }
+    var beforeCall by remember { mutableStateOf<AuthDetail?>(null) }
+    fun showCall() {
+        // Dönünce gruba kendiliğinden yeniden katılınmaz.
+        beforeCall = (state.detail as? AuthDetail.GroupCall)?.copy(join = false) ?: state.detail
+        onUpdate(state.copy(detail = AuthDetail.Call))
     }
+    LaunchedEffect(callState) {
+        if (callState is com.aykutcincik.mimir.call.webrtc.session.CallSession.State.Incoming &&
+            state.detail != AuthDetail.Call) showCall()
+    }
+    val withMicrophone = rememberPermitted(Manifest.permission.RECORD_AUDIO, NO_MICROPHONE)
+    fun openGroupCall(active: GroupCalls.Active) =
+        onUpdate(state.copy(detail = AuthDetail.GroupCall(active.conversationId, active.title, back = state.detail)))
 
     LaunchedEffect(state.accessToken) {
         when (val r = friendsApi.listPendingRequests()) {
@@ -288,83 +343,108 @@ private fun AuthedScaffold(
     // Detail screen has priority — no bottom bar shown.
     val detail = state.detail
     if (detail != null) {
-        when (detail) {
-            is AuthDetail.Chat -> {
-                ChatScreen(
-                    accessToken = state.accessToken,
-                    currentUserId = state.userId,
-                    conversationId = detail.conversationId,
-                    displayName = detail.displayName,
-                    isGroup = detail.isGroup,
-                    realtime = realtime,
-                    onBack = { onUpdate(state.copy(detail = null)) },
-                    onOpenGroupDetail = if (detail.isGroup) {
-                        { onUpdate(state.copy(detail = AuthDetail.GroupDetail(detail.conversationId))) }
-                    } else null,
-                    onStartCall = if (!detail.isGroup) {
-                        { peerId ->
-                            CallManager.startOutgoing(peerId, detail.displayName)
-                            onUpdate(state.copy(detail = AuthDetail.Call))
-                        }
-                    } else null,
-                    onOpenRoom = { title, pomodoro ->
-                        onUpdate(state.copy(detail = AuthDetail.Room(detail.conversationId, title, pomodoro)))
-                    },
-                    onOpenSecurity = { peerId ->
-                        onUpdate(state.copy(detail = AuthDetail.Security(peerId, detail.displayName, detail)))
-                    },
-                )
+        // Oda sayfası şerit çıkıp kaybolurken yeniden kurulmasın: çerçeve hep aynı kalır.
+        val banner = groupCall?.takeIf { detail !is AuthDetail.GroupCall && detail != AuthDetail.Call }
+        Column(Modifier.fillMaxSize()) {
+            if (banner != null) ActiveCallBanner(banner, Modifier.statusBarsPadding()) { openGroupCall(banner) }
+            Box(if (banner != null) Modifier.weight(1f).consumeWindowInsets(WindowInsets.statusBars) else Modifier.weight(1f)) {
+                when (detail) {
+                    is AuthDetail.Chat -> {
+                        ChatScreen(
+                            accessToken = state.accessToken,
+                            currentUserId = state.userId,
+                            conversationId = detail.conversationId,
+                            displayName = detail.displayName,
+                            isGroup = detail.isGroup,
+                            realtime = realtime,
+                            onBack = { onUpdate(state.copy(detail = null)) },
+                            onOpenGroupDetail = if (detail.isGroup) {
+                                { onUpdate(state.copy(detail = AuthDetail.GroupDetail(detail.conversationId))) }
+                            } else null,
+                            onStartCall = if (!detail.isGroup) {
+                                { peerId ->
+                                    withMicrophone {
+                                        CallManager.startOutgoing(peerId, detail.displayName)
+                                        showCall()
+                                    }
+                                }
+                            } else null,
+                            onOpenRoom = { title, pomodoro ->
+                                val next = if (pomodoro) AuthDetail.Room(detail.conversationId, title)
+                                else AuthDetail.GroupCall(detail.conversationId, title, back = detail)
+                                onUpdate(state.copy(detail = next))
+                            },
+                            onOpenSecurity = { peerId ->
+                                onUpdate(state.copy(detail = AuthDetail.Security(peerId, detail.displayName, detail)))
+                            },
+                        )
+                    }
+                    is AuthDetail.Security -> SecurityScreen(
+                        userId = detail.peerUserId,
+                        username = detail.peerUsername,
+                        onBack = { onUpdate(state.copy(detail = detail.back)) },
+                    )
+                    AuthDetail.Devices -> SecurityScreen(
+                        userId = state.userId,
+                        username = null,
+                        onBack = { onUpdate(state.copy(detail = null)) },
+                    )
+                    AuthDetail.AddFriend -> AddFriendScreen(
+                        accessToken = state.accessToken,
+                        onBack = { onUpdate(state.copy(detail = null)) },
+                        onRequestSent = { onUpdate(state.copy(detail = null)) },
+                    )
+                    AuthDetail.Admin -> AdminScreen(
+                        accessToken = state.accessToken,
+                        onBack = { onUpdate(state.copy(detail = null)) },
+                    )
+                    AuthDetail.ChangePassword -> ChangePasswordScreen(
+                        accessToken = state.accessToken,
+                        onBack = { onUpdate(state.copy(detail = null)) },
+                        onSuccessRequireRelogin = onForceLogout,
+                    )
+                    AuthDetail.Call -> CallScreen(
+                        onClose = {
+                            onUpdate(state.copy(detail = beforeCall))
+                            beforeCall = null
+                        },
+                    )
+                    AuthDetail.NewGroup -> CreateGroupScreen(
+                        accessToken = state.accessToken,
+                        onBack = { onUpdate(state.copy(detail = null)) },
+                        onCreated = { convId, name, pomodoro ->
+                            onUpdate(state.copy(detail = if (pomodoro) AuthDetail.Room(convId, name) else AuthDetail.Chat(convId, name, isGroup = true)))
+                        },
+                    )
+                    is AuthDetail.Room -> RoomScreen(
+                        conversationId = detail.conversationId,
+                        title = detail.title,
+                        onBack = { onUpdate(state.copy(detail = AuthDetail.Chat(detail.conversationId, detail.title, isGroup = true))) },
+                    )
+                    is AuthDetail.GroupCall -> key(detail.conversationId) {
+                        GroupCallScreen(
+                            conversationId = detail.conversationId,
+                            title = detail.title,
+                            myName = state.username,
+                            autoJoin = detail.join,
+                            onBack = { onUpdate(state.copy(detail = detail.back)) },
+                        )
+                    }
+                    is AuthDetail.GroupDetail -> GroupDetailScreen(
+                        accessToken = state.accessToken,
+                        currentUserId = state.userId,
+                        conversationId = detail.conversationId,
+                        onBack = { onUpdate(state.copy(detail = AuthDetail.Chat(detail.conversationId, "", true))) },
+                        onLeft = { onUpdate(state.copy(detail = null)) },
+                    )
+                }
             }
-            is AuthDetail.Security -> SecurityScreen(
-                userId = detail.peerUserId,
-                username = detail.peerUsername,
-                onBack = { onUpdate(state.copy(detail = detail.back)) },
-            )
-            AuthDetail.Devices -> SecurityScreen(
-                userId = state.userId,
-                username = null,
-                onBack = { onUpdate(state.copy(detail = null)) },
-            )
-            AuthDetail.AddFriend -> AddFriendScreen(
-                accessToken = state.accessToken,
-                onBack = { onUpdate(state.copy(detail = null)) },
-                onRequestSent = { onUpdate(state.copy(detail = null)) },
-            )
-            AuthDetail.Admin -> AdminScreen(
-                accessToken = state.accessToken,
-                onBack = { onUpdate(state.copy(detail = null)) },
-            )
-            AuthDetail.ChangePassword -> ChangePasswordScreen(
-                accessToken = state.accessToken,
-                onBack = { onUpdate(state.copy(detail = null)) },
-                onSuccessRequireRelogin = onForceLogout,
-            )
-            AuthDetail.Call -> CallScreen(
-                onClose = { onUpdate(state.copy(detail = null)) },
-            )
-            AuthDetail.NewGroup -> CreateGroupScreen(
-                accessToken = state.accessToken,
-                onBack = { onUpdate(state.copy(detail = null)) },
-                onCreated = { convId, name, pomodoro ->
-                    onUpdate(state.copy(detail = if (pomodoro) AuthDetail.Room(convId, name, true) else AuthDetail.Chat(convId, name, isGroup = true)))
-                },
-            )
-            is AuthDetail.Room -> RoomScreen(
-                conversationId = detail.conversationId,
-                title = detail.title,
-                pomodoro = detail.pomodoro,
-                onBack = { onUpdate(state.copy(detail = AuthDetail.Chat(detail.conversationId, detail.title, isGroup = true))) },
-            )
-            is AuthDetail.GroupDetail -> GroupDetailScreen(
-                accessToken = state.accessToken,
-                currentUserId = state.userId,
-                conversationId = detail.conversationId,
-                onBack = { onUpdate(state.copy(detail = AuthDetail.Chat(detail.conversationId, "", true))) },
-                onLeft = { onUpdate(state.copy(detail = null)) },
-            )
         }
         return
     }
+
+    // Aramadayken geri tuşu uygulamayı kapatıp aramayı düşürmesin.
+    BackHandler(enabled = groupCall != null) { Pip.stepAside(ctx) }
 
     val tabs = listOf(
         MimirTab(AuthTab.Messages.name, "Mesajlar", Icons.AutoMirrored.Filled.Chat),
@@ -373,82 +453,67 @@ private fun AuthedScaffold(
         MimirTab(AuthTab.Profile.name, "Profilim", Icons.Filled.Person),
     )
 
-    Scaffold(
-        bottomBar = {
-            MimirBottomBar(
-                tabs = tabs,
-                selectedKey = state.tab.name,
-                onSelect = { key ->
-                    val newTab = AuthTab.valueOf(key)
-                    if (newTab != state.tab) onUpdate(state.copy(tab = newTab))
-                },
-            )
+    MimirTabFrame(
+        tabs = tabs,
+        selectedKey = state.tab.name,
+        onSelect = { key ->
+            val newTab = AuthTab.valueOf(key)
+            if (newTab != state.tab) onUpdate(state.copy(tab = newTab))
         },
-    ) { padding ->
-        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            if (voice.active) {
-                ActiveCallBanner(voice) {
+    ) {
+        groupCall?.let { active -> ActiveCallBanner(active) { openGroupCall(active) } }
+        if (ownDeviceWaiting) {
+            SecurityBanner(
+                text = "Hesabına yeni bir cihaz eklendi. Sen değilsen hemen kaldır.",
+                action = "İncele",
+                onClick = { onUpdate(state.copy(detail = AuthDetail.Devices)) },
+            )
+        }
+        when (state.tab) {
+            AuthTab.Messages -> ChatListScreen(
+                accessToken = state.accessToken,
+                onOpenChat = { convId, displayName, isGroup ->
+                    onUpdate(state.copy(detail = AuthDetail.Chat(convId, displayName, isGroup)))
+                },
+                onNewChat = { onUpdate(state.copy(tab = AuthTab.Friends)) },
+                currentUserId = state.userId,
+            )
+            AuthTab.Friends -> FriendsScreen(
+                accessToken = state.accessToken,
+                onAddFriend = { onUpdate(state.copy(detail = AuthDetail.AddFriend)) },
+                onOpenChat = { peerId, peerUsername ->
+                    // DM idempotent — backend zaten varsa onu döner
                     scope.launch {
-                        val api = Apis.messaging(state.accessToken)
-                        val pomodoro = (api.getConversation(voice.conversationId) as? ApiResult.Success)?.value?.pomodoro ?: false
-                        api.close()
-                        onUpdate(state.copy(detail = AuthDetail.Room(voice.conversationId, voice.title, pomodoro)))
-                    }
-                }
-            }
-            if (ownDeviceWaiting) {
-                SecurityBanner(
-                    text = "Hesabına yeni bir cihaz eklendi. Sen değilsen hemen kaldır.",
-                    action = "İncele",
-                    onClick = { onUpdate(state.copy(detail = AuthDetail.Devices)) },
-                )
-            }
-            when (state.tab) {
-                AuthTab.Messages -> ChatListScreen(
-                    accessToken = state.accessToken,
-                    onOpenChat = { convId, displayName, isGroup ->
-                        onUpdate(state.copy(detail = AuthDetail.Chat(convId, displayName, isGroup)))
-                    },
-                    onNewChat = { onUpdate(state.copy(tab = AuthTab.Friends)) },
-                    currentUserId = state.userId,
-                )
-                AuthTab.Friends -> FriendsScreen(
-                    accessToken = state.accessToken,
-                    onAddFriend = { onUpdate(state.copy(detail = AuthDetail.AddFriend)) },
-                    onOpenChat = { peerId, peerUsername ->
-                        // DM idempotent — backend zaten varsa onu döner
-                        scope.launch {
-                            val msgApi = Apis.messaging(state.accessToken)
-                            when (val r = msgApi.createDm(peerId)) {
-                                is ApiResult.Success -> {
-                                    // Türü ve karşı tarafı biz biliyoruz: sunucu grup gösterip düz metin gönderttiremesin.
-                                    try {
-                                        E2ee.rememberDirect(r.value.id, peerId)
-                                    } catch (_: E2eeException) {
-                                        // Şifreleme hazır değilse sohbet yine açılır; gönderme ayrıca denetlenir.
-                                    }
-                                    onUpdate(
-                                        state.copy(detail = AuthDetail.Chat(r.value.id, peerUsername, isGroup = false))
-                                    )
+                        val msgApi = Apis.messaging(state.accessToken)
+                        when (val r = msgApi.createDm(peerId)) {
+                            is ApiResult.Success -> {
+                                // Türü ve karşı tarafı biz biliyoruz: sunucu grup gösterip düz metin gönderttiremesin.
+                                try {
+                                    E2ee.rememberDirect(r.value.id, peerId)
+                                } catch (_: E2eeException) {
+                                    // Şifreleme hazır değilse sohbet yine açılır; gönderme ayrıca denetlenir.
                                 }
-                                else -> {}
+                                onUpdate(
+                                    state.copy(detail = AuthDetail.Chat(r.value.id, peerUsername, isGroup = false))
+                                )
                             }
+                            else -> {}
                         }
-                    },
-                    onNewGroup = { onUpdate(state.copy(detail = AuthDetail.NewGroup)) },
-                )
-                AuthTab.Requests -> FriendRequestsScreen(accessToken = state.accessToken)
-                AuthTab.Profile -> ProfileTab(
-                    accessToken = state.accessToken,
-                    isAdmin = state.isAdmin,
-                    onChangePassword = { onUpdate(state.copy(detail = AuthDetail.ChangePassword)) },
-                    onOpenDevices = { onUpdate(state.copy(detail = AuthDetail.Devices)) },
-                    onOpenAdmin = if (state.isAdmin) {
-                        { onUpdate(state.copy(detail = AuthDetail.Admin)) }
-                    } else null,
-                    onLogout = onLogout,
-                )
-            }
+                    }
+                },
+                onNewGroup = { onUpdate(state.copy(detail = AuthDetail.NewGroup)) },
+            )
+            AuthTab.Requests -> FriendRequestsScreen(accessToken = state.accessToken)
+            AuthTab.Profile -> ProfileTab(
+                accessToken = state.accessToken,
+                isAdmin = state.isAdmin,
+                onChangePassword = { onUpdate(state.copy(detail = AuthDetail.ChangePassword)) },
+                onOpenDevices = { onUpdate(state.copy(detail = AuthDetail.Devices)) },
+                onOpenAdmin = if (state.isAdmin) {
+                    { onUpdate(state.copy(detail = AuthDetail.Admin)) }
+                } else null,
+                onLogout = onLogout,
+            )
         }
     }
 }

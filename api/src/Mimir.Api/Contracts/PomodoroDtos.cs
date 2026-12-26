@@ -25,7 +25,8 @@ public record PomodoroStateDto(
     PomodoroChampionDto? Champion,
     PomodoroPlanDto? Plan,
     List<PomodoroFeedDto> Feed,
-    List<PomodoroMemberDto> Members
+    List<PomodoroMemberDto> Members,
+    PomodoroLevelsDto Levels
 );
 
 public record PomodoroSeatDto(Guid UserId, string Username, string? Goal, bool? GoalDone, bool InCall, int TodaySeconds);
@@ -34,6 +35,34 @@ public record PomodoroChampionDto(string Username, int Seconds);
 public record PomodoroPlanDto(long AtMs, int Rounds, List<string> Joining, bool Mine);
 public record PomodoroFeedDto(long AtMs, string Text);
 public record PomodoroMemberDto(Guid UserId, string Username, bool IsAdmin, bool CanRunTimer);
+
+/// <summary> Grup arkadaşlarının yalnızca seviyesi ve serisi görünür; hedef ve rozet kişinin kendisine gider. </summary>
+public record PomodoroLevelsDto(
+    PomodoroMyLevelDto Mine,
+    List<PomodoroMemberLevelDto> Members,
+    int WeekGoalMinutes,                // Bu haftanın bonus hedefi; hafta içinde küçülmez
+    bool WeekDone,
+    int WeekBonus,
+    List<PomodoroTierDto> Ladder
+);
+public record PomodoroMyLevelDto(
+    int Level,
+    int Points,
+    int LevelPoints,
+    int? NextPoints,                    // Son kademede null
+    int TodaySeconds,
+    int GoalMinutes,
+    int GoalBonus,
+    bool GoalDone,
+    int? TomorrowGoalMinutes,           // Yalnızca yarın değişecekse dolu
+    int StreakDays,
+    int BestStreakDays,
+    List<PomodoroBadgeDto> Badges
+);
+public record PomodoroMemberLevelDto(Guid UserId, int Level, int StreakDays);
+public record PomodoroTierDto(string Name, string Icon, int Points);
+public record PomodoroBadgeDto(string Icon, string Name, string Text, bool Earned);
+public record PomodoroDailyGoalRequest([Range(0, 600)] int Minutes);
 
 public record PomodoroSettingsRequest(
     [Range(1, 180)] int FocusMinutes,
@@ -54,8 +83,8 @@ public record PomodoroCheerEvent(Guid ConversationId, Guid UserId, string Userna
 /// <summary> Bildirim metni; aynısı push ile uyanan telefona da verilir. </summary>
 public record RoomNoticeDto(Guid ConversationId, string Kind, string Title, string Text, long AtMs);
 
-public record GroupCallParticipantDto(Guid UserId, string Username, Guid SessionId, bool Muted);
+public record GroupCallParticipantDto(Guid UserId, string Username, Guid SessionId, bool Muted, bool Camera, bool Screen);
 public record GroupCallStateDto(Guid ConversationId, List<GroupCallParticipantDto> Participants);
-public record GroupCallBeatRequest(bool Muted);
+public record GroupCallBeatRequest(bool Muted, bool Camera = false, bool Screen = false);
 public record GroupCallSignalRequest(Guid ToSessionId, [Required] string Payload);
 public record GroupCallSignalEvent(Guid ConversationId, Guid FromUserId, Guid FromSessionId, Guid ToSessionId, string Payload);

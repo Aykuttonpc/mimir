@@ -1,32 +1,76 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(target_os = "linux")]
+mod chime;
 mod storage;
 
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
+use mimir_call::local::Local;
+use mimir_call::{Desk, Kind};
 use mimir_client::background::{self, Update};
 use mimir_client::{commands, Client};
 use serde_json::{json, Value};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::ipc::Response;
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow};
 use tauri_plugin_notification::NotificationExt;
 
 const SERVER: &str = "https://aykutonpc.com/mimir/";
 const DOWNLOADS: &str = "https://aykutonpc.com/mimir/app/";
 
 /// Yerel kayıt açılamadıysa pencere yine açılır ve nedenini gösterir.
-struct Core(Result<Arc<Client>, String>);
+struct Core(Result<Open, String>);
+
+#[derive(Clone)]
+struct Open {
+    client: Arc<Client>,
+    desk: Arc<Desk>,
+}
+
+fn opened(core: &Core) -> Result<Open, Value> {
+    core.0
+        .clone()
+        .map_err(|reason| json!({ "code": "startup", "message": reason }))
+}
 
 #[tauri::command]
 async fn call(core: State<'_, Core>, command: String, args: Value) -> Result<Value, Value> {
-    let client = match &core.0 {
-        Ok(client) => client.clone(),
-        Err(reason) => return Err(json!({ "code": "startup", "message": reason })),
-    };
+    let client = opened(&core)?.client;
     tauri::async_runtime::spawn_blocking(move || commands::dispatch(&client, &command, &args))
         .await
         .map_err(|e| json!({ "code": "other", "message": e.to_string() }))?
         .map_err(|e| commands::error_json(&e))
+}
+
+/// Aramanın komutları; ses ve görüntü Rust tarafında işlenir, pencere yalnızca gösterir.
+#[tauri::command]
+async fn voice(core: State<'_, Core>, command: String, args: Value) -> Result<Value, Value> {
+    let desk = opened(&core)?.desk;
+    tauri::async_runtime::spawn_blocking(move || desk.dispatch(&command, &args))
+        .await
+        .map_err(|e| json!({ "code": "other", "message": e.to_string() }))?
+}
+
+/// Sıradaki görüntü karesi, ham baytlar hâlinde. Boş yanıt: yeni kare yok.
+#[tauri::command]
+async fn frame(
+    core: State<'_, Core>,
+    session: String,
+    kind: Kind,
+    after: u32,
+    width: u32,
+    height: u32,
+) -> Result<Response, Value> {
+    let desk = opened(&core)?.desk;
+    Ok(Response::new(
+        desk.frame(session, kind, after, width, height).await,
+    ))
+}
+
+#[tauri::command]
+fn fullscreen(window: WebviewWindow, on: bool) -> Result<(), String> {
+    window.set_fullscreen(on).map_err(|e| e.to_string())
 }
 
 /// Yalnızca açılamayan kayıt silinebilir; çalışan bir oturumun yolu çıkış yapmaktır.
@@ -45,22 +89,70 @@ fn download() -> Result<(), String> {
     open::that_detached(DOWNLOADS).map_err(|e| e.to_string())
 }
 
-fn open_store(app: &AppHandle) -> Result<Arc<Client>, String> {
+fn open_store(app: &AppHandle) -> Result<Open, String> {
     let store = Arc::new(storage::open(app)?);
     let server = std::env::var("MIMIR_SERVER").unwrap_or_else(|_| SERVER.to_owned());
-    Client::new(&server, store).map(Arc::new).map_err(|e| e.to_string())
+    let client = Client::new(&server, store)
+        .map(Arc::new)
+        .map_err(|e| e.to_string())?;
+    let handle = app.clone();
+    let notify = move |state| {
+        let _ = handle.emit("update", json!({ "type": "voice", "state": state }));
+    };
+    let desk =
+        Desk::new(client.clone(), Arc::new(Local::default()), notify).map_err(|e| e.to_string())?;
+    Ok(Open {
+        client,
+        desk: Arc::new(desk),
+    })
+}
+
+/// `false`: bu sistemde sesi pencere kendisi çalar.
+#[tauri::command]
+async fn chime(focus: bool) -> bool {
+    #[cfg(target_os = "linux")]
+    return match tauri::async_runtime::spawn_blocking(move || chime::play(focus)).await {
+        Ok(Ok(())) => true,
+        Ok(Err(e)) => {
+            eprintln!("{e}");
+            false
+        }
+        Err(_) => false,
+    };
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = focus;
+        false
+    }
 }
 
 fn on_update(app: &AppHandle, update: Update) {
     let received = matches!(update, Update::Changed { received, .. } if received > 0);
-    let focused = app.get_webview_window("main").is_some_and(|w| w.is_focused().unwrap_or(false));
+    let focused = app
+        .get_webview_window("main")
+        .is_some_and(|w| w.is_focused().unwrap_or(false));
     if received && !focused {
         // İçerik ve gönderen yazılmaz: bildirimler kilit ekranında ve geçmişte görünür.
-        let _ = app.notification().builder().title("Mimir").body("Yeni mesaj").show();
+        let _ = app
+            .notification()
+            .builder()
+            .title("Mimir")
+            .body("Yeni mesaj")
+            .show();
     }
-    if let Update::Notice { title, text, held, .. } = &update {
-        let body = if *held > 0 { format!("{text} Odaktayken {held} mesaj geldi.") } else { text.clone() };
-        let _ = app.notification().builder().title(title).body(body).show();
+    if let Update::Notice {
+        title, text, held, ..
+    } = &update
+    {
+        let body = if *held > 0 {
+            format!("{text} Odaktayken {held} mesaj geldi.")
+        } else {
+            text.clone()
+        };
+        // Pencere öndeyken sayaç ve ses zaten haber verir; masaüstü bildirimi ekranı kapatmasın.
+        if !focused {
+            let _ = app.notification().builder().title(title).body(body).show();
+        }
     }
     let _ = app.emit("update", update);
 }
@@ -77,16 +169,28 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let core = open_store(app.handle());
-            if let Ok(client) = core.clone() {
+            if let Ok(Open { client, desk }) = core.clone() {
                 let handle = app.handle().clone();
                 std::thread::spawn(move || {
-                    background::run(&client, &AtomicBool::new(false), |update| on_update(&handle, update))
+                    background::run(&client, &AtomicBool::new(false), |update| {
+                        desk.on_update(&update);
+                        on_update(&handle, update)
+                    })
                 });
             }
             app.manage(Core(core));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![call, reset, download])
-        .run(tauri::generate_context!())
-        .expect("pencere açılamadı");
+        .invoke_handler(tauri::generate_handler![
+            call, voice, frame, fullscreen, reset, download, chime
+        ])
+        .build(tauri::generate_context!())
+        .expect("pencere açılamadı")
+        .run(|app, event| {
+            if let (RunEvent::Exit, Some(Core(Ok(open)))) =
+                (event, app.try_state::<Core>().as_deref())
+            {
+                open.desk.close();
+            }
+        });
 }

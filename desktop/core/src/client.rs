@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use mimir_crypto::{
-    is_sealed, ApprovedBy, ClaimedKey, CryptoError, CryptoMachine, DirectoryDevice, Item, ItemKind,
+    is_sealed, ApprovedBy, CallCore, ClaimedKey, CryptoError, CryptoMachine, DirectoryDevice, Item, ItemKind,
     PeerTrust, SignedOneTimeKey,
 };
 use serde::{Deserialize, Serialize};
@@ -221,6 +221,7 @@ pub struct Client {
     pub(crate) quiet: Mutex<Quiet>,
     /// Bu cihazın şu an içinde olduğu grup araması.
     pub(crate) call_session: Mutex<Option<String>>,
+    pub(crate) call: Mutex<Option<(CallCore, Instant)>>,
 }
 
 impl Client {
@@ -233,6 +234,7 @@ impl Client {
             work: Mutex::new(()),
             quiet: Mutex::default(),
             call_session: Mutex::default(),
+            call: Mutex::default(),
         };
         if let Some(me) = client.store.get::<Me>(ME)? {
             client.load(me)?;
@@ -420,6 +422,10 @@ impl Client {
                 .collect();
         }
         self.persist(&session.machine)?;
+        // Silinen ya da çıkılan grubun mesajları görünmeden cihazda kalmasın.
+        for gone in self.cached_conversations()?.iter().filter(|o| !o.is_direct() && !list.iter().any(|c| c.id == o.id)) {
+            self.store.delete_conversation(&gone.id)?;
+        }
         self.store.put(CONVERSATIONS, &list)?;
         Ok(list)
     }
@@ -799,6 +805,17 @@ impl Client {
 
     pub fn friends(&self) -> Result<Vec<Friend>> {
         self.api.call("GET", "api/friends", None)
+    }
+
+    pub fn remove_friend(&self, user: &str) -> Result<()> {
+        self.api.send("DELETE", &format!("api/friends/{user}"), None).map(|_| ())
+    }
+
+    /// Sunucu parola değişince bütün oturumları kapatır; bu cihaz yeni parolayla hemen yeniden girer.
+    pub fn change_password(&self, current: &str, new: &str) -> Result<()> {
+        let username = self.session()?.me.username.clone();
+        self.api.send("POST", "api/auth/change-password", Some(json!({ "currentPassword": current, "newPassword": new })))?;
+        self.api.login(&username, new)
     }
 
     pub fn friend_requests(&self) -> Result<Vec<FriendRequest>> {

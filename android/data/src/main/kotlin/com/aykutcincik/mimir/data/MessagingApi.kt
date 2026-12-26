@@ -107,6 +107,11 @@ class MessagingApi(
         emptyResult(resp)
     }.getOrElse { ApiResult.Failure(it) }
 
+    suspend fun deleteGroup(conversationId: String): ApiResult<Unit> = runCatching {
+        val resp: HttpResponse = client.delete("api/conversations/$conversationId")
+        emptyResult(resp)
+    }.getOrElse { ApiResult.Failure(it) }
+
     suspend fun markConversationRead(conversationId: String): ApiResult<Unit> = runCatching {
         val resp: HttpResponse = client.post("api/conversations/$conversationId/read")
         emptyResult(resp)

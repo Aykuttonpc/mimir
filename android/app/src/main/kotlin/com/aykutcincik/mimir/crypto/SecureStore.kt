@@ -180,6 +180,15 @@ internal class MessageDb(context: Context, name: String) : SQLiteOpenHelper(cont
         writableDatabase.delete("messages", "id = ?", arrayOf(id))
     }
 
+    fun conversations(): Set<String> =
+        readableDatabase.rawQuery("SELECT DISTINCT conv FROM messages", null).use { c ->
+            buildSet { while (c.moveToNext()) add(c.getString(0)) }
+        }
+
+    fun deleteConversation(id: String) {
+        writableDatabase.delete("messages", "conv = ?", arrayOf(id))
+    }
+
     /** Sohbetin son `limit` mesajı, eskiden yeniye. */
     fun page(conversationId: String, limit: Int, store: SecureStore): List<StoredMessage> =
         readableDatabase.rawQuery(

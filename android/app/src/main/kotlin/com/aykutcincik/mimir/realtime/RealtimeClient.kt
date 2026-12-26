@@ -1,6 +1,7 @@
 package com.aykutcincik.mimir.realtime
 
 import android.util.Log
+import com.aykutcincik.mimir.Apis
 import com.aykutcincik.mimir.data.AccessTokens
 import com.aykutcincik.mimir.data.CallAnsweredEvent
 import com.aykutcincik.mimir.data.CallHandledEvent
@@ -14,7 +15,6 @@ import com.aykutcincik.mimir.data.IncomingCallEvent
 import com.aykutcincik.mimir.data.MessageDeletedEvent
 import com.aykutcincik.mimir.data.MessageDto
 import com.aykutcincik.mimir.data.MessageEditedEvent
-import com.aykutcincik.mimir.data.MimirApi
 import com.aykutcincik.mimir.data.PresenceChangedEvent
 import com.aykutcincik.mimir.data.TypingEvent
 import com.microsoft.signalr.HubConnection
@@ -38,7 +38,7 @@ import kotlinx.coroutines.withContext
  */
 class RealtimeClient(
     private val accessToken: String,
-    private val baseUrl: String = MimirApi.DEFAULT_BASE_URL,
+    private val baseUrl: String = Apis.baseUrl,
 ) {
     @Volatile private var hub: HubConnection? = null
     @Volatile private var stopped = false

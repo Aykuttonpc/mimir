@@ -38,7 +38,7 @@ jobs:
 
       - name: Build APK and run unit tests
         working-directory: android
-        run: sh ./gradlew :data:test :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
+        run: sh ./gradlew :data:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
 
       - name: Room pictures are in the APK
         working-directory: android
@@ -57,5 +57,16 @@ jobs:
           api-level: 34
           arch: x86_64
           target: google_apis
+          profile: pixel_6
           working-directory: android
-          script: sh ./gradlew :app:connectedDebugAndroidTest --no-daemon
+          # Emülatör bu satırdan sonra kapanır; resimler sınama düşse de burada alınır.
+          script: |
+            sh ./gradlew :app:connectedDebugAndroidTest --no-daemon; durum=$?; adb pull /data/local/tmp/android-ekran app/build/android-ekran || true; exit $durum
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-ekran
+          path: android/app/build/android-ekran
+          if-no-files-found: warn

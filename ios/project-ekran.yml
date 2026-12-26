@@ -1,0 +1,31 @@
+# iPhone'un ekranını paylaşan sürüm. Apple hesabında App Group ve uzantının kimliği açılmadan imzalanamaz;
+# bu yüzden project.yml'den ayrıdır: xcodegen generate --spec project-ekran.yml
+include: [project.yml]
+targets:
+  Mimir:
+    settings:
+      base:
+        CODE_SIGN_ENTITLEMENTS: Ekran/Ekran.entitlements
+    dependencies:
+      - target: MimirEkran
+  MimirEkran:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Ekran
+      - Mimir/Call/Paylasim
+    info:
+      path: Ekran/Info.plist
+      properties:
+        CFBundleDisplayName: Mimir
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.broadcast-services-upload
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).Broadcast
+          RPBroadcastProcessMode: RPBroadcastProcessModeSampleBuffer
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.aykutcincik.mimir.ekran
+        CODE_SIGN_ENTITLEMENTS: Ekran/Ekran.entitlements
+        TARGETED_DEVICE_FAMILY: "1"

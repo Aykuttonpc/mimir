@@ -12,8 +12,10 @@ use serde_json::{json, Value};
 const CONFIG: &str = include_str!("../../app/tauri.conf.json");
 
 const BRIDGE: &str = r#"window.__TAURI__ = {
-  core: { invoke: async (_, { command, args }) => {
-    const reply = await (await fetch('/call', { method: 'POST', body: JSON.stringify({ command, args }) })).json();
+  core: { invoke: async (name, args) => {
+    const response = await fetch('/' + name, { method: 'POST', body: JSON.stringify(args ?? {}) });
+    if (response.headers.get('Content-Type').startsWith('application/octet-stream')) return response.arrayBuffer();
+    const reply = await response.json();
     if (reply.error) throw reply.error;
     return reply.ok;
   } },
@@ -37,28 +39,73 @@ if (location.pathname === '/room.html') window.MimirNative = { post: async (text
   }
 } };"#;
 
-fn main() {
-    let port = std::env::args().nth(1).unwrap_or_else(|| "5180".into());
-    let server = std::env::var("MIMIR_TEST_URL").unwrap_or_else(|_| "http://127.0.0.1:5117/".into());
-    let client = Arc::new(Client::new(&server, Arc::new(Store::in_memory([7; 32]).unwrap())).unwrap());
-    if let (Ok(user), Ok(password)) = (std::env::var("MIMIR_PREVIEW_USER"), std::env::var("MIMIR_TEST_PASSWORD")) {
-        client.login(&user, &password).unwrap();
-    }
-    let updates = Arc::new(Mutex::new(Vec::<Value>::new()));
-    {
-        let (client, updates) = (client.clone(), updates.clone());
-        std::thread::spawn(move || {
-            background::run(&client, &AtomicBool::new(false), |u| updates.lock().unwrap().push(json!(u)))
-        });
-    }
-    println!("http://127.0.0.1:{port}");
-    for stream in TcpListener::bind(format!("127.0.0.1:{port}")).unwrap().incoming().flatten() {
-        let (client, updates) = (client.clone(), updates.clone());
-        std::thread::spawn(move || serve(stream, &client, &updates));
+pub type Updates = Mutex<Vec<Value>>;
+
+/// Arama motorunun komutları ve sunucudan gelen haberler; bu kasa motoru tanımaz.
+pub trait Extra: Send + Sync {
+    fn answer(&self, name: &str, args: &Value) -> Option<(&'static str, Vec<u8>)>;
+    fn on_update(&self, _: &background::Update) {}
+}
+
+struct Nothing;
+
+impl Extra for Nothing {
+    fn answer(&self, name: &str, args: &Value) -> Option<(&'static str, Vec<u8>)> {
+        let quiet = name == "voice" && matches!(args["command"].as_str(), Some("state" | "show"));
+        let reply = if quiet {
+            json!({ "ok": null })
+        } else {
+            json!({ "error": { "message": "Önizlemede arama motoru yok." } })
+        };
+        Some(("application/json", reply.to_string().into_bytes()))
     }
 }
 
-fn serve(mut stream: TcpStream, client: &Client, updates: &Mutex<Vec<Value>>) -> Option<()> {
+#[allow(dead_code)]
+fn main() {
+    run(|_, _| Arc::new(Nothing));
+}
+
+pub fn run(extra: impl FnOnce(&Arc<Client>, &Arc<Updates>) -> Arc<dyn Extra>) {
+    let port = std::env::args().nth(1).unwrap_or_else(|| "5180".into());
+    let server =
+        std::env::var("MIMIR_TEST_URL").unwrap_or_else(|_| "http://127.0.0.1:5117/".into());
+    let client =
+        Arc::new(Client::new(&server, Arc::new(Store::in_memory([7; 32]).unwrap())).unwrap());
+    if let (Ok(user), Ok(password)) = (
+        std::env::var("MIMIR_PREVIEW_USER"),
+        std::env::var("MIMIR_TEST_PASSWORD"),
+    ) {
+        client.login(&user, &password).unwrap();
+    }
+    let updates = Arc::new(Updates::default());
+    let extra = extra(&client, &updates);
+    {
+        let (client, updates, extra) = (client.clone(), updates.clone(), extra.clone());
+        std::thread::spawn(move || {
+            background::run(&client, &AtomicBool::new(false), |u| {
+                extra.on_update(&u);
+                updates.lock().unwrap().push(json!(u));
+            })
+        });
+    }
+    println!("http://127.0.0.1:{port}");
+    for stream in TcpListener::bind(format!("127.0.0.1:{port}"))
+        .unwrap()
+        .incoming()
+        .flatten()
+    {
+        let (client, updates, extra) = (client.clone(), updates.clone(), extra.clone());
+        std::thread::spawn(move || serve(stream, &client, &updates, &*extra));
+    }
+}
+
+fn serve(
+    mut stream: TcpStream,
+    client: &Client,
+    updates: &Updates,
+    extra: &dyn Extra,
+) -> Option<()> {
     let mut reader = BufReader::new(stream.try_clone().ok()?);
     let mut first = String::new();
     reader.read_line(&mut first).ok()?;
@@ -80,35 +127,71 @@ fn serve(mut stream: TcpStream, client: &Client, updates: &Mutex<Vec<Value>>) ->
             let mut body = vec![0; length];
             reader.read_exact(&mut body).ok()?;
             let request: Value = serde_json::from_slice(&body).ok()?;
-            let reply = match commands::dispatch(client, request["command"].as_str()?, &request["args"]) {
-                Ok(ok) => json!({ "ok": ok }),
-                Err(e) => json!({ "error": commands::error_json(&e) }),
-            };
+            let reply =
+                match commands::dispatch(client, request["command"].as_str()?, &request["args"]) {
+                    Ok(ok) => json!({ "ok": ok }),
+                    Err(e) => json!({ "error": commands::error_json(&e) }),
+                };
             ("application/json", reply.to_string().into_bytes())
         }
         "/updates" => {
             let after: usize = path.split('?').nth(1)?.parse().ok()?;
             let all = updates.lock().unwrap();
-            ("application/json", json!(all.get(after..).unwrap_or_default()).to_string().into_bytes())
+            (
+                "application/json",
+                json!(all.get(after..).unwrap_or_default())
+                    .to_string()
+                    .into_bytes(),
+            )
+        }
+        name @ ("/voice" | "/frame" | "/fullscreen") => {
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).ok()?;
+            extra.answer(&name[1..], &serde_json::from_slice(&body).ok()?)?
         }
         "/bridge.js" => ("text/javascript", BRIDGE.into()),
         name if name.ends_with(".css") => ("text/css", std::fs::read(format!("{ui}{name}")).ok()?),
-        name if name.ends_with(".js") => ("text/javascript", std::fs::read(format!("{ui}{name}")).ok()?),
-        name if name.ends_with(".webp") => ("image/webp", std::fs::read(format!("{ui}{name}")).ok()?),
-        name if name.ends_with(".glb") => ("model/gltf-binary", std::fs::read(format!("{ui}{name}")).ok()?),
+        name if name.ends_with(".js") => (
+            "text/javascript",
+            std::fs::read(format!("{ui}{name}")).ok()?,
+        ),
+        name if name.ends_with(".webp") => {
+            ("image/webp", std::fs::read(format!("{ui}{name}")).ok()?)
+        }
+        name if name.ends_with(".glb") => (
+            "model/gltf-binary",
+            std::fs::read(format!("{ui}{name}")).ok()?,
+        ),
         name => {
-            let name = if name == "/room.html" { name } else { "/index.html" };
+            let name = if name == "/room.html" {
+                name
+            } else {
+                "/index.html"
+            };
             let page = std::fs::read_to_string(format!("{ui}{name}")).ok()?;
-            ("text/html", page.replace("<script src=\"dom.js\">", "<script src=\"bridge.js\"></script><script src=\"dom.js\">")
+            (
+                "text/html",
+                page.replace(
+                    "<script src=\"dom.js\">",
+                    "<script src=\"bridge.js\"></script><script src=\"dom.js\">",
+                )
                 // Uygulamada köprü yerel; burada ağdan geçiyor.
-                .replace("default-src 'none'", "default-src 'none'; connect-src 'self'").into_bytes())
+                .replace(
+                    "default-src 'none'",
+                    "default-src 'none'; connect-src 'self'",
+                )
+                .into_bytes(),
+            )
         }
     };
     // Penceredeki kısıtlar burada da geçerli olsun; telefon sayfası kendininkini taşır.
     let config: Value = serde_json::from_str(CONFIG).ok()?;
     let policy = match kind {
         "text/html" if !path.starts_with("/room.html") => {
-            format!("Content-Security-Policy: {}\r\n", config["app"]["security"]["csp"].as_str()?)
+            format!(
+                "Content-Security-Policy: {}\r\n",
+                config["app"]["security"]["csp"].as_str()?
+            )
         }
         _ => String::new(),
     };

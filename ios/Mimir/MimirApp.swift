@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct MimirApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var session = Session()
 
     var body: some Scene {

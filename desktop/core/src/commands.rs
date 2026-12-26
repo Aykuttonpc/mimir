@@ -48,11 +48,25 @@ pub fn dispatch(client: &Client, command: &str, args: &Value) -> Result<Value> {
             let members: Vec<String> = arg(args, "members")?;
             out(client.create_group(&text("name")?, &members, arg(args, "pomodoro")?)?)
         }
+        "group" => out(client.group(&text("conversationId")?)?),
+        "renameGroup" => out(client.rename_group(&text("conversationId")?, &text("name")?)?),
+        "addMember" => out(client.add_member(&text("conversationId")?, &text("userId")?)?),
+        "removeMember" => out(client.remove_member(&text("conversationId")?, &text("userId")?)?),
+        "leaveGroup" => out(client.leave_group(&text("conversationId")?)?),
+        "deleteGroup" => out(client.delete_group(&text("conversationId")?)?),
+        "removeFriend" => out(client.remove_friend(&text("userId")?)?),
+        "changePassword" => out(client.change_password(&text("current")?, &text("new")?)?),
         "room" => out(client.room(&text("conversationId")?, &text("action")?, args["value"].clone())?),
         "turnCredentials" => out(client.turn_credentials()?),
         "groupCall" => out(client.group_call(&text("conversationId")?)?),
         "joinCall" => out(client.join_call(&text("conversationId")?, &text("session")?)?),
-        "beatCall" => out(client.beat_call(&text("conversationId")?, &text("session")?, arg(args, "muted")?)?),
+        "beatCall" => out(client.beat_call(
+            &text("conversationId")?,
+            &text("session")?,
+            arg(args, "muted")?,
+            args["camera"] == true,
+            args["screen"] == true,
+        )?),
         "leaveCall" => out(client.leave_call(&text("conversationId")?, &text("session")?)?),
         "signalCall" => out(client.signal_call(
             &text("conversationId")?,
@@ -61,6 +75,8 @@ pub fn dispatch(client: &Client, command: &str, args: &Value) -> Result<Value> {
             &text("toSession")?,
             &args["signal"],
         )?),
+        "callStart" => out(client.call_start(&text("session")?, arg(args, "muted")?)),
+        "callEvent" => out(client.call_event(arg(args, "event")?)?),
         other => Err(Error::BadCommand(other.to_owned())),
     }
 }
@@ -74,6 +90,10 @@ pub fn error_json(error: &Error) -> Value {
         Error::OtherAccount => "otherAccount",
         Error::NeedsApproval => "needsApproval",
         Error::NoDevices => "noDevices",
+        // Arama, yer dolu ile oturum düştü ayrımını koddan yapar.
+        Error::Refused(_, code) if matches!(code.as_str(), "camera_full" | "screen_busy") => code,
+        Error::Refused(404, code) if code == "replaced" => code,
+        Error::Refused(404, _) => "gone",
         _ => "other",
     };
     json!({ "code": code, "message": error.to_string() })
@@ -85,4 +105,18 @@ fn arg<T: DeserializeOwned>(args: &Value, name: &str) -> Result<T> {
 
 fn out<T: Serialize>(value: T) -> Result<Value> {
     serde_json::to_value(value).map_err(|e| Error::Storage(e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn yeri_alinan_oturum_dusenden_ayrilir() {
+        let code = |status, code: &str| error_json(&Error::Refused(status, code.into()))["code"].clone();
+        assert_eq!(code(404, "replaced"), "replaced");
+        assert_eq!(code(404, ""), "gone");
+        assert_eq!(code(409, "camera_full"), "camera_full");
+        assert_eq!(code(409, "replaced"), "other");
+    }
 }
