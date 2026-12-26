@@ -52,7 +52,13 @@ pub fn dispatch(client: &Client, command: &str, args: &Value) -> Result<Value> {
         "turnCredentials" => out(client.turn_credentials()?),
         "groupCall" => out(client.group_call(&text("conversationId")?)?),
         "joinCall" => out(client.join_call(&text("conversationId")?, &text("session")?)?),
-        "beatCall" => out(client.beat_call(&text("conversationId")?, &text("session")?, arg(args, "muted")?)?),
+        "beatCall" => out(client.beat_call(
+            &text("conversationId")?,
+            &text("session")?,
+            arg(args, "muted")?,
+            args["camera"] == true,
+            args["screen"] == true,
+        )?),
         "leaveCall" => out(client.leave_call(&text("conversationId")?, &text("session")?)?),
         "signalCall" => out(client.signal_call(
             &text("conversationId")?,
@@ -61,6 +67,8 @@ pub fn dispatch(client: &Client, command: &str, args: &Value) -> Result<Value> {
             &text("toSession")?,
             &args["signal"],
         )?),
+        "callStart" => out(client.call_start(&text("session")?, arg(args, "muted")?)),
+        "callEvent" => out(client.call_event(arg(args, "event")?)?),
         other => Err(Error::BadCommand(other.to_owned())),
     }
 }
@@ -74,6 +82,9 @@ pub fn error_json(error: &Error) -> Value {
         Error::OtherAccount => "otherAccount",
         Error::NeedsApproval => "needsApproval",
         Error::NoDevices => "noDevices",
+        // Arama, yer dolu ile oturum düştü ayrımını koddan yapar.
+        Error::Refused(_, code) if matches!(code.as_str(), "camera_full" | "screen_busy") => code,
+        Error::Refused(404, _) => "gone",
         _ => "other",
     };
     json!({ "code": code, "message": error.to_string() })
