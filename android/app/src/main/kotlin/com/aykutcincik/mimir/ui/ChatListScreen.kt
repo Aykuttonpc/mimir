@@ -238,7 +238,7 @@ private fun ConversationCard(c: ConversationDto, onClick: () -> Unit) {
             if (c.isGroup && c.pomodoro) {
                 WellIcon(size = 40.dp)
             } else {
-                MimirAvatar(username = c.displayName)
+                MimirAvatar(username = c.displayName, group = c.isGroup)
             }
             Spacer(Modifier.size(12.dp))
             Column(modifier = Modifier.weight(1f)) {

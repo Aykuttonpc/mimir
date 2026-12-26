@@ -38,6 +38,7 @@ fun LoginScreen(
     onLoggedIn: (AuthResponse) -> Unit,
     onAccountPending: (username: String) -> Unit,
     onGoToRegister: () -> Unit,
+    onForgotPassword: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val api = remember { com.aykutcincik.mimir.Apis.mimir() }
@@ -139,6 +140,7 @@ fun LoginScreen(
         }
 
         Spacer(Modifier.height(16.dp))
+        MimirTextLink(text = "Şifremi unuttum", onClick = onForgotPassword)
         MimirTextLink(text = "Davet token'ım var, kayıt ol", onClick = onGoToRegister)
 
         Spacer(Modifier.height(48.dp))

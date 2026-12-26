@@ -104,7 +104,7 @@ public class AuthController : ControllerBase
 
         var hash = _tokens.Sha256Hex(token);
         var otp = await _db.OtpCodes
-            .FirstOrDefaultAsync(o => o.CodeHash == hash && o.UsedAt == null && o.ExpiresAt > DateTime.UtcNow, ct);
+            .FirstOrDefaultAsync(o => o.CodeHash == hash && o.Purpose == OtpPurpose.VerifyEmail && o.UsedAt == null && o.ExpiresAt > DateTime.UtcNow, ct);
         if (otp is null)
             return BadRequest(new { error = "invalid_or_expired_token" });
 
@@ -222,6 +222,26 @@ public class AuthController : ControllerBase
         await _db.SaveChangesAsync(ct);
         _logger.LogInformation("Password changed for user {UserId} ({Username})", userId, user.Username);
         return NoContent();
+    }
+
+    // POST /api/auth/forgot-password — yanıt, hesabın var olup olmadığını ne içerikle ne süreyle belli eder
+    [HttpPost("forgot-password")]
+    [EnableRateLimiting("auth-forgot")]
+    public IActionResult ForgotPassword([FromBody] ForgotPasswordRequest req, [FromServices] PasswordReset reset)
+    {
+        _ = reset.SendCodeAsync(req.UsernameOrEmail);
+        return Accepted();
+    }
+
+    // POST /api/auth/reset-password
+    [HttpPost("reset-password")]
+    [EnableRateLimiting("auth-reset")]
+    public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequest req, [FromServices] PasswordReset reset, CancellationToken ct)
+    {
+        var status = await reset.ApplyAsync(req.UsernameOrEmail, req.Code, req.NewPassword, ct);
+        return status is null
+            ? BadRequest(new { error = "code_invalid_or_expired" })
+            : Ok(new ResetPasswordResponse(status.Value.ToString()));
     }
 
     // POST /api/auth/logout

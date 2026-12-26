@@ -437,10 +437,18 @@ function duration(seconds) {
   return minutes < 60 ? `${minutes} dk` : `${Math.floor(minutes / 60)} sa ${minutes % 60} dk`;
 }
 
-function avatar(name, badge) {
+/** Kullanıcı adından base64 JPEG'e; yalnızca kendimizin, arkadaşların ve ortak grup üyelerinin fotoğrafı bulunur. */
+const photos = new Map();
+function showPhotos(avatars) {
+  photos.clear();
+  for (const a of avatars) photos.set(a.username, a.jpeg);
+}
+
+function avatar(name, badge, photo = photos.get(name)) {
   let hue = 0;
   for (const c of name) hue = (hue * 31 + c.codePointAt(0)) % 360;
-  const node = el('div', { className: 'avatar', textContent: name.slice(0, 1).toLocaleUpperCase('tr') }, badge && el('span', {}, icon(badge)));
+  const node = el('div', { className: 'avatar', textContent: photo ? '' : name.slice(0, 1).toLocaleUpperCase('tr') },
+    photo ? el('img', { className: 'photo', src: `data:image/jpeg;base64,${photo}`, alt: '', draggable: false }) : null, badge && el('span', {}, icon(badge)));
   node.style.setProperty('--hue', hue);
   return node;
 }

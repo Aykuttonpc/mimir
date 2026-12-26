@@ -1,5 +1,6 @@
 package com.aykutcincik.mimir.ui.components
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -12,9 +13,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.aykutcincik.mimir.Avatars
 
 // PC ile aynı hesap: bir kişi her cihazda aynı renkte görünür.
 private fun avatarColor(name: String): Color {
@@ -29,9 +32,10 @@ private fun avatarColor(name: String): Color {
 }
 
 /**
- * Adın baş harfi, kişiye sabit renk üstünde.
+ * Kişinin fotoğrafı; yoksa adın baş harfi, kişiye sabit renk üstünde.
  * @param ring kendi resminde altın halka
  * @param online sağ altta duran yeşil nokta
+ * @param group ad bir gruba ait; aynı adlı kişinin fotoğrafı gösterilmez
  */
 @Composable
 fun MimirAvatar(
@@ -40,7 +44,9 @@ fun MimirAvatar(
     size: Dp = 40.dp,
     ring: Boolean = false,
     online: Boolean = false,
+    group: Boolean = false,
 ) {
+    val photo = if (group) null else Avatars.photos[username]
     val initial = username.firstOrNull()?.uppercaseChar()?.toString() ?: "?"
     val cs = MaterialTheme.colorScheme
     // Harf daireyle büyür; sistem yazı boyutu büyütülünce taşmaz.
@@ -50,16 +56,20 @@ fun MimirAvatar(
         Box(
             modifier = Modifier
                 .size(size)
+                .let { if (ring) it.border(2.dp, cs.secondary, CircleShape) else it }
                 .clip(CircleShape)
-                .background(avatarColor(username))
-                .let { if (ring) it.border(2.dp, cs.secondary, CircleShape) else it },
+                .background(avatarColor(username)),
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = initial,
-                style = MaterialTheme.typography.titleMedium.copy(fontSize = letter, lineHeight = letter),
-                color = Color.White,
-            )
+            if (photo != null) {
+                Image(photo.image, contentDescription = null, modifier = Modifier.size(size), contentScale = ContentScale.Crop)
+            } else {
+                Text(
+                    text = initial,
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = letter, lineHeight = letter),
+                    color = Color.White,
+                )
+            }
         }
 
         if (online) {

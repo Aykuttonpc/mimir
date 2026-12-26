@@ -8,6 +8,7 @@ public class MimirDbContext : DbContext
     public MimirDbContext(DbContextOptions<MimirDbContext> options) : base(options) { }
 
     public DbSet<User> Users => Set<User>();
+    public DbSet<UserAvatar> UserAvatars => Set<UserAvatar>();
     public DbSet<Invitation> Invitations => Set<Invitation>();
     public DbSet<OtpCode> OtpCodes => Set<OtpCode>();
     public DbSet<AdminApproval> AdminApprovals => Set<AdminApproval>();
@@ -58,6 +59,14 @@ public class MimirDbContext : DbContext
             e.HasIndex(x => x.FriendKey).IsUnique();
         });
 
+        mb.Entity<UserAvatar>(e =>
+        {
+            e.ToTable("user_avatars");
+            e.HasKey(x => x.UserId);
+            e.Property(x => x.UserId).ValueGeneratedNever();
+            e.HasOne<User>().WithOne().HasForeignKey<UserAvatar>(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
         mb.Entity<Invitation>(e =>
         {
             e.ToTable("invitations");
@@ -79,6 +88,7 @@ public class MimirDbContext : DbContext
 
             e.Property(x => x.CodeHash).HasMaxLength(64).IsRequired();
             e.Property(x => x.AttemptCount).HasDefaultValue(0);
+            e.Property(x => x.Purpose).HasDefaultValue(OtpPurpose.VerifyEmail);
             e.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
 
             e.HasIndex(x => x.UserId);

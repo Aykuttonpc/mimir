@@ -329,7 +329,7 @@ fun ChatScreen(
                     ) {
                         if (isGroup) {
                             if (pomodoro == true) WellIcon(size = 36.dp)
-                            else MimirAvatar(username = displayName, size = 36.dp)
+                            else MimirAvatar(username = displayName, size = 36.dp, group = true)
                         } else {
                             MimirAvatar(username = displayName, size = 36.dp, online = peerOnline)
                         }

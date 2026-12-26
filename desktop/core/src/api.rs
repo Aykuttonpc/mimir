@@ -17,6 +17,8 @@ const VERSION: &str = match option_env!("MIMIR_APP_VERSION") {
 };
 const PLATFORM: &str = if cfg!(target_os = "ios") { "ios" } else { "desktop" };
 const TOKENS: &str = "tokens";
+/// En büyük boyda 100 mesajlık bir sayfa (kaçış karakterleriyle) sığmalı; sığmazsa eşitleme kilitlenir.
+const MAX_REPLY: u64 = 64 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -93,6 +95,18 @@ impl Api {
         let body = json!({ "invitationToken": invite, "email": email, "username": username, "password": password });
         let (status, reply) = self.raw("POST", "api/auth/register", Some(&body), None)?;
         check(status, reply).map(|_| ())
+    }
+
+    pub fn forgot_password(&self, account: &str) -> Result<()> {
+        let (status, reply) = self.raw("POST", "api/auth/forgot-password", Some(&json!({ "usernameOrEmail": account })), None)?;
+        check(status, reply).map(|_| ())
+    }
+
+    /// Hesabın yeni durumunu döndürür (`Active`, `PendingAdmin`).
+    pub fn reset_password(&self, account: &str, code: &str, new: &str) -> Result<String> {
+        let body = json!({ "usernameOrEmail": account, "code": code, "newPassword": new });
+        let (status, reply) = self.raw("POST", "api/auth/reset-password", Some(&body), None)?;
+        Ok(check(status, reply)?["status"].as_str().unwrap_or_default().to_owned())
     }
 
     /// Giriş gerektirmez; eski sürüm daha giriş ekranında durdurulur.
@@ -185,7 +199,7 @@ impl Api {
         };
         let mut response = result?;
         let status = response.status().as_u16();
-        let text = response.body_mut().read_to_string().map_err(|_| Error::Network)?;
+        let text = response.body_mut().with_config().limit(MAX_REPLY).read_to_string().map_err(|_| Error::Network)?;
         Ok((status, serde_json::from_str(&text).unwrap_or(Value::Null)))
     }
 }

@@ -64,11 +64,17 @@ public class MessagesController : ControllerBase
 
     private DeliveryOrigin Origin => new(CurrentUserId, CurrentDeviceId);
 
+    // Sayfa başına şifreli bayt; bir baytın JSON'da altı karaktere çıkması istemcinin 10 MB sınırını aşmasın.
+    private const int PendingPageBytes = 1_500_000;
+
     // Birebir sohbette açık metin kabul edilmez; eski ya da hatalı istemci yanlışlıkla sızdıramasın.
-    private Task<bool> RequiresSealingAsync(Guid conversationId, string content, CancellationToken ct) =>
-        MessageLimits.IsSealed(content)
-            ? Task.FromResult(false)
-            : _db.Conversations.AnyAsync(c => c.Id == conversationId && c.Type == ConversationType.Dm, ct);
+    // Gruba konan birebir zarf da: alıcılar grubu birebir sayıp bir daha kullanamaz hâle gelir.
+    private async Task<string?> RejectionAsync(Guid conversationId, string content, CancellationToken ct)
+    {
+        var direct = await _db.Conversations.AnyAsync(c => c.Id == conversationId && c.Type == ConversationType.Dm, ct);
+        if (direct) return MessageLimits.IsSealed(content) ? null : "encryption_required";
+        return MessageLimits.IsDirectEnvelope(content) ? "direct_envelope_in_group" : null;
+    }
 
     // GET /api/messages/{conversationId}?before=...&limit=50
     [HttpGet("{conversationId:guid}")]
@@ -106,19 +112,23 @@ public class MessagesController : ControllerBase
         return Ok(dtos);
     }
 
-    // GET /api/messages/pending — bu kullanıcıya teslim edilmeyi bekleyenler, kuyruk sırasıyla
+    // GET /api/messages/pending?limit=200&after=0 — teslim edilmeyi bekleyenler, kuyruk sırasıyla.
+    // `after`: alındı bildirilemeyen (onay bekleyen) satırlar kuyruğun gerisini kapatmasın.
     [HttpGet("pending")]
-    public async Task<IActionResult> Pending([FromQuery] int limit = 200, CancellationToken ct = default)
+    public async Task<IActionResult> Pending(
+        [FromQuery] int limit = 200, [FromQuery] long after = 0, CancellationToken ct = default)
     {
         var me = CurrentUserId;
         var device = CurrentDeviceId;
         var rows = await (
             from d in _db.MessageDeliveries.AsNoTracking()
             join m in _db.Messages.AsNoTracking() on d.MessageId equals m.Id
-            where d.UserId == me && (device == null || d.DeviceId == null || d.DeviceId == device)
+            where d.UserId == me && d.Seq > after && (device == null || d.DeviceId == null || d.DeviceId == device)
             orderby d.Seq
             select new { d.Seq, Message = m }
         ).Take(Math.Clamp(limit, 1, 500)).ToListAsync(ct);
+        var bytes = 0;
+        rows = rows.TakeWhile((r, i) => (bytes += r.Message.Ciphertext.Length) <= PendingPageBytes || i == 0).ToList();
 
         var convIds = rows.Select(r => r.Message.ConversationId).Distinct().ToList();
         var lastRead = await _db.ConversationMembers.AsNoTracking()
@@ -174,8 +184,8 @@ public class MessagesController : ControllerBase
         var me = CurrentUserId;
         if (await _conversations.GetActiveMemberAsync(conversationId, me, ct) is null)
             return Forbid();
-        if (await RequiresSealingAsync(conversationId, req.Content, ct))
-            return BadRequest(new { error = "encryption_required" });
+        if (await RejectionAsync(conversationId, req.Content, ct) is { } reason)
+            return BadRequest(new { error = reason });
 
         if (req.Id is { } wanted)
         {
@@ -246,8 +256,8 @@ public class MessagesController : ControllerBase
             _db.Messages.Add(msg);
         }
 
-        if (await RequiresSealingAsync(msg.ConversationId, req.Content, ct))
-            return BadRequest(new { error = "encryption_required" });
+        if (await RejectionAsync(msg.ConversationId, req.Content, ct) is { } reason)
+            return BadRequest(new { error = reason });
 
         msg.Iv = cipher.Iv;
         msg.Ciphertext = cipher.Ciphertext;

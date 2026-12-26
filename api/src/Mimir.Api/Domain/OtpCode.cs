@@ -1,7 +1,13 @@
 namespace Mimir.Api.Domain;
 
+public enum OtpPurpose
+{
+    VerifyEmail,
+    ResetPassword,
+}
+
 /// <summary>
-/// Email verification kodları için. SMS yok (ADR-010).
+/// E-postayla giden doğrulama bağlantıları ve şifre sıfırlama kodları. SMS yok (ADR-010).
 /// Hash olarak saklanır (ham kod kullanıcıya bir kez gösterilir, DB'de yok).
 /// </summary>
 public class OtpCode
@@ -9,6 +15,9 @@ public class OtpCode
     public Guid Id { get; set; } = Guid.NewGuid();
 
     public Guid UserId { get; set; }
+
+    /// <summary> Bir işin kodu ötekinde geçmez. </summary>
+    public OtpPurpose Purpose { get; set; } = OtpPurpose.VerifyEmail;
 
     /// <summary> SHA-256 hash. </summary>
     public string CodeHash { get; set; } = null!;
