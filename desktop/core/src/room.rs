@@ -131,7 +131,13 @@ impl Client {
     }
 
     pub fn leave_call(&self, conversation: &str, session: &str) -> Result<()> {
-        *self.call_session.lock().unwrap() = None;
+        {
+            // Başka aramaya geçilmişse geç gelen ayrılış yeni oturumu silmesin.
+            let mut current = self.call_session.lock().unwrap();
+            if current.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(session)) {
+                *current = None;
+            }
+        }
         self.api.send("DELETE", &format!("api/groups/{conversation}/call/{session}"), None).map(|_| ())
     }
 
