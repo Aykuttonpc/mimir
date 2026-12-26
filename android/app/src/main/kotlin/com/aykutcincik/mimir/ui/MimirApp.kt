@@ -38,6 +38,7 @@ import com.aykutcincik.mimir.data.ApiResult
 import com.aykutcincik.mimir.data.DataStoreTokenStorage
 import com.aykutcincik.mimir.push.PushRegistrar
 import com.aykutcincik.mimir.realtime.RealtimeClient
+import com.aykutcincik.mimir.room.RoomHost
 import com.aykutcincik.mimir.ui.components.MimirBottomBar
 import com.aykutcincik.mimir.ui.components.MimirTab
 import com.aykutcincik.mimir.util.VersionGate
@@ -74,6 +75,7 @@ sealed interface AuthDetail {
     data object ChangePassword : AuthDetail
     data object Call : AuthDetail   // Sprint #12 — fullscreen call UI (CallManager state'inden render)
     data object NewGroup : AuthDetail
+    data class Room(val conversationId: String, val title: String, val pomodoro: Boolean) : AuthDetail
     data class GroupDetail(val conversationId: String) : AuthDetail
     data class Security(val peerUserId: String, val peerUsername: String, val back: Chat) : AuthDetail
     data object Devices : AuthDetail
@@ -154,6 +156,7 @@ fun MimirApp() {
                 storage.load()?.let { api.logout(it.refreshToken) }
             }
             TokenKeeper.clear(ctx)
+            RoomHost.signOut()
             E2ee.close()
             screen = Screen.Login
         }
@@ -217,6 +220,17 @@ private fun AuthedScaffold(
 
     // TEK RealtimeClient — Authed lifecycle. ChatScreen bunu paylaşır.
     val realtime = remember(state.accessToken) { RealtimeClient(state.accessToken) }
+    remember(state.accessToken) { RoomHost.bind(ctx, state.accessToken, state.userId) }
+    val voice by RoomHost.voice.collectAsState()
+    LaunchedEffect(state.accessToken) {
+        realtime.events.collect { ev ->
+            when (ev) {
+                is RealtimeClient.RealtimeEvent.Room -> RoomHost.event(ev.name, ev.json)
+                is RealtimeClient.RealtimeEvent.Connected -> RoomHost.online()
+                else -> {}
+            }
+        }
+    }
     LaunchedEffect(state.accessToken) {
         // Hub açılmadan hazır olmalı; yoksa ilk gelen arama çözülemez.
         E2ee.attach(ctx.applicationContext, state.accessToken, state.userId)
@@ -253,6 +267,10 @@ private fun AuthedScaffold(
     }
     val callState by CallManager.state.collectAsState()
     LaunchedEffect(callState) {
+        // İki arama aynı mikrofonu paylaşamaz; birebir arama öne geçer.
+        if (callState is com.aykutcincik.mimir.call.webrtc.session.CallSession.State.Outgoing ||
+            callState is com.aykutcincik.mimir.call.webrtc.session.CallSession.State.Connecting
+        ) RoomHost.leaveCall()
         if (callState is com.aykutcincik.mimir.call.webrtc.session.CallSession.State.Incoming &&
             state.detail != AuthDetail.Call) {
             onUpdate(state.copy(detail = AuthDetail.Call))
@@ -288,6 +306,9 @@ private fun AuthedScaffold(
                             onUpdate(state.copy(detail = AuthDetail.Call))
                         }
                     } else null,
+                    onOpenRoom = { title, pomodoro ->
+                        onUpdate(state.copy(detail = AuthDetail.Room(detail.conversationId, title, pomodoro)))
+                    },
                     onOpenSecurity = { peerId ->
                         onUpdate(state.copy(detail = AuthDetail.Security(peerId, detail.displayName, detail)))
                     },
@@ -323,9 +344,15 @@ private fun AuthedScaffold(
             AuthDetail.NewGroup -> CreateGroupScreen(
                 accessToken = state.accessToken,
                 onBack = { onUpdate(state.copy(detail = null)) },
-                onCreated = { convId, name ->
-                    onUpdate(state.copy(detail = AuthDetail.Chat(convId, name, isGroup = true)))
+                onCreated = { convId, name, pomodoro ->
+                    onUpdate(state.copy(detail = if (pomodoro) AuthDetail.Room(convId, name, true) else AuthDetail.Chat(convId, name, isGroup = true)))
                 },
+            )
+            is AuthDetail.Room -> RoomScreen(
+                conversationId = detail.conversationId,
+                title = detail.title,
+                pomodoro = detail.pomodoro,
+                onBack = { onUpdate(state.copy(detail = AuthDetail.Chat(detail.conversationId, detail.title, isGroup = true))) },
             )
             is AuthDetail.GroupDetail -> GroupDetailScreen(
                 accessToken = state.accessToken,
@@ -358,6 +385,16 @@ private fun AuthedScaffold(
         },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+            if (voice.active) {
+                ActiveCallBanner(voice) {
+                    scope.launch {
+                        val api = Apis.messaging(state.accessToken)
+                        val pomodoro = (api.getConversation(voice.conversationId) as? ApiResult.Success)?.value?.pomodoro ?: false
+                        api.close()
+                        onUpdate(state.copy(detail = AuthDetail.Room(voice.conversationId, voice.title, pomodoro)))
+                    }
+                }
+            }
             if (ownDeviceWaiting) {
                 SecurityBanner(
                     text = "Hesabına yeni bir cihaz eklendi. Sen değilsen hemen kaldır.",

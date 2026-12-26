@@ -44,7 +44,7 @@ class RealtimeClient(
     @Volatile private var stopped = false
     private val closed = Channel<Unit>(Channel.CONFLATED)
 
-    private val _events = MutableSharedFlow<RealtimeEvent>(replay = 0, extraBufferCapacity = 64)
+    private val _events = MutableSharedFlow<RealtimeEvent>(replay = 0, extraBufferCapacity = 256)
     val events: SharedFlow<RealtimeEvent> = _events.asSharedFlow()
 
     sealed interface RealtimeEvent {
@@ -65,6 +65,8 @@ class RealtimeClient(
         data class CallRejected(val event: CallSimpleEvent) : RealtimeEvent
         data class CallEnded(val event: CallSimpleEvent) : RealtimeEvent
         data class CallHandled(val event: CallHandledEvent) : RealtimeEvent
+        /** Pomodoro odası ve grup araması; içeriğini odayı barındıran okur. */
+        data class Room(val name: String, val json: String) : RealtimeEvent
         data object Connected : RealtimeEvent
         data object Disconnected : RealtimeEvent
         data class Error(val cause: Throwable) : RealtimeEvent
@@ -133,6 +135,12 @@ class RealtimeClient(
         conn.on("ConversationRenamed", { ev ->
             _events.tryEmit(RealtimeEvent.Renamed(ev))
         }, ConversationRenamedEvent::class.java)
+
+        for (name in ROOM_EVENTS) {
+            conn.on(name, { ev ->
+                _events.tryEmit(RealtimeEvent.Room(name, org.json.JSONObject(ev).toString()))
+            }, Map::class.java)
+        }
 
         // Sprint #12 — call signaling events
         conn.on("IncomingCall", { ev ->
@@ -216,6 +224,7 @@ class RealtimeClient(
         get() = hub?.connectionState == HubConnectionState.CONNECTED
 
     companion object {
+        val ROOM_EVENTS = listOf("PomodoroChanged", "PomodoroCheer", "RoomNotice", "GroupCallChanged", "GroupCallSignal")
         private const val TAG = "RealtimeClient"
         private const val MIN_BACKOFF_MS = 1_000L
         private const val MAX_BACKOFF_MS = 60_000L

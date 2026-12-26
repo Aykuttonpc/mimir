@@ -16,6 +16,10 @@
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />   <!-- bluetooth headset için -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
+    <!-- Grup araması uygulama arkadayken sürsün -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+
     <!-- Görüntülü arama; kamerasız cihaza da kurulabilsin -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -49,6 +53,11 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/provider_paths" />
         </provider>
+
+        <service
+            android:name=".room.CallService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
 
         <!-- ADR-017: FCM service. onMessageReceived burada handle edilir. -->
         <service

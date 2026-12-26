@@ -33,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -64,7 +65,7 @@ import kotlinx.coroutines.launch
 fun CreateGroupScreen(
     accessToken: String,
     onBack: () -> Unit,
-    onCreated: (conversationId: String, name: String) -> Unit,
+    onCreated: (conversationId: String, name: String, pomodoro: Boolean) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val friendsApi = remember(accessToken) { Apis.friends(accessToken) }
@@ -74,6 +75,7 @@ fun CreateGroupScreen(
     val friends = remember { mutableStateListOf<FriendDto>() }
     val selectedIds = remember { mutableStateListOf<String>() }
     var name by remember { mutableStateOf("") }
+    var pomodoro by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var creating by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
@@ -133,8 +135,8 @@ fun CreateGroupScreen(
                             errorText = null
                             scope.launch {
                                 val trimmed = name.trim()
-                                when (val r = messagingApi.createGroup(trimmed, selectedIds.toList())) {
-                                    is ApiResult.Success -> onCreated(r.value.id, trimmed)
+                                when (val r = messagingApi.createGroup(trimmed, selectedIds.toList(), pomodoro)) {
+                                    is ApiResult.Success -> onCreated(r.value.id, trimmed, pomodoro)
                                     is ApiResult.Error -> errorText = "Oluşturulamadı (HTTP ${r.code}) ${r.errorKey ?: ""}"
                                     is ApiResult.Failure -> errorText = "Bağlantı hatası: ${r.cause.message}"
                                 }
@@ -193,6 +195,20 @@ fun CreateGroupScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 16.dp),
                     )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clickable { pomodoro = !pomodoro }.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("🍅 Pomodoro grubu", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = "Hep açık çalışma odası, ortak sayaç ve haftalık yarış. Sonradan değiştirilemez.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(checked = pomodoro, onCheckedChange = { pomodoro = it })
+                    }
                 }
             }
         }

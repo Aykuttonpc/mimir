@@ -11,6 +11,7 @@ on:
     branches: [main]
     paths:
       - 'android/**'
+      - 'desktop/app/ui/**'
       - 'crypto/**'
       - '.github/workflows/deploy-apk.yml'
   workflow_dispatch:

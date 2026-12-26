@@ -7,6 +7,7 @@ import com.aykutcincik.mimir.data.KeysApi
 import com.aykutcincik.mimir.data.MessagingApi
 import com.aykutcincik.mimir.data.MimirApi
 import com.aykutcincik.mimir.data.PushApi
+import com.aykutcincik.mimir.data.RoomApi
 import com.aykutcincik.mimir.util.VersionGate
 
 /**
@@ -33,5 +34,6 @@ object Apis {
     fun friends(token: String) = FriendsApi(accessToken = token, appVersion = version, appPlatform = PLATFORM, onVersionGate = onGate)
     fun push(token: String) = PushApi(accessToken = token, appVersion = version, appPlatform = PLATFORM, onVersionGate = onGate)
     fun keys(token: String) = KeysApi(accessToken = token, appVersion = version, appPlatform = PLATFORM, onVersionGate = onGate)
+    fun room(token: String) = RoomApi(accessToken = token, appVersion = version, appPlatform = PLATFORM, onVersionGate = onGate)
     fun call(token: String) = CallApi(accessToken = token, appVersion = version, appPlatform = PLATFORM, onVersionGate = onGate)
 }

@@ -117,5 +117,35 @@ object Notifications {
         }
     }
 
+    /** Mola ve odak bildirimi. Kanalı ayrıdır: mesajlar sessizken de çalsın ya da tek başına kapatılabilsin. */
+    fun showRoomNotice(ctx: Context, conversationId: String, title: String, text: String) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            ctx.getSystemService(NotificationManager::class.java)?.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID_ROOM, "Pomodoro", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "Mola başladı, odak başladı ve oturum planı"
+                    enableVibration(true)
+                }
+            )
+        }
+        val id = conversationId.hashCode() xor 0x25
+        val pi = PendingIntent.getActivity(
+            ctx, id,
+            Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val notif = NotificationCompat.Builder(ctx, CHANNEL_ID_ROOM)
+            .setSmallIcon(android.R.drawable.ic_popup_reminder)
+            .setContentTitle(title.ifBlank { "Pomodoro" })
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+        runCatching { NotificationManagerCompat.from(ctx).notify(id, notif) }
+    }
+
+    const val CHANNEL_ID_ROOM = "mimir_pomodoro"
     const val EXTRA_OPEN_CONVERSATION_ID = "open_conversation_id"
 }
