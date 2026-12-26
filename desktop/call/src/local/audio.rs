@@ -12,6 +12,7 @@ struct State {
     speaker: Option<String>,
     /// Yalnızca arama sürerken doludur.
     factory: Option<PeerConnectionFactory>,
+    problem: Option<&'static str>,
 }
 
 #[derive(Default)]
@@ -36,6 +37,7 @@ impl Selection {
         let track = factory.create_device_audio_track("ses");
         if !factory.acquire_platform_adm() {
             // Ses sunucusu yoksa arama yine kurulur; görüntü ve ekran çalışır.
+            self.0.lock().unwrap().problem = Some("sound_missing");
             return Ok(Audio { track, microphone: false, guard: Box::new(()) });
         }
         let mut state = self.0.lock().unwrap();
@@ -47,11 +49,27 @@ impl Selection {
             factory.set_playout_device_by_guid(id);
         }
         let microphone = factory.recording_devices() > 0;
+        let speaker = factory.playout_devices() > 0;
         factory.set_adm_recording_enabled(microphone);
-        factory.set_adm_playout_enabled(factory.playout_devices() > 0);
+        factory.set_adm_playout_enabled(speaker);
+        state.problem = match (microphone, speaker) {
+            (false, false) => Some("sound_missing"),
+            (false, true) => Some("microphone_missing"),
+            (true, false) => Some("speaker_missing"),
+            // İzin verilmeyen mikrofon listede görünür ama hazırlanamaz. Kayıt başlamadan bırakılır.
+            (true, true) => {
+                let ready = factory.init_recording();
+                factory.stop_recording();
+                (!ready).then_some("microphone_blocked")
+            }
+        };
         state.factory = Some(factory.clone());
         let guard: Guard = Box::new(Open { state: self.0.clone(), factory: factory.clone() });
         Ok(Audio { track, microphone, guard })
+    }
+
+    pub fn problem(&self) -> Option<&'static str> {
+        self.0.lock().unwrap().problem
     }
 
     pub fn list(&self) -> (Vec<Device>, Vec<Device>) {

@@ -352,8 +352,9 @@ impl Call {
             after: None,
             room,
         };
-        if !call.audio.as_ref().is_ok_and(|a| a.microphone) {
-            call.warn("microphone_missing");
+        let silent = !call.audio.as_ref().is_ok_and(|a| a.microphone);
+        if let Some(code) = call.room.devices.audio_problem().or(silent.then_some("microphone_missing")) {
+            call.warn(code);
         }
         call
     }

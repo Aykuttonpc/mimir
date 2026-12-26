@@ -52,6 +52,11 @@ pub trait Devices: Send + Sync + 'static {
     fn start_camera(&self, device: Option<String>, sink: Sink) -> Result<Guard, String>;
     fn start_screen(&self, source: Option<String>, sink: Sink) -> Result<Guard, String>;
 
+    /// Son açılışta ses neden eksik kaldı; kullanıcıya söylenecek kod.
+    fn audio_problem(&self) -> Option<&'static str> {
+        None
+    }
+
     /// Hiçbir aygıtı çalıştırmaz, yalnızca adlarını sorar.
     fn list(&self) -> DeviceList {
         DeviceList::default()

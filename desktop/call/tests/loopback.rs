@@ -339,3 +339,17 @@ fn besinci_kamera_ve_ikinci_ekran_geri_cevrilir_sokulen_kamera_kapanir() {
     people[4].engine.set_camera(true, None);
     until("boşalan yer", SOON, || (people[4].engine.state()["camera"] == true).then_some(()));
 }
+
+#[test]
+fn ses_aygiti_yoksa_nedeni_soylenir_goruntu_yine_gider() {
+    let hall = Arc::new(Hall::default());
+    let deaf = Synthetic { audio_problem: Some("sound_missing"), ..Synthetic::new(60) };
+    let (a, b) = (person(&hall, "a", deaf), person(&hall, "b", Synthetic::new(180)));
+    a.join();
+    b.join();
+    assert_eq!(a.engine.state()["notice"]["code"], "sound_missing");
+    assert!(b.engine.state()["notice"].is_null());
+    a.engine.set_camera(true, None);
+    let id = session(&a.engine);
+    until("görüntü", SOON, || seen(&b.engine, &id, Kind::Camera));
+}

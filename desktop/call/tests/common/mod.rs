@@ -30,6 +30,7 @@ pub struct Synthetic {
     pub grainy: bool,
     /// Aygıt sökülmüş gibi davranır.
     pub broken: Arc<AtomicBool>,
+    pub audio_problem: Option<&'static str>,
 }
 
 impl Synthetic {
@@ -43,6 +44,7 @@ impl Synthetic {
             screens: Arc::default(),
             grainy: false,
             broken: Arc::default(),
+            audio_problem: None,
         }
     }
 }
@@ -163,6 +165,10 @@ impl Devices for Synthetic {
             microphone: true,
             guard,
         })
+    }
+
+    fn audio_problem(&self) -> Option<&'static str> {
+        self.audio_problem
     }
 
     fn start_camera(&self, _: Option<String>, sink: Sink) -> Result<Guard, String> {

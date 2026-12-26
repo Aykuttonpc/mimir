@@ -11,6 +11,14 @@ const EXPAND = 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5';
 const SHRINK = 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5';
 const CROSSED = 'M4 3l16 18';
 
+/** Arama sürdükçe ekranda kalır: giderilmeden ses gelmez ya da gitmez. */
+const AUDIO = {
+  sound_missing: 'Ses aygıtı bulunamadı: kimseyi duyamazsın, sesin de gitmez. Kulaklığını ya da hoparlörünü tak; Linux’ta PipeWire ya da PulseAudio’nun çalıştığından emin ol. Sonra aramadan ayrılıp yeniden katıl.',
+  microphone_missing: 'Mikrofon bulunamadı. Ötekileri duyarsın ama sesin gitmez. Mikrofonunu takıp aramaya yeniden katıl.',
+  microphone_blocked: 'Mikrofon açılamadı, sesin gitmiyor. Sistem ayarlarından mikrofon iznini aç (Windows’ta Gizlilik ve güvenlik, Mikrofon), mikrofonu kullanan başka uygulama varsa kapat, sonra yeniden katıl.',
+  speaker_missing: 'Hoparlör ya da kulaklık bulunamadı, kimseyi duyamazsın. Takıp aramaya yeniden katıl.',
+};
+
 const NOTICES = {
   camera_full: 'Aynı anda en fazla 4 kamera açılabilir.',
   screen_busy: 'Şu anda başka biri ekranını paylaşıyor.',
@@ -18,7 +26,6 @@ const NOTICES = {
   screen_unavailable: 'Ekran paylaşılamadı.',
   camera_lost: 'Kameranın bağlantısı koptu.',
   screen_ended: 'Ekran paylaşımın bitti.',
-  microphone_missing: 'Mikrofon açılamadı. Ötekileri duyarsın ama sesin gitmez.',
   replaced: 'Aramaya başka bir cihazından girdin, burada kapandı.',
   ended: 'Aramadan düştün. İstersen yeniden katıl.',
 };
@@ -42,7 +49,7 @@ function toggle(click, className = '') {
 
 class VoiceCall {
   constructor(host, invoke, onChange) {
-    Object.assign(this, { host, invoke, onChange, state: null, joining: null, pinned: null, warning: '', pictures: new Map() });
+    Object.assign(this, { host, invoke, onChange, state: null, joining: null, pinned: null, warning: '', sound: '', pictures: new Map() });
     const act = (work) => async () => { try { await work(); } catch (e) { this.warn(message(e)); } };
 
     this.mic = [0, 1, 2].map(() => toggle(() => this.toggleMute()));
@@ -173,10 +180,24 @@ class VoiceCall {
   #take(state) {
     const before = this.state;
     this.state = state;
+    if (state?.status !== 'on' || state.session !== before?.session) this.sound = '';
+    if (state?.status === 'on' && AUDIO[state.notice?.code]) this.sound = AUDIO[state.notice.code];
     if (['ended', 'replaced'].includes(state?.status)) this.warn(NOTICES[state.status]);
-    if (state?.notice && state.notice.id !== (before?.session === state.session ? before.notice?.id : undefined)) this.warn(NOTICES[state.notice.code] ?? '');
+    if (state?.notice && state.notice.id !== (before?.session === state.session ? before.notice?.id : undefined) && !AUDIO[state.notice.code]) this.warn(NOTICES[state.notice.code] ?? '');
     this.#say(before, state);
+    this.#wait(state);
     this.onChange();
+  }
+
+  /** Onaylanmamış yeni cihaza kimse yanıt veremez; kullanıcı sonsuza dek "bağlanıyor" görmesin. */
+  #wait(state) {
+    if (state?.status === 'on' && state.peers.length && state.peers.every((p) => p.status === 'connecting')) {
+      this.waiting ??= setTimeout(() => { this.stuck = true; this.onChange(); }, 20000);
+      return;
+    }
+    clearTimeout(this.waiting);
+    this.waiting = null;
+    this.stuck = false;
   }
 
   /** Görmeyen kullanıcı için: kim geldi, kim ekranını paylaşıyor. */
@@ -210,7 +231,7 @@ class VoiceCall {
     this.cardTitle.textContent = this.active ? `Aramadasın: ${this.active.title}` : '';
     this.cardButtons.hidden = !this.active;
     // Arama çubuğu ekrandaysa uyarı orada yazar.
-    const note = this.bar.checkVisibility() ? '' : this.warning;
+    const note = this.bar.checkVisibility() ? '' : this.warning || this.sound;
     if (this.cardNote.textContent !== note) this.cardNote.textContent = note;
     this.sharing.hidden = !on?.screen;
     this.sharingText.textContent = on?.screen ? `Ekranını paylaşıyorsun: ${this.active.title}` : '';
@@ -312,7 +333,8 @@ function callBar(call, participants, conversationId, title) {
   }
   const need = people.filter((p) => p.status === 'needsApproval').map((p) => `${p.name} cihaz değiştirmiş. Birebir sohbetinizde güvenlik kodunu onaylayınca sesi açılır.`);
   const old = people.filter((p) => p.status === 'outdated').map((p) => `${p.name} uygulamasını güncelleyince sesi gelir.`);
-  const note = call.warning || [...need, ...old].join(' ');
+  const stuck = here && call.stuck ? ['Kimseye bağlanılamadı. Bu bilgisayarı yeni eklediysen eski cihazındaki cihaz listesinden onayla; bağlanması bir dakikayı bulabilir.'] : [];
+  const note = call.warning || [here ? call.sound : '', ...need, ...old, ...stuck].filter(Boolean).join(' ');
   if (call.note.textContent !== note) call.note.textContent = note;
   call.at = { id: conversationId, title };
   bar.classList.toggle('live', here);
