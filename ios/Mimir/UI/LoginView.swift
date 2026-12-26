@@ -62,7 +62,7 @@ struct RegisterView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
             }
-            Section("Hesap") {
+            Section {
                 TextField("E-posta", text: $email)
                     .textContentType(.emailAddress)
                     .keyboardType(.emailAddress)
@@ -74,6 +74,10 @@ struct RegisterView: View {
                     .autocorrectionDisabled()
                 SecureField("Parola", text: $password)
                     .textContentType(.newPassword)
+            } header: {
+                Text("Hesap")
+            } footer: {
+                Text("Kullanıcı adı en az 3 karakter: Türkçe karakter ve boşluk olmadan harf, rakam, alt çizgi. Parola en az 8 karakter.")
             }
             Section {
                 Button {
@@ -91,15 +95,29 @@ struct RegisterView: View {
         .navigationTitle("Kayıt")
     }
 
+    // Sunucudaki kuralların aynısı; sunucu hangi alanı reddettiğini söylemez.
+    private var problem: String? {
+        if !email.contains("@") { return "Geçerli bir e-posta adresi yaz." }
+        if name.range(of: "^[a-zA-Z0-9_]{3,50}$", options: .regularExpression) == nil {
+            return "Kullanıcı adında yalnızca harf, rakam ve alt çizgi olabilir; Türkçe karakter ve boşluk olmaz. 3-50 karakter."
+        }
+        // Sunucu uzunluğu UTF-16 birimiyle sayar.
+        if !(8...72).contains(password.utf16.count) { return "Parola 8-72 karakter olmalı." }
+        return nil
+    }
+
+    private var name: String { username.trimmingCharacters(in: .whitespaces) }
+
     private func submit() async {
+        error = problem
+        if error != nil { return }
         isBusy = true
-        error = nil
         defer { isBusy = false }
         do {
             let response = try await APIClient.register(RegisterRequest(
                 invitationToken: invitation.trimmingCharacters(in: .whitespacesAndNewlines),
                 email: email.trimmingCharacters(in: .whitespaces),
-                username: username.trimmingCharacters(in: .whitespaces),
+                username: name,
                 password: password
             ))
             result = response.message
