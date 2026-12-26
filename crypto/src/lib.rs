@@ -4,8 +4,13 @@
 //! tabanlıdır: Kotlin, Swift ve Tauri aynı tipleri sorunsuz taşıyabilsin.
 
 mod machine;
+mod protocol;
 
 pub use machine::CryptoMachine;
+pub use protocol::{
+    ApprovedBy, ClaimedKey, DirectoryDevice, Item, ItemKind, KnownDevice, OpenedItem, PeerTrust,
+    is_sealed,
+};
 
 uniffi::setup_scaffolding!();
 
@@ -38,6 +43,14 @@ pub enum CryptoError {
     InvalidPickleKey,
     #[error("bu cihazla kurulmuş oturum yok")]
     NoSession,
+    #[error("gönderen cihaz rehberde yok")]
+    UnknownDevice,
+    #[error("cihaz henüz onaylanmadı")]
+    UntrustedDevice,
+    #[error("mesaj bu cihaz için şifrelenmemiş")]
+    NotForThisDevice,
+    #[error("mesajın içindeki bilgiler sunucunun bildirdiğiyle uyuşmuyor")]
+    ContextMismatch,
 }
 
 /// Cihazın sunucuya yüklediği açık kimlik anahtarları (base64).
@@ -86,11 +99,6 @@ impl Device {
             curve25519: self.account.curve25519_key().to_base64(),
             ed25519: self.account.ed25519_key().to_base64(),
         }
-    }
-
-    /// Karşılaştırma ekranında gösterilen parmak izi.
-    pub fn fingerprint(&self) -> String {
-        self.account.ed25519_key().to_base64()
     }
 
     pub fn sign(&self, message: &str) -> String {

@@ -1,156 +1,242 @@
-use mimir_crypto::{CryptoError, Device, Envelope, Session, ENVELOPE_NORMAL, ENVELOPE_PREKEY};
+use std::sync::Arc;
 
-const KEY: [u8; 32] = [7; 32];
+use mimir_crypto::{
+    is_sealed, ApprovedBy, ClaimedKey, CryptoError, CryptoMachine, DirectoryDevice, Item, ItemKind,
+    PeerTrust,
+};
 
-/// Ali, Berk'in rehberdeki anahtarlarıyla oturum açar; Berk ilk mesajla oturumu kurar.
-fn handshake(first: &str) -> (Device, Device, Session, Session) {
-    let ali = Device::new();
-    let mut berk = Device::new();
+const ALI: &str = "aaaaaaaa-0000-0000-0000-000000000001";
+const BERK: &str = "BBBBBBBB-0000-0000-0000-000000000002";
+const CEM: &str = "cccccccc-0000-0000-0000-000000000003";
+const SOHBET: &str = "dddddddd-0000-0000-0000-000000000004";
+const KEY: [u8; 32] = [3; 32];
 
-    let otk = berk.generate_one_time_keys(1).remove(0);
-    berk.mark_keys_as_published();
-    let berk_keys = berk.identity_keys();
+type Machine = Arc<CryptoMachine>;
 
-    let mut ali_session = ali
-        .start_session(&berk_keys.curve25519, &berk_keys.ed25519, &otk.key, &otk.signature)
+fn machine(user: &str) -> Machine {
+    CryptoMachine::create(user.into())
+}
+
+fn curve(m: &Machine) -> String {
+    m.identity_keys().curve25519
+}
+
+fn entry(m: &Machine) -> DirectoryDevice {
+    let keys = m.identity_keys();
+    DirectoryDevice {
+        curve25519: keys.curve25519,
+        ed25519: keys.ed25519,
+        signature: m.registration_signature(),
+        approved_by: None,
+    }
+}
+
+fn sessions(from: &Machine, user: &str, devices: &[&Machine]) {
+    for missing in from.missing_sessions(user.into()) {
+        let target = devices.iter().find(|d| curve(d) == missing).unwrap();
+        let otk = target.generate_one_time_keys(1).remove(0);
+        target.mark_keys_as_published();
+        from.open_session(
+            user.into(),
+            ClaimedKey { curve25519: missing, key: otk.key, signature: otk.signature },
+        )
         .unwrap();
-    let envelope = ali_session.encrypt(first).unwrap();
-    assert_eq!(envelope.kind, ENVELOPE_PREKEY);
+    }
+}
 
-    let (berk_session, plaintext) =
-        berk.accept_session(&ali.identity_keys().curve25519, &envelope).unwrap();
-    assert_eq!(plaintext, first);
-    (ali, berk, ali_session, berk_session)
+fn message(id: &str, body: &str) -> Item {
+    Item {
+        kind: ItemKind::Message,
+        conversation_id: SOHBET.into(),
+        id: id.into(),
+        body: body.into(),
+        sent_at_ms: 1_000,
+    }
+}
+
+fn pair() -> (Machine, Machine) {
+    let (ali, berk) = (machine(ALI), machine(BERK));
+    assert_eq!(ali.update_directory(ALI.into(), vec![entry(&ali)]), PeerTrust::NoDevices);
+    assert_eq!(berk.update_directory(BERK.into(), vec![entry(&berk)]), PeerTrust::NoDevices);
+    assert_eq!(ali.update_directory(BERK.into(), vec![entry(&berk)]), PeerTrust::Trusted);
+    assert_eq!(berk.update_directory(ALI.into(), vec![entry(&ali)]), PeerTrust::Trusted);
+    sessions(&ali, BERK, &[&berk]);
+    (ali, berk)
+}
+
+fn receive(to: &Machine, from: &str, id: &str, wire: &str) -> Result<String, CryptoError> {
+    to.open(from.into(), Some(SOHBET.into()), Some(id.into()), wire.into()).map(|o| o.body)
 }
 
 #[test]
-fn iki_yonlu_mesajlasma() {
-    let (_, _, mut ali, mut berk) = handshake("selam");
-    assert_eq!(ali.session_id(), berk.session_id());
+fn mesaj_gider_ve_baglamiyla_dogrulanir() {
+    let (ali, berk) = pair();
+    let wire = ali.seal(BERK.into(), message("m1", "selam"), None).unwrap();
+    assert!(is_sealed(&wire));
+    assert!(!wire.contains("selam"));
+    assert_eq!(receive(&berk, ALI, "M1", &wire).unwrap(), "selam");
+    assert!(receive(&berk, ALI, "m1", &wire).is_err());
+}
 
-    let reply = berk.encrypt("aleyküm selam 👋").unwrap();
-    assert_eq!(reply.kind, ENVELOPE_NORMAL);
-    assert_eq!(ali.decrypt(&reply).unwrap(), "aleyküm selam 👋");
+#[test]
+fn sunucu_mesaji_baska_yere_ilistiremez() {
+    let (ali, berk) = pair();
+    let wire = ali.seal(BERK.into(), message("m1", "bir"), None).unwrap();
+    assert!(matches!(receive(&berk, ALI, "m2", &wire), Err(CryptoError::ContextMismatch)));
 
-    for i in 0..20 {
-        let text = format!("mesaj {i}");
-        let (from, to) = if i % 3 == 0 { (&mut berk, &mut ali) } else { (&mut ali, &mut berk) };
-        let envelope = from.encrypt(&text).unwrap();
-        assert_eq!(to.decrypt(&envelope).unwrap(), text);
+    let wire = ali.seal(BERK.into(), message("m3", "iki"), None).unwrap();
+    let elsewhere = berk.open(ALI.into(), Some(CEM.into()), Some("m3".into()), wire);
+    assert!(matches!(elsewhere, Err(CryptoError::ContextMismatch)));
+
+    let wire = ali.seal(BERK.into(), message("m4", "üç"), None).unwrap();
+    assert!(matches!(receive(&berk, CEM, "m4", &wire), Err(CryptoError::UnknownDevice)));
+}
+
+#[test]
+fn kimligi_imzalanmamis_cihaz_kabul_edilmez() {
+    let (ali, berk, araci) = (machine(ALI), machine(BERK), machine(BERK));
+    // Sunucu, Berk'in imza anahtarını gösterip kendi şifreleme anahtarını veriyor.
+    let mut sahte = entry(&berk);
+    sahte.curve25519 = curve(&araci);
+    assert_eq!(ali.update_directory(BERK.into(), vec![sahte]), PeerTrust::NoDevices);
+
+    // Başka bir hesabın geçerli kaydı da Berk'inmiş gibi sunulamaz.
+    assert_eq!(ali.update_directory(BERK.into(), vec![entry(&machine(CEM))]), PeerTrust::NoDevices);
+    let sent = ali.seal(BERK.into(), message("m1", "x"), None);
+    assert!(matches!(sent, Err(CryptoError::UnknownDevice)));
+}
+
+#[test]
+fn sonradan_eklenen_cihaza_onaysiz_gonderilmez() {
+    let (ali, berk) = pair();
+    let araci = machine(BERK);
+    let trust = ali.update_directory(BERK.into(), vec![entry(&berk), entry(&araci)]);
+    assert_eq!(trust, PeerTrust::NewDevice);
+    let wire = ali.seal(BERK.into(), message("m1", "gizli"), None).unwrap();
+    assert!(matches!(receive(&araci, ALI, "m1", &wire), Err(CryptoError::NotForThisDevice)));
+
+    let only_new = ali.update_directory(BERK.into(), vec![entry(&araci)]);
+    assert_eq!(only_new, PeerTrust::IdentityChanged);
+    let blocked = ali.seal(BERK.into(), message("m2", "gizli"), None);
+    assert!(matches!(blocked, Err(CryptoError::UntrustedDevice)));
+
+    ali.trust_device(BERK.into(), curve(&araci)).unwrap();
+    assert_eq!(ali.trust(BERK.into()), PeerTrust::Trusted);
+}
+
+#[test]
+fn onaysiz_cihazdan_gelen_zarf_tuketilmez() {
+    let (ali, berk) = pair();
+    let yeni = machine(ALI);
+    yeni.update_directory(ALI.into(), vec![entry(&yeni)]);
+    yeni.update_directory(BERK.into(), vec![entry(&berk)]);
+    sessions(&yeni, BERK, &[&berk]);
+    let wire = yeni.seal(BERK.into(), message("m1", "ben yeni telefon"), None).unwrap();
+
+    assert!(matches!(receive(&berk, ALI, "m1", &wire), Err(CryptoError::UnknownDevice)));
+    berk.update_directory(ALI.into(), vec![entry(&ali), entry(&yeni)]);
+    assert!(matches!(receive(&berk, ALI, "m1", &wire), Err(CryptoError::UntrustedDevice)));
+    berk.trust_device(ALI.into(), curve(&yeni)).unwrap();
+    assert_eq!(receive(&berk, ALI, "m1", &wire).unwrap(), "ben yeni telefon");
+}
+
+#[test]
+fn onaylanan_bilgisayar_her_yerde_calisir() {
+    let (telefon, berk) = pair();
+    let pc = machine(ALI);
+    pc.update_directory(ALI.into(), vec![entry(&telefon), entry(&pc)]);
+    pc.update_directory(BERK.into(), vec![entry(&berk)]);
+
+    let trust = telefon.update_directory(ALI.into(), vec![entry(&telefon), entry(&pc)]);
+    assert_eq!(trust, PeerTrust::IdentityChanged);
+    let signature = telefon.approve_own_device(curve(&pc)).unwrap();
+
+    let mut approved = entry(&pc);
+    let ed25519 = telefon.identity_keys().ed25519;
+    approved.approved_by = Some(ApprovedBy { ed25519, signature });
+    let trust = berk.update_directory(ALI.into(), vec![entry(&telefon), approved]);
+    assert_eq!(trust, PeerTrust::Trusted);
+
+    sessions(&berk, ALI, &[&telefon, &pc]);
+    let wire = berk.seal(ALI.into(), message("m1", "ikinize de"), None).unwrap();
+    assert_eq!(receive(&telefon, BERK, "m1", &wire).unwrap(), "ikinize de");
+    assert_eq!(receive(&pc, BERK, "m1", &wire).unwrap(), "ikinize de");
+
+    // Bilgisayardan yazılan telefonda da görünür.
+    sessions(&pc, BERK, &[&berk]);
+    sessions(&pc, ALI, &[&telefon]);
+    let wire = pc.seal(BERK.into(), message("m2", "pc'den"), None).unwrap();
+    assert_eq!(receive(&berk, ALI, "m2", &wire).unwrap(), "pc'den");
+    assert_eq!(receive(&telefon, ALI, "m2", &wire).unwrap(), "pc'den");
+}
+
+#[test]
+fn sahte_onay_ise_yaramaz() {
+    let (ali, berk) = pair();
+    let araci = machine(BERK);
+    let mut sahte = entry(&araci);
+    araci.update_directory(BERK.into(), vec![entry(&berk)]);
+    let kendi = araci.approve_own_device(curve(&berk)).unwrap();
+    for ed25519 in [araci.identity_keys().ed25519, berk.identity_keys().ed25519] {
+        sahte.approved_by = Some(ApprovedBy { ed25519, signature: kendi.clone() });
+        let trust = ali.update_directory(BERK.into(), vec![entry(&berk), sahte.clone()]);
+        assert_eq!(trust, PeerTrust::NewDevice);
     }
 }
 
 #[test]
-fn sirasi_bozuk_mesajlar_cozulur() {
-    let (_, _, mut ali, mut berk) = handshake("ilk");
-    let reply = berk.encrypt("tamam").unwrap();
-    ali.decrypt(&reply).unwrap();
+fn guvenlik_kodu_iki_tarafta_ayni() {
+    let (ali, berk) = pair();
+    let code = ali.safety_number(BERK.into()).unwrap();
+    assert_eq!(code.len(), 71);
+    assert_eq!(berk.safety_number(ALI.into()).unwrap(), code);
 
-    let a = ali.encrypt("bir").unwrap();
-    let b = ali.encrypt("iki").unwrap();
-    let c = ali.encrypt("üç").unwrap();
-    assert_eq!(berk.decrypt(&c).unwrap(), "üç");
-    assert_eq!(berk.decrypt(&a).unwrap(), "bir");
-    assert_eq!(berk.decrypt(&b).unwrap(), "iki");
+    // Araya giren cihaz bir tarafa gösterilirse kodlar tutmaz.
+    ali.update_directory(BERK.into(), vec![entry(&berk), entry(&machine(BERK))]);
+    assert_ne!(ali.safety_number(BERK.into()).unwrap(), code);
+    assert_eq!(ali.safety_number(CEM.into()), None);
 }
 
 #[test]
-fn ayni_mesaj_ikinci_kez_cozulmez() {
-    let (_, _, mut ali, mut berk) = handshake("ilk");
-    let reply = berk.encrypt("tamam").unwrap();
-    ali.decrypt(&reply).unwrap();
-    assert!(matches!(ali.decrypt(&reply), Err(CryptoError::DecryptionFailed)));
+fn arama_yaniti_yalnizca_arayan_cihaza_gider() {
+    let (telefon, berk) = pair();
+    let mut offer = message("arama-1", "sdp");
+    offer.kind = ItemKind::CallOffer;
+    let wire = telefon.seal(BERK.into(), offer, None).unwrap();
+    let opened = berk.open(ALI.into(), None, None, wire).unwrap();
+    assert_eq!((opened.kind, opened.id.as_str()), (ItemKind::CallOffer, "arama-1"));
+    assert_eq!(opened.sender_device, curve(&telefon));
+
+    let mut answer = message("arama-1", "yanıt");
+    answer.kind = ItemKind::CallAnswer;
+    let wire = berk.seal(ALI.into(), answer.clone(), Some(opened.sender_device)).unwrap();
+    assert_eq!(telefon.open(BERK.into(), None, None, wire).unwrap().body, "yanıt");
+    let nobody = berk.seal(ALI.into(), answer, Some("yok".into()));
+    assert!(matches!(nobody, Err(CryptoError::NoSession)));
 }
 
 #[test]
-fn bozulmus_zarf_reddedilir() {
-    let (_, _, mut ali, mut berk) = handshake("ilk");
-    let mut envelope = berk.encrypt("gizli").unwrap();
-    let mut body = envelope.body.into_bytes();
-    let mid = body.len() / 2;
-    body[mid] = if body[mid] == b'A' { b'B' } else { b'A' };
-    envelope.body = String::from_utf8(body).unwrap();
-    assert!(ali.decrypt(&envelope).is_err());
+fn sohbetin_karsi_tarafi_degistirilemez() {
+    let (ali, berk) = pair();
+    let cem = machine(CEM);
+    ali.remember_direct(SOHBET.into(), BERK.into()).unwrap();
+    ali.update_directory(CEM.into(), vec![entry(&cem)]);
+    let wrong = ali.seal(CEM.into(), message("m1", "x"), None);
+    assert!(matches!(wrong, Err(CryptoError::ContextMismatch)));
+    assert!(ali.is_direct(SOHBET.to_uppercase()));
+    assert!(!berk.is_direct(SOHBET.into()));
 }
 
 #[test]
-fn ucuncu_cihaz_okuyamaz() {
-    let (_, _, mut ali, _) = handshake("ilk");
-    let (_, _, _, mut baskasi) = handshake("başka sohbet");
-    let envelope = ali.encrypt("yalnızca Berk'e").unwrap();
-    assert!(baskasi.decrypt(&envelope).is_err());
-}
-
-#[test]
-fn sahte_imzali_anahtarla_oturum_acilmaz() {
-    let ali = Device::new();
-    let mut berk = Device::new();
-    let mut saldirgan = Device::new();
-
-    let berk_keys = berk.identity_keys();
-    berk.generate_one_time_keys(1);
-    // Sunucu, Berk'in anahtarı yerine saldırganınkini vermeye çalışıyor.
-    let sahte = saldirgan.generate_one_time_keys(1).remove(0);
-
-    let result =
-        ali.start_session(&berk_keys.curve25519, &berk_keys.ed25519, &sahte.key, &sahte.signature);
-    assert!(matches!(result, Err(CryptoError::InvalidSignature)));
-}
-
-#[test]
-fn tek_kullanimlik_anahtar_ikinci_kez_kullanilamaz() {
-    let ali = Device::new();
-    let cem = Device::new();
-    let mut berk = Device::new();
-    let otk = berk.generate_one_time_keys(1).remove(0);
-    berk.mark_keys_as_published();
-    let keys = berk.identity_keys();
-
-    let mut s1 = ali.start_session(&keys.curve25519, &keys.ed25519, &otk.key, &otk.signature).unwrap();
-    let mut s2 = cem.start_session(&keys.curve25519, &keys.ed25519, &otk.key, &otk.signature).unwrap();
-
-    berk.accept_session(&ali.identity_keys().curve25519, &s1.encrypt("ilk").unwrap()).unwrap();
-    let second = berk.accept_session(&cem.identity_keys().curve25519, &s2.encrypt("ikinci").unwrap());
-    assert!(matches!(second, Err(CryptoError::SessionCreationFailed)));
-}
-
-#[test]
-fn durum_saklanip_geri_yuklenir() {
-    let (ali_device, _, ali, mut berk) = handshake("ilk");
-
-    let device_pickle = ali_device.pickle(&KEY).unwrap();
-    let session_pickle = ali.pickle(&KEY).unwrap();
-    drop(ali);
-
-    let restored_device = Device::from_pickle(&device_pickle, &KEY).unwrap();
-    assert_eq!(restored_device.identity_keys(), ali_device.identity_keys());
-
-    let mut restored = Session::from_pickle(&session_pickle, &KEY).unwrap();
-    let envelope = berk.encrypt("yeniden açıldıktan sonra").unwrap();
-    assert_eq!(restored.decrypt(&envelope).unwrap(), "yeniden açıldıktan sonra");
-
-    assert!(matches!(Session::from_pickle(&session_pickle, &[1; 32]), Err(CryptoError::InvalidPickle)));
-    assert!(matches!(ali_device.pickle(&[0; 16]), Err(CryptoError::InvalidPickleKey)));
-}
-
-#[test]
-fn gecersiz_girdi_hata_dondurur() {
-    let mut cihaz = Device::new();
-    let keys = cihaz.identity_keys();
-    assert!(matches!(
-        cihaz.start_session("bozuk", &keys.ed25519, "bozuk", "bozuk"),
-        Err(CryptoError::InvalidSignature)
-    ));
-    let cop = Envelope { kind: 9, body: "!!".into() };
-    assert!(cihaz.accept_session(&keys.curve25519, &cop).is_err());
-}
-
-#[test]
-fn yuklenen_anahtarlar_yeniden_listelenmez() {
-    let mut cihaz = Device::new();
-    let keys = cihaz.generate_one_time_keys(5);
-    assert_eq!(keys.len(), 5);
-    assert_eq!(cihaz.unpublished_one_time_keys().len(), 5);
-    cihaz.mark_keys_as_published();
-    assert!(cihaz.unpublished_one_time_keys().is_empty());
+fn guven_kararlari_saklanir() {
+    let (ali, berk) = pair();
+    ali.remember_direct(SOHBET.into(), BERK.into()).unwrap();
+    let state = ali.export_state(KEY.to_vec()).unwrap();
+    let ali = CryptoMachine::restore(state, KEY.to_vec()).unwrap();
+    assert!(ali.is_direct(SOHBET.into()));
+    let trust = ali.update_directory(BERK.into(), vec![entry(&machine(BERK))]);
+    assert_eq!(trust, PeerTrust::IdentityChanged);
+    assert_eq!(ali.update_directory(BERK.into(), vec![entry(&berk)]), PeerTrust::Trusted);
+    let wire = ali.seal(BERK.into(), message("m1", "hâlâ buradayız"), None).unwrap();
+    assert_eq!(receive(&berk, ALI, "m1", &wire).unwrap(), "hâlâ buradayız");
 }

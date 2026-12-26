@@ -4,32 +4,45 @@
 //! şifreleneceği ve gelen zarfın hangisiyle çözüleceği kararı her platformda
 //! yeniden yazılmasın.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde::{Deserialize, Serialize};
 
+use crate::protocol::{normalize, KnownDevice};
 use crate::{CryptoError, Device, Envelope, IdentityKeys, Session, SignedOneTimeKey, ENVELOPE_PREKEY};
 
 /// İki taraf aynı anda oturum açarsa ya da karşı taraf yeniden kurarsa birden çok
 /// oturum oluşur; eskiler yoldaki mesajlar için kısa süre tutulur.
 const MAX_SESSIONS_PER_PEER: usize = 4;
 
-const STATE_VERSION: u32 = 1;
+const STATE_VERSION: u32 = 2;
 
-struct State {
-    device: Device,
+pub(crate) struct State {
+    pub(crate) user_id: String,
+    pub(crate) device: Device,
     /// Karşı cihazın Curve25519 anahtarı → oturumlar; sonuncusu etkin olandır.
-    sessions: HashMap<String, Vec<Session>>,
+    pub(crate) sessions: HashMap<String, Vec<Session>>,
+    /// Kullanıcı → görülen cihazları. Bir kez sabitlenen anahtar sessizce değişmez.
+    pub(crate) peers: BTreeMap<String, Vec<KnownDevice>>,
+    /// Birebir sohbet → karşı kullanıcı.
+    pub(crate) direct: BTreeMap<String, String>,
+    /// Kabul edilmiş gelen oturumlar. Yedek anahtarla açılan ilk mesaj, bu liste
+    /// olmasa yeniden gönderildiğinde ikinci kez çözülürdü.
+    accepted: BTreeSet<String>,
 }
 
 /// Diske yazılan biçim. Her parça saklama anahtarıyla ayrı ayrı şifrelidir;
-/// açıkta yalnızca karşı cihazların açık anahtarları kalır.
+/// açıkta yalnızca kimlikler ve karşı cihazların açık anahtarları kalır.
 #[derive(Serialize, Deserialize)]
 struct StoredState {
     version: u32,
+    user_id: String,
     account: String,
     sessions: HashMap<String, Vec<String>>,
+    peers: BTreeMap<String, Vec<KnownDevice>>,
+    direct: BTreeMap<String, String>,
+    accepted: BTreeSet<String>,
 }
 
 #[derive(uniffi::Object)]
@@ -41,8 +54,17 @@ pub struct CryptoMachine {
 impl CryptoMachine {
     /// Yeni kimlik anahtarlarıyla sıfırdan bir cihaz oluşturur.
     #[uniffi::constructor]
-    pub fn create() -> Arc<Self> {
-        Arc::new(Self { state: Mutex::new(State { device: Device::new(), sessions: HashMap::new() }) })
+    pub fn create(user_id: String) -> Arc<Self> {
+        Arc::new(Self {
+            state: Mutex::new(State {
+                user_id: normalize(&user_id),
+                device: Device::new(),
+                sessions: HashMap::new(),
+                peers: BTreeMap::new(),
+                direct: BTreeMap::new(),
+                accepted: BTreeSet::new(),
+            }),
+        })
     }
 
     /// `export_state` çıktısından geri yükler.
@@ -62,7 +84,16 @@ impl CryptoMachine {
                 .collect::<Result<Vec<_>, _>>()?;
             sessions.insert(peer, restored);
         }
-        Ok(Arc::new(Self { state: Mutex::new(State { device, sessions }) }))
+        Ok(Arc::new(Self {
+            state: Mutex::new(State {
+                user_id: stored.user_id,
+                device,
+                sessions,
+                peers: stored.peers,
+                direct: stored.direct,
+                accepted: stored.accepted,
+            }),
+        }))
     }
 
     /// Diske yazılacak şifreli durum. Durumu değiştiren her çağrıdan sonra yazılmalı:
@@ -74,8 +105,15 @@ impl CryptoMachine {
             let pickles = list.iter().map(|s| s.pickle(&key)).collect::<Result<Vec<_>, _>>()?;
             sessions.insert(peer.clone(), pickles);
         }
-        let stored =
-            StoredState { version: STATE_VERSION, account: state.device.pickle(&key)?, sessions };
+        let stored = StoredState {
+            version: STATE_VERSION,
+            user_id: state.user_id.clone(),
+            account: state.device.pickle(&key)?,
+            sessions,
+            peers: state.peers.clone(),
+            direct: state.direct.clone(),
+            accepted: state.accepted.clone(),
+        };
         serde_json::to_string(&stored).map_err(|_| CryptoError::InvalidPickle)
     }
 
@@ -83,12 +121,11 @@ impl CryptoMachine {
         self.lock().device.identity_keys()
     }
 
-    pub fn fingerprint(&self) -> String {
-        self.lock().device.fingerprint()
-    }
-
-    pub fn sign(&self, message: String) -> String {
-        self.lock().device.sign(&message)
+    /// Cihazı rehbere kaydederken sunulan imza: iki kimlik anahtarını hesaba bağlar.
+    pub fn registration_signature(&self) -> String {
+        let state = self.lock();
+        let curve = state.device.identity_keys().curve25519;
+        state.device.sign(&crate::protocol::device_message(&state.user_id, &curve))
     }
 
     pub fn generate_one_time_keys(&self, count: u32) -> Vec<SignedOneTimeKey> {
@@ -114,7 +151,10 @@ impl CryptoMachine {
     pub fn max_one_time_keys(&self) -> u32 {
         self.lock().device.max_one_time_keys() as u32
     }
+}
 
+// Alt düzey işlemler; istemciler bunların yerine `protocol` arayüzünü kullanır.
+impl CryptoMachine {
     pub fn has_session(&self, peer_curve25519: String) -> bool {
         self.lock().sessions.get(&peer_curve25519).is_some_and(|list| !list.is_empty())
     }
@@ -152,12 +192,20 @@ impl CryptoMachine {
     /// ilk mesajsa yeni gelen oturum kurar. Çözen oturum etkin oturum olur:
     /// iki taraf aynı anda oturum açtıysa böylece tek oturumda buluşurlar.
     pub fn decrypt(&self, peer_curve25519: String, envelope: Envelope) -> Result<String, CryptoError> {
-        let mut state = self.lock();
-        let State { device, sessions } = &mut *state;
+        self.lock().decrypt(&peer_curve25519, &envelope)
+    }
 
-        if let Some(list) = sessions.get_mut(&peer_curve25519) {
+    pub(crate) fn lock(&self) -> MutexGuard<'_, State> {
+        // Zehirlenmiş kilitte durum yine de tutarlıdır: vodozemac çağrıları yarıda bırakmaz.
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+impl State {
+    pub(crate) fn decrypt(&mut self, peer: &str, envelope: &Envelope) -> Result<String, CryptoError> {
+        if let Some(list) = self.sessions.get_mut(peer) {
             for index in (0..list.len()).rev() {
-                if let Ok(plaintext) = list[index].decrypt(&envelope) {
+                if let Ok(plaintext) = list[index].decrypt(envelope) {
                     let session = list.remove(index);
                     list.push(session);
                     return Ok(plaintext);
@@ -166,36 +214,26 @@ impl CryptoMachine {
         }
 
         if envelope.kind != ENVELOPE_PREKEY {
-            return Err(if sessions.contains_key(&peer_curve25519) {
+            return Err(if self.sessions.contains_key(peer) {
                 CryptoError::DecryptionFailed
             } else {
                 CryptoError::NoSession
             });
         }
 
-        let (session, plaintext) = device.accept_session(&peer_curve25519, &envelope)?;
-        push_session(sessions, peer_curve25519, session);
+        let (session, plaintext) = self.device.accept_session(peer, envelope)?;
+        if !self.accepted.insert(session.session_id()) {
+            return Err(CryptoError::DecryptionFailed);
+        }
+        push_session(&mut self.sessions, peer.to_owned(), session);
         Ok(plaintext)
     }
 }
 
-impl CryptoMachine {
-    fn lock(&self) -> MutexGuard<'_, State> {
-        // Zehirlenmiş kilitte durum yine de tutarlıdır: vodozemac çağrıları yarıda bırakmaz.
-        self.state.lock().unwrap_or_else(|e| e.into_inner())
-    }
-}
-
-fn push_session(sessions: &mut HashMap<String, Vec<Session>>, peer: String, session: Session) {
+pub(crate) fn push_session(sessions: &mut HashMap<String, Vec<Session>>, peer: String, session: Session) {
     let list = sessions.entry(peer).or_default();
     list.push(session);
     if list.len() > MAX_SESSIONS_PER_PEER {
         list.remove(0);
     }
-}
-
-/// Rehberden gelen bir anahtarın imzasını doğrular (parmak izi ekranı ve testler için).
-#[uniffi::export]
-pub fn verify_key_signature(ed25519: String, key: String, signature: String) -> bool {
-    crate::verify_signature(&ed25519, &key, &signature).is_ok()
 }
