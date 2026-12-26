@@ -49,14 +49,9 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     </div>
     <p class="quiet">AppImage her dağıtımda çalışır. İndirdikten sonra dosyaya çalıştırma izni ver.</p>
   </section>
-
-  <section>
-    <header><h2>iPhone</h2><small data-version="ios"></small></header>
-    <p class="quiet">Apple dosyadan kuruluma izin vermediği için TestFlight üzerinden, davetle kurulur.</p>
-  </section>
 </main>
 <script>
-for (const platform of ['android', 'desktop', 'ios']) {
+for (const platform of ['android', 'desktop']) {
   fetch('/mimir/api/app/version?platform=' + platform).then((r) => r.json()).then(({ latestVersion }) => {
     const known = latestVersion && latestVersion !== '0.0.0';
     if (known) document.querySelectorAll(`[data-version=${platform}]`).forEach((n) => { n.textContent = 'Sürüm ' + latestVersion; });
