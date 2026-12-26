@@ -126,6 +126,8 @@ pub enum CallAction {
     Refused { source: Source, code: String },
     /// Bu nesne biter; yeni oturumla yeniden katılınır. Kamera ve ekran kapalı başlar.
     Rejoin { muted: bool },
+    /// Aynı hesap aramaya başka cihazdan girdi; geri dönülürse iki cihaz birbirini atıp durur.
+    Replaced,
     /// Sunucuya uzun süredir ulaşılamıyor ve kimseyle bağlantı yok.
     End,
     /// Görünüm ya da gönderim planı değişti.
@@ -277,6 +279,9 @@ struct Core {
     ask_screen: bool,
     joined: bool,
     dead: bool,
+    /// Kendi kullanıcı kimliğimiz; oturumumuzu listede gördüğümüzde öğrenilir.
+    user: Option<String>,
+    replaced: bool,
     showing: Showing,
     pinned: Option<String>,
     peers: BTreeMap<String, Peer>,
@@ -306,6 +311,8 @@ impl CallCore {
             ask_screen: false,
             joined: false,
             dead: false,
+            user: None,
+            replaced: false,
             showing: Showing::Full,
             pinned: None,
             peers: BTreeMap::new(),
@@ -421,7 +428,7 @@ impl Core {
             CallEvent::BeatGone { ticket } => {
                 if self.take_beat(ticket).is_some() {
                     let muted = self.media.muted;
-                    self.finish(CallAction::Rejoin { muted });
+                    self.finish(if self.replaced { CallAction::Replaced } else { CallAction::Rejoin { muted } });
                 }
             }
             CallEvent::SetMuted { muted } => {
@@ -554,9 +561,16 @@ impl Core {
 
     fn roster(&mut self, participants: Vec<Participant>, now: i64) {
         // Haber, katılma yanıtından önce de gelebilir; listede biz yoksak eskidir.
-        if !participants.iter().any(|p| norm(&p.session_id) == self.session) {
+        let Some(me) = participants.iter().find(|p| norm(&p.session_id) == self.session) else {
+            // Eski liste de böyle görünebilir; kararı sunucunun yenilemeye vereceği yanıt verir.
+            if self.user.as_ref().is_some_and(|me| participants.iter().any(|p| norm(&p.user_id) == *me)) {
+                self.replaced = true;
+                self.beat_again = true;
+            }
             return;
-        }
+        };
+        self.user = Some(norm(&me.user_id));
+        self.replaced = false;
         let mut listed: BTreeMap<String, Participant> = BTreeMap::new();
         for p in participants {
             let session = norm(&p.session_id);

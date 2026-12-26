@@ -370,6 +370,28 @@ fn gone_session_rejoins_with_camera_off() {
 }
 
 #[test]
+fn another_device_of_ours_takes_over_for_good() {
+    let elsewhere = || {
+        let mut list = people(&[B, C]);
+        list[1].user_id = person(A).user_id;
+        CallEvent::Roster { participants: list }
+    };
+    let (core, link) = connected();
+    let (ticket, ..) = beat(&core.handle(elsewhere(), 1_000)).expect("hemen sorulur");
+    let out = core.handle(CallEvent::BeatGone { ticket }, 1_100);
+    assert!(out.contains(&CallAction::CloseLink { link }));
+    assert_eq!(out.last(), Some(&CallAction::Replaced));
+
+    // Geç gelen eski liste aramayı bitirmez.
+    let (core, _) = connected();
+    let (ticket, ..) = beat(&core.handle(elsewhere(), 1_000)).unwrap();
+    core.handle(CallEvent::BeatOk { ticket, participants: people(&[A, B]) }, 1_100);
+    let (ticket, ..) = beat(&core.handle(CallEvent::Tick, 17_000)).unwrap();
+    let out = core.handle(CallEvent::BeatGone { ticket }, 17_100);
+    assert_eq!(out.last(), Some(&CallAction::Rejoin { muted: false }));
+}
+
+#[test]
 fn unreachable_server_ends_only_a_lonely_call() {
     let run = |core: CallCore| {
         let mut now = 1_000;

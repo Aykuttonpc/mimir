@@ -279,6 +279,7 @@ impl Drop for Capture {
 
 enum After {
     Rejoin { muted: bool },
+    Replaced,
     End,
 }
 
@@ -391,6 +392,8 @@ impl Call {
             }
             CallAction::Beat { ticket, muted, camera, screen } => {
                 let _ = self.beats.send((ticket, muted, camera, screen));
+                // Bağlantı kurulurken yenilemek geç kalırdı: ilk deneme süresi geçmiş bilgiyi kullanırdı.
+                self.freshen_turn();
             }
             CallAction::Start { source } => self.capture(source),
             CallAction::Stop { source } => {
@@ -407,6 +410,7 @@ impl Call {
                 }
             }
             CallAction::Rejoin { muted } => self.after = Some(After::Rejoin { muted }),
+            CallAction::Replaced => self.after = Some(After::Replaced),
             CallAction::End => self.after = Some(After::End),
             CallAction::Changed => {
                 if let Ok(audio) = &self.audio {
@@ -428,7 +432,6 @@ impl Call {
             Err(_) => return failed(&tx),
         };
         self.links.insert(id, link.clone());
-        self.freshen_turn();
         let events = tx.clone();
         tokio::spawn(async move {
             while let Some(state) = changes.recv().await {
@@ -753,6 +756,10 @@ async fn run(mut call: Call, mut rx: UnboundedReceiver<Msg>) {
         }
         match call.after.take() {
             None => {}
+            Some(After::Replaced) => {
+                call.warn("replaced");
+                break;
+            }
             Some(After::End) => {
                 call.warn("ended");
                 break;
@@ -909,12 +916,12 @@ async fn finish(mut call: Call) {
     for closing in call.closing.iter_mut().filter_map(Option::take) {
         let _ = tokio::time::timeout(Duration::from_secs(2), closing).await;
     }
-    let notice = call.notice.take().filter(|(_, code)| code == "ended");
+    let notice = call.notice.take().filter(|(_, code)| code == "ended" || code == "replaced");
     let (room, session) = (call.room.clone(), call.session.clone());
     // Ses aygıtı, fabrikanın bütün iş parçacıkları durmadan bırakılmaz.
     let _ = Handle::current().spawn_blocking(move || drop(call)).await;
     let state = match notice {
-        Some(_) => json!({ "status": "ended", "conversationId": room.conversation }),
+        Some((_, code)) => json!({ "status": code, "conversationId": room.conversation }),
         None => Value::Null,
     };
     tell(&room, state);

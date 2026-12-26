@@ -19,6 +19,7 @@ const NOTICES = {
   camera_lost: 'Kameranın bağlantısı koptu.',
   screen_ended: 'Ekran paylaşımın bitti.',
   microphone_missing: 'Mikrofon açılamadı. Ötekileri duyarsın ama sesin gitmez.',
+  replaced: 'Aramaya başka bir cihazından girdin, burada kapandı.',
   ended: 'Aramadan düştün. İstersen yeniden katıl.',
 };
 
@@ -172,7 +173,7 @@ class VoiceCall {
   #take(state) {
     const before = this.state;
     this.state = state;
-    if (state?.status === 'ended') this.warn(NOTICES.ended);
+    if (['ended', 'replaced'].includes(state?.status)) this.warn(NOTICES[state.status]);
     if (state?.notice && state.notice.id !== (before?.session === state.session ? before.notice?.id : undefined)) this.warn(NOTICES[state.notice.code] ?? '');
     this.#say(before, state);
     this.onChange();

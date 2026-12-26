@@ -137,10 +137,21 @@ fn grup_aramasi_uctan_uca() {
     });
     assert_eq!(people[3].devices.cameras.load(Ordering::Acquire), 0, "yeni oturumda kamera kendiliğinden açıldı");
 
+    // Aynı hesabın ikinci cihazı aramayı devralır; ilki geri dönüp onu düşürmez.
+    let second = Person::new(names[4], devices(4));
+    second.join(&group).unwrap();
+    until("ilk cihaz çekildi", SOON, || (people[4].engine.state()["status"] == "replaced").then_some(()));
+    until("ikinci cihaz bağlandı", SOON, || (second.engine.report().len() == 4).then_some(()));
+    let taken = session(&second.engine);
+    std::thread::sleep(Duration::from_secs(20));
+    assert_eq!(session(&second.engine), taken, "iki cihaz birbirini atıyor");
+    assert_eq!(people[4].devices.microphones.load(Ordering::Acquire), 0);
+    second.engine.leave();
+
     people[2].engine.leave();
     assert_eq!(people[2].devices.cameras.load(Ordering::Acquire), 0);
     assert_eq!(people[2].devices.microphones.load(Ordering::Acquire), 0);
-    until("ayrılan listeden düştü", SOON, || (peers(&people[0].engine).len() == 3).then_some(()));
+    until("ayrılan listeden düştü", SOON, || (peers(&people[0].engine).len() == 2).then_some(()));
     people.iter().for_each(|p| p.engine.leave());
     until("arama bitti", SOON, || {
         people[0].client.group_call(&group).unwrap()["participants"].as_array().unwrap().is_empty().then_some(())
