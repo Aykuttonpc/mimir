@@ -524,6 +524,9 @@ namespace Mimir.Api.Migrations
                     b.Property<DateTime>("EndedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("LessonId")
+                        .HasColumnType("uuid");
+
                     b.Property<int>("Seconds")
                         .HasColumnType("integer");
 
@@ -532,11 +535,53 @@ namespace Mimir.Api.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("LessonId");
+
                     b.HasIndex("UserId");
 
                     b.HasIndex("ConversationId", "EndedAt");
 
                     b.ToTable("pomodoro_focus", (string)null);
+                });
+
+            modelBuilder.Entity("Mimir.Api.Domain.PomodoroLesson", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("pomodoro_lessons", (string)null);
+                });
+
+            modelBuilder.Entity("Mimir.Api.Domain.PomodoroLessonDay", b =>
+                {
+                    b.Property<Guid>("LessonId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date");
+
+                    b.Property<int>("Seconds")
+                        .HasColumnType("integer");
+
+                    b.HasKey("LessonId", "Day");
+
+                    b.ToTable("pomodoro_lesson_days", (string)null);
                 });
 
             modelBuilder.Entity("Mimir.Api.Domain.PomodoroLevel", b =>
@@ -683,11 +728,53 @@ namespace Mimir.Api.Migrations
                     b.Property<DateTime>("LastSeenAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("LessonId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("TaskId")
+                        .HasColumnType("uuid");
+
                     b.HasKey("ConversationId", "UserId");
+
+                    b.HasIndex("LessonId");
+
+                    b.HasIndex("TaskId");
 
                     b.HasIndex("UserId");
 
                     b.ToTable("pomodoro_seats", (string)null);
+                });
+
+            modelBuilder.Entity("Mimir.Api.Domain.PomodoroTask", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("DoneAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("LessonId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LessonId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("pomodoro_tasks", (string)null);
                 });
 
             modelBuilder.Entity("Mimir.Api.Domain.PomodoroWeek", b =>
@@ -911,9 +998,32 @@ namespace Mimir.Api.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("Mimir.Api.Domain.PomodoroLesson", null)
+                        .WithMany()
+                        .HasForeignKey("LessonId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("Mimir.Api.Domain.User", null)
                         .WithMany()
                         .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Mimir.Api.Domain.PomodoroLesson", b =>
+                {
+                    b.HasOne("Mimir.Api.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Mimir.Api.Domain.PomodoroLessonDay", b =>
+                {
+                    b.HasOne("Mimir.Api.Domain.PomodoroLesson", null)
+                        .WithMany()
+                        .HasForeignKey("LessonId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
@@ -958,6 +1068,30 @@ namespace Mimir.Api.Migrations
                         .HasForeignKey("ConversationId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("Mimir.Api.Domain.PomodoroLesson", null)
+                        .WithMany()
+                        .HasForeignKey("LessonId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Mimir.Api.Domain.PomodoroTask", null)
+                        .WithMany()
+                        .HasForeignKey("TaskId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Mimir.Api.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Mimir.Api.Domain.PomodoroTask", b =>
+                {
+                    b.HasOne("Mimir.Api.Domain.PomodoroLesson", null)
+                        .WithMany()
+                        .HasForeignKey("LessonId")
+                        .OnDelete(DeleteBehavior.Cascade);
 
                     b.HasOne("Mimir.Api.Domain.User", null)
                         .WithMany()

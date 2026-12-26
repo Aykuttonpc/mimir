@@ -103,6 +103,14 @@ impl Client {
             "leave" => ("DELETE", "/seat"),
             "goal" => ("PUT", "/goal"),
             "goalResult" => ("PUT", "/goal/result"),
+            "pickLesson" => ("PUT", "/lesson"),
+            "addLesson" => ("POST", "/lessons"),
+            "renameLesson" => ("PUT", "/lessons/"),
+            "deleteLesson" => ("DELETE", "/lessons/"),
+            "addTask" => ("POST", "/tasks"),
+            "tickTask" => ("PUT", "/tasks/"),
+            "deleteTask" => ("DELETE", "/tasks/"),
+            "clearTasks" => ("POST", "/tasks/clear"),
             "dailyGoal" => ("PUT", "/daily-goal"),
             "start" => ("POST", "/start"),
             "pause" => ("POST", "/pause"),
@@ -117,10 +125,16 @@ impl Client {
             other => return Err(Error::BadCommand(other.to_owned())),
         };
         let mut path = format!("api/pomodoro/{conversation}{path}");
-        if action == "manager" {
-            path += value["userId"].as_str().ok_or_else(|| Error::BadCommand("userId".into()))?;
+        let target = match action {
+            "manager" => Some("userId"),
+            "renameLesson" | "deleteLesson" => Some("lessonId"),
+            "tickTask" | "deleteTask" => Some("taskId"),
+            _ => None,
+        };
+        if let Some(target) = target {
+            path += value[target].as_str().ok_or_else(|| Error::BadCommand(target.into()))?;
         }
-        let state = self.api.send(method, &path, (!value.is_null()).then_some(value))?;
+        let state = self.api.send(method, &path, (method != "DELETE" && !value.is_null()).then_some(value))?;
         if state.is_object() {
             self.quiet.lock().unwrap().follow(conversation, &state);
         }

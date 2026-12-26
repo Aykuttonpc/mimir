@@ -18,7 +18,8 @@ namespace Mimir.Api.LevelTests;
 /// <summary> Gerçek sunucuyu bu süreçte, kendi giriş noktasından ve ayrı bir veritabanıyla çalıştırır. </summary>
 public sealed class TestServer : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>
 {
-    private const string Database = "mimir_seviye_sinama";
+    // Aynı makinede ikinci bir kopya kendi veritabanıyla çalışabilsin.
+    private static readonly string Database = (Environment.GetEnvironmentVariable("MIMIR_TEST_DB") ?? "mimir_seviye") + "_sinama";
     private readonly TaskCompletionSource<IHost> _built = new();
     private readonly HttpClient _http;
     private readonly string _url;
@@ -63,7 +64,7 @@ public sealed class TestServer : IObserver<DiagnosticListener>, IObserver<KeyVal
             "--environment", "Sinama",
             "--urls", _url,
             $"--ConnectionStrings:Default=Host=127.0.0.1;Port=5433;Database={Database};Username=mimir_dev;Maximum Pool Size=20",
-            "--Redis:ConnectionString=127.0.0.1:6380,defaultDatabase=6",
+            $"--Redis:ConnectionString=127.0.0.1:6380,defaultDatabase={Environment.GetEnvironmentVariable("MIMIR_TEST_REDIS_DB") ?? "6"}",
             $"--Jwt:Key={Secret()}", $"--Crypto:MessageKey={Secret()}",
             "--Serilog:MinimumLevel:Default=Error",
             "--Serilog:MinimumLevel:Override:Microsoft.AspNetCore=Fatal",
