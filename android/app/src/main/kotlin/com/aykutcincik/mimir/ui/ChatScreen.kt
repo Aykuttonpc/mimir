@@ -65,6 +65,7 @@ import com.aykutcincik.mimir.crypto.E2eeException
 import com.aykutcincik.mimir.crypto.MessageBox
 import com.aykutcincik.mimir.data.ApiResult
 import com.aykutcincik.mimir.data.MessageDto
+import com.aykutcincik.mimir.data.SendPolicy
 import com.aykutcincik.mimir.realtime.RealtimeClient
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -129,17 +130,20 @@ fun ChatScreen(
         return detail.members.firstOrNull { it.userId != currentUserId }?.userId?.also { peerUserId = it }
     }
 
-    /** Birebir sohbette şifreli içerik üretir; grup sohbetleri şimdilik düz gider. */
+    /** Birebir sohbette şifreli içerik üretir ya da hata atar; yalnızca gruplar şimdilik düz gider. */
     suspend fun seal(plaintext: String): String {
-        if (isGroup) return plaintext
+        val knownDirect = E2ee.isKnownDirect(appContext, conversationId)
+        if (SendPolicy.allowsPlaintext(isGroup, knownDirect)) return plaintext
         val peer = resolvePeer() ?: throw E2eeException("Sohbet bilgisi alınamadı, tekrar dene")
-        return E2ee.encryptFor(peer, plaintext) ?: plaintext
+        return E2ee.encryptFor(peer, plaintext)
     }
 
     var input by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var initialLoading by remember { mutableStateOf(true) }
     var errorText by remember { mutableStateOf<String?>(null) }
+    // Ayrı tutulur: errorText mesaj listesinin yerine geçer, gönderilemeyen mesaj sohbeti kapatmamalı.
+    var sendError by remember { mutableStateOf<String?>(null) }
     var connected by remember { mutableStateOf(false) }
     var peerTyping by remember { mutableStateOf(false) }
     var peerOnline by remember { mutableStateOf(false) }
@@ -154,6 +158,7 @@ fun ChatScreen(
     var deletingMessage by remember { mutableStateOf<MessageDto?>(null) }
 
     LaunchedEffect(conversationId) {
+        if (!isGroup) E2ee.rememberDirect(appContext, conversationId)
         // Conversation detail (members + DM peer presence info)
         scope.launch {
             when (val r = api.getConversation(conversationId)) {
@@ -302,6 +307,7 @@ fun ChatScreen(
 
     fun handleInputChange(newValue: String) {
         input = newValue
+        sendError = null
         val nonEmpty = newValue.isNotBlank()
         if (nonEmpty && !lastTypingSent) {
             scope.launch { realtime.sendTyping(conversationId, true) }
@@ -361,7 +367,7 @@ fun ChatScreen(
                                 !connected -> "bağlanıyor…"
                                 peerTyping && !isGroup -> "yazıyor…"
                                 peerTyping && isGroup -> "biri yazıyor…"
-                                isGroup -> "${memberUsernames.size} üye"
+                                isGroup -> "${memberUsernames.size} üye · uçtan uca şifreli değil"
                                 peerOnline -> "çevrimiçi"
                                 else -> "son görülme: ${com.aykutcincik.mimir.util.PresenceFormat.lastSeenLabel(peerLastSeen)}"
                             }
@@ -433,6 +439,7 @@ fun ChatScreen(
                             onEdit = {
                                 editingMessage = m
                                 editText = m.content
+                                sendError = null
                                 actionFor = null
                             },
                             onDelete = {
@@ -444,6 +451,7 @@ fun ChatScreen(
                 }
             }
 
+            if (editingMessage == null) sendError?.let { SendErrorText(it) }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -464,11 +472,12 @@ fun ChatScreen(
                         val content = input.trim()
                         if (content.isBlank() || sending) return@FilledIconButton
                         sending = true
+                        sendError = null
                         scope.launch {
                             val wire = try {
                                 seal(content)
                             } catch (e: E2eeException) {
-                                errorText = e.message
+                                sendError = e.message
                                 sending = false
                                 return@launch
                             }
@@ -484,8 +493,8 @@ fun ChatScreen(
                                         lastTypingSent = false
                                     }
                                 }
-                                is ApiResult.Error -> errorText = "Gönderilemedi (HTTP ${r.code})"
-                                is ApiResult.Failure -> errorText = "Bağlantı hatası: ${r.cause.message}"
+                                is ApiResult.Error -> sendError = "Gönderilemedi (HTTP ${r.code})"
+                                is ApiResult.Failure -> sendError = "Bağlantı hatası: ${r.cause.message}"
                             }
                             sending = false
                         }
@@ -511,12 +520,15 @@ fun ChatScreen(
             onDismissRequest = { editingMessage = null },
             title = { Text("Mesajı düzenle") },
             text = {
-                OutlinedTextField(
-                    value = editText,
-                    onValueChange = { editText = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    maxLines = 6,
-                )
+                Column {
+                    OutlinedTextField(
+                        value = editText,
+                        onValueChange = { editText = it; sendError = null },
+                        modifier = Modifier.fillMaxWidth(),
+                        maxLines = 6,
+                    )
+                    sendError?.let { SendErrorText(it) }
+                }
             },
             confirmButton = {
                 TextButton(
@@ -529,7 +541,7 @@ fun ChatScreen(
                             val wire = try {
                                 seal(content)
                             } catch (e: E2eeException) {
-                                errorText = e.message
+                                sendError = e.message
                                 return@launch
                             }
                             when (val r = api.editMessage(editing.id, conversationId, wire)) {
@@ -542,8 +554,8 @@ fun ChatScreen(
                                     )
                                     editingMessage = null
                                 }
-                                is ApiResult.Error -> errorText = "Düzenleme başarısız (HTTP ${r.code})"
-                                is ApiResult.Failure -> errorText = "Bağlantı hatası: ${r.cause.message}"
+                                is ApiResult.Error -> sendError = "Düzenleme başarısız (HTTP ${r.code})"
+                                is ApiResult.Failure -> sendError = "Bağlantı hatası: ${r.cause.message}"
                             }
                         }
                     },
@@ -585,6 +597,16 @@ fun ChatScreen(
             },
         )
     }
+}
+
+@Composable
+private fun SendErrorText(text: String) {
+    Text(
+        text = text,
+        color = MaterialTheme.colorScheme.error,
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)

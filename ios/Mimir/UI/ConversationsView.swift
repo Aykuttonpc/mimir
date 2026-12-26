@@ -23,7 +23,8 @@ struct ConversationsView: View {
             }
             .navigationTitle("Sohbetler")
             .navigationDestination(for: ConversationDto.self) { conversation in
-                ChatView(conversationId: conversation.id, title: conversation.displayName)
+                ChatView(conversationId: conversation.id, title: conversation.displayName,
+                         isGroup: conversation.isGroup)
             }
             .refreshable { await load() }
             .task { await load() }

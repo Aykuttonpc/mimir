@@ -162,11 +162,6 @@ class RealtimeClient(
     // fırlatılırsa mobile'da yakalanır).
 
     // Sprint #14 — conversation-scoped real-time
-    suspend fun sendMessage(conversationId: String, plaintext: String) = withContext(Dispatchers.IO) {
-        try { hub?.invoke(Void::class.java, "SendMessage", conversationId, plaintext)?.blockingGet() }
-        catch (e: Exception) { Log.e(TAG, "sendMessage fail: ${e.message}") }
-    }
-
     suspend fun markConversationRead(conversationId: String) = withContext(Dispatchers.IO) {
         try { hub?.invoke(Void::class.java, "MarkConversationRead", conversationId)?.blockingGet() } catch (_: Exception) {}
     }
