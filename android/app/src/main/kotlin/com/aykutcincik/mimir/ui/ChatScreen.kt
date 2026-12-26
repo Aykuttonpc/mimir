@@ -7,13 +7,16 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -26,7 +29,6 @@ import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -38,12 +40,10 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.ui.text.style.TextOverflow
-import com.aykutcincik.mimir.ui.components.MimirAvatar
-import com.aykutcincik.mimir.ui.components.SecurityBanner
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -60,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aykutcincik.mimir.crypto.E2ee
 import com.aykutcincik.mimir.crypto.E2eeException
@@ -68,6 +69,8 @@ import com.aykutcincik.mimir.crypto.ffi.PeerTrust
 import com.aykutcincik.mimir.data.ApiResult
 import com.aykutcincik.mimir.data.MessageDto
 import com.aykutcincik.mimir.realtime.RealtimeClient
+import com.aykutcincik.mimir.ui.components.MimirAvatar
+import com.aykutcincik.mimir.ui.components.SecurityBanner
 import com.aykutcincik.mimir.ui.components.mimirFieldColors
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -152,6 +155,8 @@ fun ChatScreen(
     var peerTyping by remember { mutableStateOf(false) }
     var peerOnline by remember { mutableStateOf(false) }
     var peerLastSeen by remember { mutableStateOf<String?>(null) }
+    // Yanıt gelmeden "uzun zaman önce" yazmak yanlış bilgi olurdu.
+    var presenceKnown by remember { mutableStateOf(false) }
     var typingResetJob by remember { mutableStateOf<Job?>(null) }
     var lastTypingSent by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
@@ -186,6 +191,7 @@ fun ChatScreen(
                             val friendsApi = com.aykutcincik.mimir.Apis.friends(accessToken)
                             val list = friendsApi.listFriends()
                             if (list is ApiResult.Success) {
+                                presenceKnown = true
                                 list.value.firstOrNull { it.userId == peerUserId }?.let {
                                     peerOnline = it.isOnline
                                     peerLastSeen = it.lastSeenAt
@@ -238,6 +244,7 @@ fun ChatScreen(
                     val pid = peerUserId
                     if (pid != null && ev.event.userId == pid) {
                         peerOnline = ev.event.online
+                        presenceKnown = true
                         if (ev.event.lastSeenAt != null) peerLastSeen = ev.event.lastSeenAt
                     }
                 }
@@ -302,9 +309,24 @@ fun ChatScreen(
 
     Scaffold(
         topBar = {
-            CenterAlignedTopAppBar(
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+            // Hazır çubuğun boyu sabit; büyük yazıda "şifreli değil" uyarısı kesilirdi.
+            Surface(color = MaterialTheme.colorScheme.background) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(TopAppBarDefaults.windowInsets)
+                        .heightIn(min = 64.dp)
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Geri")
+                    }
+                    Row(
+                        modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         if (isGroup) {
                             if (pomodoro == true) WellIcon(size = 36.dp)
                             else MimirAvatar(username = displayName, size = 36.dp)
@@ -339,8 +361,10 @@ fun ChatScreen(
                                 !connected -> "bağlanıyor…"
                                 peerTyping && !isGroup -> "yazıyor…"
                                 peerTyping && isGroup -> "biri yazıyor…"
-                                isGroup -> "${memberUsernames.size} üye · uçtan uca şifreli değil"
+                                isGroup -> if (memberUsernames.isEmpty()) "uçtan uca şifreli değil"
+                                    else "uçtan uca şifreli değil · ${memberUsernames.size} üye"
                                 peerOnline -> "çevrimiçi"
+                                !presenceKnown -> ""
                                 else -> "son görülme: ${com.aykutcincik.mimir.util.PresenceFormat.lastSeenLabel(peerLastSeen)}"
                             }
                             Text(
@@ -351,13 +375,6 @@ fun ChatScreen(
                             )
                         }
                     }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Geri")
-                    }
-                },
-                actions = {
                     val isRoom = pomodoro
                     if (isGroup && isRoom != null && onOpenRoom != null) {
                         IconButton(onClick = { onOpenRoom(groupName, isRoom) }) {
@@ -367,7 +384,7 @@ fun ChatScreen(
                     }
                     if (isGroup && onOpenGroupDetail != null) {
                         IconButton(onClick = onOpenGroupDetail) {
-                            Icon(Icons.Filled.Info, contentDescription = "Grup bilgisi")
+                            Icon(Icons.Filled.Info, contentDescription = "Grup bilgisi", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     val pid = peerUserId
@@ -380,11 +397,8 @@ fun ChatScreen(
                             )
                         }
                     }
-                },
-                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                ),
-            )
+                }
+            }
         },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
@@ -414,6 +428,7 @@ fun ChatScreen(
                 LazyColumn(
                     modifier = Modifier.fillMaxSize().weight(1f).padding(horizontal = 16.dp),
                     state = listState,
+                    contentPadding = PaddingValues(vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     items(messages, key = { it.id }) { m ->

@@ -5,17 +5,23 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBarDefaults
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 data class MimirTab(
@@ -33,6 +40,23 @@ data class MimirTab(
     val icon: ImageVector,
     val badge: Int = 0,
 )
+
+/** Sekmelerin ortak çerçevesi; içindeki ekranlar kendi Scaffold'unu kurar. */
+@Composable
+fun MimirTabFrame(
+    tabs: List<MimirTab>,
+    selectedKey: String,
+    onSelect: (String) -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Scaffold(bottomBar = { MimirBottomBar(tabs = tabs, selectedKey = selectedKey, onSelect = onSelect) }) { padding ->
+        // Tüketilmezse içteki Scaffold sistem çubuklarının payını ikinci kez ekler.
+        Column(
+            modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
+            content = content,
+        )
+    }
+}
 
 @Composable
 fun MimirBottomBar(
@@ -48,6 +72,7 @@ fun MimirBottomBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .windowInsetsPadding(NavigationBarDefaults.windowInsets)
                 .padding(horizontal = 8.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
@@ -124,6 +149,8 @@ private fun BottomTabItem(
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             ),
             color = tint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

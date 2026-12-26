@@ -41,6 +41,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.aykutcincik.mimir.Apis
 import com.aykutcincik.mimir.data.ApiResult
@@ -128,10 +129,17 @@ fun GroupDetailScreen(
                 if (d.pomodoro) WellPicture(size = 120.dp)
                 else MimirAvatar(username = d.name ?: "?", size = 96.dp)
                 Spacer(Modifier.size(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // Düğmenin eşi kadar boşluk; ad resmin tam altında ortalanır.
+                    if (isAdmin) Spacer(Modifier.size(48.dp))
                     Text(
                         text = d.name ?: "(adsız grup)",
                         style = MaterialTheme.typography.headlineSmall,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                     if (isAdmin) {
                         IconButton(onClick = {

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -48,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aykutcincik.mimir.Apis
 import com.aykutcincik.mimir.data.ApiResult
@@ -242,7 +244,13 @@ private fun SelectedChipRow(
                 ) {
                     MimirAvatar(username = f.username, size = 24.dp)
                     Spacer(Modifier.size(6.dp))
-                    Text("@${f.username}", style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        text = "@${f.username}",
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 160.dp),
+                    )
                     Spacer(Modifier.size(6.dp))
                     Icon(Icons.Default.Close, contentDescription = "Kaldır", modifier = Modifier.size(16.dp))
                 }
