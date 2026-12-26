@@ -259,6 +259,11 @@ impl Client {
         self.session.lock().unwrap().as_ref().map(|s| s.me.clone())
     }
 
+    /// Hesap e-posta doğrulaması ve yönetici onayından sonra açılır; bu yüzden oturum başlatmaz.
+    pub fn register(&self, invite: &str, email: &str, username: &str, password: &str) -> Result<()> {
+        self.api.register(invite.trim(), email.trim(), username.trim(), password)
+    }
+
     pub fn login(&self, username: &str, password: &str) -> Result<Me> {
         self.api.login(username.trim(), password)?;
         let me: Me = self.api.call("GET", "api/me", None)?;

@@ -64,6 +64,7 @@ async function boot() {
     $('login-note').textContent = 'Oturumun kapanmış. Mesajların bu bilgisayarda duruyor, devam etmek için yeniden gir.';
   }
   show('login');
+  registering(false);
   $(account ? 'login-pass' : 'login-user').focus();
 }
 
@@ -79,6 +80,35 @@ $('login-form').addEventListener('submit', async (event) => {
   } finally {
     $('login-pass').value = '';
     $('login-go').disabled = false;
+  }
+});
+
+function registering(on) {
+  $('login-form').hidden = on;
+  $('register-form').hidden = !on;
+  $(on ? 'register-invite' : 'login-user').focus();
+}
+$('to-register').addEventListener('click', () => registering(true));
+$('to-login').addEventListener('click', () => registering(false));
+
+$('register-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const error = $('register-error');
+  error.textContent = '';
+  if ($('register-pass').value !== $('register-again').value) { error.textContent = 'Parolalar aynı değil.'; return; }
+  $('register-go').disabled = true;
+  try {
+    const username = $('register-user').value.trim();
+    const email = $('register-email').value.trim();
+    await call('register', { invite: $('register-invite').value, email, username, password: $('register-pass').value });
+    event.target.reset();
+    registering(false);
+    $('login-user').value = username;
+    $('login-note').textContent = `Kayıt alındı. ${email} adresine gelen bağlantıya 30 dakika içinde tıkla. Yönetici onaylayınca buradan girebilirsin.`;
+  } catch (e) {
+    error.textContent = message(e);
+  } finally {
+    $('register-go').disabled = false;
   }
 });
 

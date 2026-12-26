@@ -12,6 +12,7 @@ pub fn dispatch(client: &Client, command: &str, args: &Value) -> Result<Value> {
         "me" => out(client.me().filter(|_| client.signed_in())),
         "account" => out(client.me()),
         "login" => out(client.login(&text("username")?, &text("password")?)?),
+        "register" => out(client.register(&text("invite")?, &text("email")?, &text("username")?, &text("password")?)?),
         "logout" => out(client.logout()?),
         "conversations" => out(client.conversations()?),
         "refreshConversations" => {

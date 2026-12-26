@@ -24,11 +24,24 @@
   <main id="login" class="center" hidden>
     <form id="login-form">
       <h1 class="mark">Mimir</h1>
-      <p id="login-note" class="quiet">Telefonundaki hesabınla gir. Bu bilgisayar hesabına yeni bir cihaz olarak eklenir.</p>
+      <p id="login-note" class="quiet">Hesabınla gir. Bu bilgisayar hesabına yeni bir cihaz olarak eklenir.</p>
       <label>Kullanıcı adı ya da e-posta <input id="login-user" autocomplete="username" autocapitalize="off" spellcheck="false" required></label>
       <label>Parola <input id="login-pass" type="password" autocomplete="current-password" required></label>
       <p id="login-error" class="error" role="alert"></p>
       <button class="primary" id="login-go">Giriş yap</button>
+      <button type="button" class="link" id="to-register">Hesabın yok mu? Davet koduyla kayıt ol</button>
+    </form>
+    <form id="register-form" hidden>
+      <h1 class="mark">Hesap aç</h1>
+      <p class="quiet">Kayıt davetledir. Kodu seni çağıran arkadaşından ya da yöneticiden al.</p>
+      <label>Davet kodu <input id="register-invite" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="128" required></label>
+      <label>E-posta <input id="register-email" type="email" autocomplete="email" maxlength="254" required></label>
+      <label>Kullanıcı adı <input id="register-user" autocomplete="username" autocapitalize="off" spellcheck="false" minlength="3" maxlength="50" pattern="[a-zA-Z0-9_]+" title="Türkçe karakter olmadan harf, rakam ve alt çizgi" required></label>
+      <label>Parola (en az 8 karakter) <input id="register-pass" type="password" autocomplete="new-password" minlength="8" maxlength="72" required></label>
+      <label>Parola, tekrar <input id="register-again" type="password" autocomplete="new-password" required></label>
+      <p id="register-error" class="error" role="alert"></p>
+      <button class="primary" id="register-go">Kayıt ol</button>
+      <button type="button" class="link" id="to-login">Hesabın var mı? Giriş yap</button>
     </form>
   </main>
 

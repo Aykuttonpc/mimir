@@ -31,11 +31,11 @@ input, textarea { width: 100%; background: var(--raised); border: 1px solid var(
 .quiet { color: var(--quiet); }
 .error { color: var(--error); font-size: 14px; }
 .error:empty { display: none; }
-.center { height: 100%; display: grid; place-content: center; justify-items: center; gap: 16px; padding: 24px; text-align: center; }
+.center { height: 100%; overflow-y: auto; display: grid; place-content: safe center; justify-items: center; gap: 16px; padding: 24px; text-align: center; }
 .center p { max-width: 42ch; }
 
-#login-form { width: min(340px, 90vw); display: grid; gap: 14px; text-align: left; }
-#login-form label { display: grid; gap: 5px; font-size: 14px; }
+#login-form, #register-form { width: min(340px, 90vw); display: grid; gap: 14px; text-align: left; }
+#login-form label, #register-form label { display: grid; gap: 5px; font-size: 14px; }
 
 #app { height: 100%; display: grid; grid-template-columns: minmax(230px, 300px) 1fr; }
 aside { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; padding: 14px 10px 10px; min-height: 0; }

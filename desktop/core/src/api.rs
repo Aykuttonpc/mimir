@@ -89,6 +89,12 @@ impl Api {
         Ok(())
     }
 
+    pub fn register(&self, invite: &str, email: &str, username: &str, password: &str) -> Result<()> {
+        let body = json!({ "invitationToken": invite, "email": email, "username": username, "password": password });
+        let (status, reply) = self.raw("POST", "api/auth/register", Some(&body), None)?;
+        check(status, reply).map(|_| ())
+    }
+
     /// Giriş gerektirmez; eski sürüm daha giriş ekranında durdurulur.
     pub fn version(&self) -> Result<VersionView> {
         let (status, reply) = self.raw("GET", &format!("api/app/version?platform={PLATFORM}"), None, None)?;
