@@ -52,7 +52,7 @@ object RoomHost {
     private val FILES = mapOf(
         "room.html" to "text/html", "style.css" to "text/css", "room.css" to "text/css",
         "dom.js" to "text/javascript", "call.js" to "text/javascript", "room.js" to "text/javascript", "phone.js" to "text/javascript",
-    )
+    ) + listOf("goz", "kuzgun", "boynuz", "gemi", "cekic", "ates", "kuyu").associate { "odul/$it.webp" to "image/webp" }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val main = Handler(Looper.getMainLooper())

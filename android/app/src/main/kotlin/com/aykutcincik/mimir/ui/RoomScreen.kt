@@ -4,11 +4,13 @@ import android.Manifest
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -32,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.aykutcincik.mimir.R
@@ -102,10 +105,10 @@ fun ActiveCallBanner(voice: RoomHost.Voice, onOpen: () -> Unit) {
 
 /** Pomodoro odasının işareti: Mimir'in bilgelik kuyusu. */
 @Composable
-fun WellIcon(description: String? = null) {
-    Icon(
-        painterResource(R.drawable.ic_kuyu),
+fun WellIcon(description: String? = null, size: Dp = 28.dp) {
+    Image(
+        painterResource(R.drawable.odul_kuyu),
         contentDescription = description,
-        tint = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.size(size),
     )
 }
