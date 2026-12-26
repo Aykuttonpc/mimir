@@ -34,6 +34,7 @@ class PomodoroRoom {
 
   close() {
     this.id = null;
+    this.finale.stop();
     this.#lower();
   }
 
@@ -80,6 +81,7 @@ class PomodoroRoom {
     this.loadedAt = Date.now();
     this.asked = false;
     this.#render();
+    this.finale.offer(this.id, state);
   }
 
   // ───── Kurulum ─────
@@ -124,6 +126,7 @@ class PomodoroRoom {
     });
     this.#bell();
     this.dialog = el('dialog', { className: 'roomsheet' });
+    this.finale = new RoundEnd(this.root, () => (this.call.active ?? this.call).conversationId === this.id ? this.callSlot : null);
     this.root.classList.add('room');
     this.root.replaceChildren(
       el('section', { className: 'stage' }, this.sky, this.dial, this.controls, this.error, this.levels.news, this.seats, this.goalForm, this.goalAsk, this.cheers, this.callSlot),
@@ -131,7 +134,7 @@ class PomodoroRoom {
         el('h3', { textContent: 'Haftalık yarış' }), this.podium, this.race, this.goalBar, this.trophy,
         el('h3', { textContent: 'Sıradaki oturum' }), this.plan,
         el('h3', { textContent: 'Odada neler oldu' }), this.feed, this.tools, el('div', { className: 'tools' }, this.bell)),
-      this.dialog);
+      this.dialog, this.finale.said);
   }
 
   // ───── Çizim ─────
@@ -156,6 +159,7 @@ class PomodoroRoom {
       this.asked = true;
       setTimeout(() => this.#load('state'), 1500);
     }
+    if (this.#running() && s.seated && left <= 20) this.finale.warm(s.round % s.roundsPerSet === 0 || s.round === s.stopAfterRound);
     if (this.#running() && Date.now() - (this.raceAt ?? 0) > 15000) this.#renderRace();
   }
 
