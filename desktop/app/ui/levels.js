@@ -46,7 +46,7 @@ class LevelPanel {
       ...(goal ? [this.#bar(seconds / goal, 'Günlük hedef')] : []),
       ...notes.map((textContent) => el('small', { textContent })));
     this.goalButton.textContent = goal || later ? 'Hedefi değiştir' : 'Günlük hedef seç';
-    this.badgeButton.textContent = `Seviyeler ve rozetler (${mine.badges.filter((b) => b.earned).length}/${mine.badges.length})`;
+    this.badgeButton.textContent = `Nasıl çalışır? Rozetler (${mine.badges.filter((b) => b.earned).length}/${mine.badges.length})`;
     this.#announce(mine, tier);
   }
 
@@ -121,11 +121,14 @@ class LevelPanel {
     const row = (item, className, title, text) => el('li', { className }, icon(item.icon), el('strong', { textContent: title }), el('small', { textContent: text }));
     this.#show(el('div', { className: 'guide' },
       el('h2', { textContent: 'Seviyeler ve rozetler' }),
+      el('h3', { textContent: 'Nasıl puan kazanılır' }),
       el('ul', { className: 'rules' }, ...[
-        'Odada geçen her odak dakikası 1 puan. Süreyi sunucu ölçer, günde en çok 12 saat sayılır.',
+        'Odada geçen her odak dakikası 1 puan. Mola sayılmaz. Süreyi sunucu ölçer, günde en çok 12 saat sayılır.',
         'Günlük hedefini tamamladığın gün, hedefinin beşte biri kadar bonus alırsın.',
         `Grup haftalık hedefini tamamlayınca o hafta en az 25 dakika çalışan herkes ${weekBonus} puan alır. Birkaç grupta olsan da haftada bir kez.`,
-        'En az 15 dakika çalıştığın günler serini uzatır.',
+        'En az 15 dakika çalıştığın her gün serini uzatır, bir gün boş geçersen seri sıfırlanır. Seri ve rozetler puan vermez.',
+        'Puanın birikir, seviyen düşmez. Seviyen bütün odalarda aynıdır, eski çalışmaların da sayılır.',
+        'Grup arkadaşların seviyeni ve serini görür. Hedefin ve rozet listen yalnızca sana görünür.',
       ].map((textContent) => el('li', { textContent }))),
       el('h3', { textContent: 'Rozetler' }),
       el('ul', { className: 'badges' }, ...mine.badges.map((b) => row(b, b.earned ? '' : 'locked', b.name, b.earned ? `${b.text}. Kazandın.` : b.text))),
