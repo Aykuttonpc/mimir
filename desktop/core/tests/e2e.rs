@@ -175,14 +175,10 @@ fn yonetici_davet_eder_ve_uye_onaylar() {
     assert_eq!(listed[0].expires_at_ms, invite.expires_at_ms);
 
     let name = format!("yeni{}", std::process::id());
-    let (status, _) = raw(
-        &admin,
-        "POST",
-        "api/auth/register",
-        json!({ "invitationToken": invite.token, "username": name, "email": format!("{name}@example.com"),
-                "password": env("MIMIR_TEST_PASSWORD") }),
-    );
-    assert_eq!(status, 200);
+    let (email, password) = (format!("{name}@example.com"), env("MIMIR_TEST_PASSWORD"));
+    assert!(admin.register("yanlis-kod", &email, &name, &password).is_err());
+    admin.register(&format!(" {} ", invite.token), &email, &name, &password).unwrap();
+    assert!(admin.register(&invite.token, &email, &name, &password).is_err(), "davet tek kullanımlık");
     let used = admin.invitations().unwrap();
     assert_eq!((used[0].status.as_str(), used[0].redeemed_by.as_deref()), ("Used", Some(name.as_str())));
 

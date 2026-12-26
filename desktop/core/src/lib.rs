@@ -46,7 +46,9 @@ pub enum Error {
 fn describe(code: &str) -> String {
     match code {
         "invalid_credentials" => "Kullanıcı adı ya da parola yanlış.",
-        "account_not_active" => "Hesap henüz onaylanmamış.",
+        "account_not_active" => "Hesap henüz açılmamış. E-postandaki doğrulama bağlantısına tıkla, sonra yöneticinin onayını bekle.",
+        "invalid_or_expired_invitation" => "Davet kodu geçersiz ya da süresi dolmuş.",
+        "registration_failed" => "Bu e-posta ya da kullanıcı adı kullanılıyor.",
         "code_invalid_or_expired" => "Kod geçersiz ya da süresi dolmuş.",
         "already_friends" => "Zaten arkadaşsınız.",
         "cannot_friend_self" => "Kendi kodunu kullanamazsın.",
