@@ -53,6 +53,7 @@ object RoomHost {
         "room.html" to "text/html", "style.css" to "text/css", "room.css" to "text/css",
         "dom.js" to "text/javascript", "call.js" to "text/javascript", "room.js" to "text/javascript", "phone.js" to "text/javascript",
     )
+    private val PICTURE = Regex("odul/[a-z-]+\\.webp")
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val main = Handler(Looper.getMainLooper())
@@ -185,7 +186,7 @@ object RoomHost {
         // Sayfa yalnızca paketteki dosyalardan oluşur; ağa kendisi çıkamaz.
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
             val name = request.url.toString().removePrefix(ORIGIN)
-            val type = FILES[name]
+            val type = FILES[name] ?: "image/webp".takeIf { PICTURE.matches(name) }
             val body = if (type == null) null else runCatching { app!!.assets.open("room/$name") }.getOrNull()
             return if (body == null) {
                 WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(), ByteArrayInputStream(ByteArray(0)))

@@ -240,20 +240,20 @@ function gathered(pc) {
   });
 }
 
-/** Aramadakiler, sessize alma ve ayrılma düğmeleri. */
+/** Aramadakiler, mikrofon ve ayrılma düğmeleri. */
 function callBar(call, participants, conversationId, title, onError) {
   const here = call.active?.conversationId === conversationId;
   const attempt = (work) => async () => { try { await work(); } catch (e) { onError(message(e)); } };
   const people = participants.map((p) => {
     const state = p.muted ? 'sessizde' : call.speaking(p.userId) ? 'konuşuyor' : here && !call.connected(p.sessionId) ? 'bağlanıyor' : '';
-    return el('span', { className: `voice${state === 'konuşuyor' ? ' speaking' : ''}`, title: state },
-      el('span', { textContent: p.muted ? '🔇' : '🎙' }), p.username, state === 'bağlanıyor' ? '…' : null);
+    return el('span', { className: `voice${state === 'konuşuyor' ? ' speaking' : p.muted ? ' muted' : ''}`, title: state },
+      micMark(p.muted), p.username, state === 'bağlanıyor' ? '…' : null);
   });
   const buttons = here
-    ? [el('button', { textContent: call.muted ? 'Sesi aç' : 'Sessize al', ariaPressed: String(call.muted), on: { click: () => call.toggleMute() } }),
+    ? [micButton(call),
       el('button', { className: 'danger', textContent: 'Aramadan ayrıl', on: { click: () => call.leave() } })]
     : [el('button', { className: 'primary', textContent: participants.length ? 'Aramaya katıl' : 'Sesli arama aç', on: { click: attempt(() => call.join(conversationId, title)) } })];
-  return el('div', { className: 'callbar' },
+  return el('div', { className: here ? 'callbar live' : 'callbar' },
     el('div', { className: 'voices' }, ...(people.length ? people : [el('span', { className: 'quiet', textContent: 'Aramada kimse yok' })])),
     el('div', { className: 'callbuttons' }, ...buttons),
     ...(here ? [...call.warnings.values()].map((w) => el('p', { className: 'error', textContent: w })) : []));

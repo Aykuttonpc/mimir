@@ -202,7 +202,7 @@ extension RoomHost: WKUIDelegate, WKNavigationDelegate {
 private final class RoomPages: NSObject, WKURLSchemeHandler {
     static let scheme = "mimir-oda"
     static let start = URL(string: "mimir-oda://localhost/room.html")!
-    private static let types = ["html": "text/html", "css": "text/css", "js": "text/javascript"]
+    private static let types = ["html": "text/html", "css": "text/css", "js": "text/javascript", "webp": "image/webp"]
 
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
         guard let url = task.request.url, let type = Self.types[url.pathExtension],
@@ -274,8 +274,13 @@ extension RoomHost {
     func check() async {
         _ = page()
         for _ in 0..<40 where !ready { try? await Task.sleep(for: .milliseconds(250)) }
-        let script = "JSON.stringify({secure: isSecureContext, call: GroupCall.supported, id: typeof crypto.randomUUID})"
-        let result = ready ? (try? await web?.evaluateJavaScript(script)) as? String : nil
+        let script = """
+            const picture = new Image();
+            picture.src = "odul/goz.webp";
+            await picture.decode().catch(() => {});
+            return JSON.stringify({secure: isSecureContext, call: GroupCall.supported, id: typeof crypto.randomUUID, picture: picture.naturalWidth > 0});
+            """
+        let result = ready ? (try? await web?.callAsyncJavaScript(script, contentWorld: .page)) as? String : nil
         let file = URL.documentsDirectory.appendingPathComponent("oda.json")
         try? Data((result ?? "sayfa açılmadı").utf8).write(to: file)
     }

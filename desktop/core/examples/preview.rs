@@ -9,6 +9,8 @@ use std::sync::{Arc, Mutex};
 use mimir_client::{background, commands, Client, Store};
 use serde_json::{json, Value};
 
+const CONFIG: &str = include_str!("../../app/tauri.conf.json");
+
 const BRIDGE: &str = r#"window.__TAURI__ = {
   core: { invoke: async (_, { command, args }) => {
     const reply = await (await fetch('/call', { method: 'POST', body: JSON.stringify({ command, args }) })).json();
@@ -82,28 +84,39 @@ fn serve(mut stream: TcpStream, client: &Client, updates: &Mutex<Vec<Value>>) ->
                 Ok(ok) => json!({ "ok": ok }),
                 Err(e) => json!({ "error": commands::error_json(&e) }),
             };
-            ("application/json", reply.to_string())
+            ("application/json", reply.to_string().into_bytes())
         }
         "/updates" => {
             let after: usize = path.split('?').nth(1)?.parse().ok()?;
             let all = updates.lock().unwrap();
-            ("application/json", json!(all.get(after..).unwrap_or_default()).to_string())
+            ("application/json", json!(all.get(after..).unwrap_or_default()).to_string().into_bytes())
         }
-        "/bridge.js" => ("text/javascript", BRIDGE.to_owned()),
-        name if name.ends_with(".css") => ("text/css", std::fs::read_to_string(format!("{ui}{name}")).ok()?),
-        name if name.ends_with(".js") => ("text/javascript", std::fs::read_to_string(format!("{ui}{name}")).ok()?),
+        "/bridge.js" => ("text/javascript", BRIDGE.into()),
+        name if name.ends_with(".css") => ("text/css", std::fs::read(format!("{ui}{name}")).ok()?),
+        name if name.ends_with(".js") => ("text/javascript", std::fs::read(format!("{ui}{name}")).ok()?),
+        name if name.ends_with(".webp") => ("image/webp", std::fs::read(format!("{ui}{name}")).ok()?),
+        name if name.ends_with(".glb") => ("model/gltf-binary", std::fs::read(format!("{ui}{name}")).ok()?),
         name => {
             let name = if name == "/room.html" { name } else { "/index.html" };
             let page = std::fs::read_to_string(format!("{ui}{name}")).ok()?;
             ("text/html", page.replace("<script src=\"dom.js\">", "<script src=\"bridge.js\"></script><script src=\"dom.js\">")
                 // Uygulamada köprü yerel; burada ağdan geçiyor.
-                .replace("default-src 'none'", "default-src 'none'; connect-src 'self'"))
+                .replace("default-src 'none'", "default-src 'none'; connect-src 'self'").into_bytes())
         }
+    };
+    // Penceredeki kısıtlar burada da geçerli olsun; telefon sayfası kendininkini taşır.
+    let config: Value = serde_json::from_str(CONFIG).ok()?;
+    let policy = match kind {
+        "text/html" if !path.starts_with("/room.html") => {
+            format!("Content-Security-Policy: {}\r\n", config["app"]["security"]["csp"].as_str()?)
+        }
+        _ => String::new(),
     };
     write!(
         stream,
-        "HTTP/1.1 200 OK\r\nContent-Type: {kind}; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 200 OK\r\nContent-Type: {kind}; charset=utf-8\r\n{policy}Content-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
     )
-    .ok()
+    .ok()?;
+    stream.write_all(&body).ok()
 }
