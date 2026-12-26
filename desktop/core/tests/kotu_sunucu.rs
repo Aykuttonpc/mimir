@@ -5,8 +5,9 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 
-use mimir_client::{Client, Store};
+use mimir_client::{realtime, Client, Store};
 use mimir_crypto::{ClaimedKey, CryptoMachine, DirectoryDevice, Item, ItemKind};
+use proptest::prelude::*;
 use serde_json::{json, Value};
 
 const BEN: &str = "aaaaaaaa-0000-0000-0000-000000000001";
@@ -27,6 +28,8 @@ struct World {
     created: String,
     fallback_uploads: u32,
     store: Arc<Store>,
+    /// Her yanıtın bir düğümünü bozar: (kaçıncı, yerine konacak değer).
+    broken: Option<(usize, Value)>,
 }
 
 type Shared = Arc<Mutex<World>>;
@@ -100,6 +103,27 @@ fn answer(world: &mut World, method: &str, path: &str, body: Value) -> (u16, Val
     }
 }
 
+fn nodes(value: &Value) -> usize {
+    1 + match value {
+        Value::Array(list) => list.iter().map(nodes).sum(),
+        Value::Object(map) => map.values().map(nodes).sum(),
+        _ => 0,
+    }
+}
+
+fn replace(value: &mut Value, left: &mut usize, with: &Value) -> bool {
+    if *left == 0 {
+        *value = with.clone();
+        return true;
+    }
+    *left -= 1;
+    match value {
+        Value::Array(list) => list.iter_mut().any(|v| replace(v, left, with)),
+        Value::Object(map) => map.values_mut().any(|v| replace(v, left, with)),
+        _ => false,
+    }
+}
+
 fn serve(stream: TcpStream, world: &Shared) -> std::io::Result<()> {
     let mut reader = BufReader::new(stream.try_clone()?);
     let mut line = String::new();
@@ -119,8 +143,16 @@ fn serve(stream: TcpStream, world: &Shared) -> std::io::Result<()> {
     }
     let mut body = vec![0; length];
     reader.read_exact(&mut body)?;
-    let (status, reply) =
-        answer(&mut world.lock().unwrap(), &method, &path, serde_json::from_slice(&body).unwrap_or(Value::Null));
+    let (status, reply) = {
+        let mut world = world.lock().unwrap();
+        let (status, mut reply) =
+            answer(&mut world, &method, &path, serde_json::from_slice(&body).unwrap_or(Value::Null));
+        if let Some((at, value)) = &world.broken {
+            let mut left = at % nodes(&reply);
+            replace(&mut reply, &mut left, value);
+        }
+        (status, reply)
+    };
     let text = if reply.is_null() { String::new() } else { reply.to_string() };
     let mut stream = stream;
     write!(stream, "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}", text.len())
@@ -143,6 +175,7 @@ fn world() -> (Client, Shared) {
         sent: vec![],
         created: SOHBET.into(),
         fallback_uploads: 0,
+        broken: None,
     }));
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
@@ -364,4 +397,84 @@ fn yedek_anahtar_haftada_bir_yenilenir() {
     client.start().unwrap();
     client.start().unwrap();
     assert_eq!(world.lock().unwrap().fallback_uploads, 2);
+}
+
+fn cases() -> u32 {
+    std::env::var("PROPTEST_CASES").ok().and_then(|n| n.parse().ok()).unwrap_or(32)
+}
+
+fn any_json() -> impl Strategy<Value = Value> {
+    let leaf = prop_oneof![
+        Just(Value::Null),
+        any::<bool>().prop_map(Value::from),
+        any::<i64>().prop_map(Value::from),
+        any::<f64>().prop_map(Value::from),
+        any::<String>().prop_map(Value::from),
+        prop::sample::select(vec![BEN, BERK, CEM, SOHBET, GRUP, "Group", "Dm", "2026-12-27T10:00:00Z", "mimir-e2ee:2:{}"])
+            .prop_map(Value::from),
+    ];
+    leaf.prop_recursive(3, 12, 4, |inner| {
+        prop_oneof![
+            prop::collection::vec(inner.clone(), 0..4).prop_map(Value::from),
+            prop::collection::btree_map("[a-zA-Z]{1,8}", inner, 0..4)
+                .prop_map(|m| Value::Object(m.into_iter().collect())),
+        ]
+    })
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { failure_persistence: None, cases: cases(), ..ProptestConfig::default() })]
+
+    /// Hangi yanıtın neresi bozulursa bozulsun: çökme yok, birebir sohbette sahte metin
+    /// görünmez ve sunucu düzelince yazışma sürer.
+    #[test]
+    fn bozuk_yanit_istemciyi_bozmaz(rounds in prop::collection::vec((any::<usize>(), any_json()), 1..6)) {
+        let (client, world) = world();
+        client.start().unwrap();
+        let berk = device(&world, BERK);
+        list(&world, BERK, &berk);
+        client.refresh_conversations().unwrap();
+        let mut honest = vec![];
+        for (i, broken) in rounds.into_iter().enumerate() {
+            let (id, body) = (format!("m{i}"), format!("mesaj {i}"));
+            push(&world, BERK, SOHBET, &id, sealed(&berk, SOHBET, &id, ItemKind::Message, &body, 1_000 + i as i64));
+            honest.push(body);
+            world.lock().unwrap().broken = Some(broken);
+            let _ = client.start();
+            let _ = client.refresh_conversations();
+            let _ = client.sync();
+            let _ = client.security(BERK);
+            let _ = client.friends();
+            let _ = client.send(SOHBET, "gizli");
+            for shown in bodies(&client, SOHBET) {
+                prop_assert!(shown.is_empty() || shown == "gizli" || honest.contains(&shown), "sahte metin: {shown}");
+            }
+        }
+        world.lock().unwrap().broken = None;
+        client.start().unwrap();
+        client.refresh_conversations().unwrap();
+        push(&world, BERK, SOHBET, "son", sealed(&berk, SOHBET, "son", ItemKind::Message, "geldi", 9_000));
+        client.sync().unwrap();
+        prop_assert!(bodies(&client, SOHBET).contains(&"geldi".to_owned()));
+        prop_assert!(world.lock().unwrap().sent.iter().all(|(_, b)| !b.to_string().contains("gizli")));
+    }
+
+    #[test]
+    fn bozuk_canli_olay_dinleyiciyi_cokertmez(frames in prop::collection::vec((any::<String>(), any_json()), 0..8)) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}/", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let mut socket = tungstenite::accept(listener.accept().unwrap().0).unwrap();
+            for (text, value) in frames {
+                let event = json!({ "type": 1, "target": value, "arguments": value });
+                for frame in [text, value.to_string(), event.to_string()] {
+                    let _ = socket.send(tungstenite::Message::text(format!("{frame}\u{1e}")));
+                }
+            }
+            let _ = socket.close(None);
+            while socket.read().is_ok() {}
+        });
+        prop_assert!(realtime::listen(&base, "x", |_| true).is_err());
+        server.join().unwrap();
+    }
 }
