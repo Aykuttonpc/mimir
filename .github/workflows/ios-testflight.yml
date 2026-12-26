@@ -1,23 +1,43 @@
 name: iOS TestFlight
 
-# Elle tetiklenir. Gereken depo sırları:
+# main'e giren her iPhone değişikliği TestFlight'a gider; yapı testçilere açılınca eski sürümler kapanır.
+# Gereken depo sırları:
 #   ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (App Store Connect API anahtarı, .p8 içeriği)
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'ios/**'
+      - 'crypto/**'
+      - 'desktop/core/src/**'
+      - 'desktop/ios/**'
+      - 'desktop/app/ui/**'
+      - '.github/workflows/ios-testflight.yml'
   workflow_dispatch:
 
-concurrency:
-  group: ios-testflight
-  cancel-in-progress: false
+permissions:
+  contents: read
 
 jobs:
   testflight:
     runs-on: macos-26
     timeout-minutes: 40
+    concurrency:
+      group: ios-testflight
+      cancel-in-progress: false
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
     defaults:
       run:
         working-directory: ios
     steps:
       - uses: actions/checkout@v4
+
+      - name: Release version
+        id: ver
+        run: |
+          perl -pi -e 's/(MARKETING_VERSION: "\d+\.\d+)\.\d+"/$1.$ENV{GITHUB_RUN_NUMBER}"/' project.yml
+          echo "version=$(sed -nE 's/^ *MARKETING_VERSION: "([0-9.]+)".*/\1/p' project.yml)" >> "$GITHUB_OUTPUT"
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -80,15 +100,38 @@ jobs:
             -authenticationKeyID "$ASC_KEY_ID" \
             -authenticationKeyIssuerID "$ASC_ISSUER_ID" | tail -n 100
 
-      # Eski sürümler burada kapatılmaz: yapı Apple'da işlenip teste açılmadan kimse güncelleyemez (min-surum akışı).
-      - name: Update latest version
+      - name: Remove API key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/keys"
+
+  # Apple yapıyı işleyip testçilere açmadan eskisi kapatılırsa kimse güncelleyemez.
+  acilis:
+    needs: testflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    concurrency:
+      group: ios-acilis
+      cancel-in-progress: true
+    env:
+      VERSION: ${{ needs.testflight.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Wait until testers can install
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q 'pyjwt==2.10.1' 'cryptography==44.0.1'
+          "$RUNNER_TEMP/venv/bin/python" ios/testflight-bekle.py com.aykutcincik.mimir "$VERSION"
+      - name: Close older versions
         env:
           SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           TARGET: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
           VPS_HOST: ${{ secrets.VPS_HOST }}
         run: |
-          VERSION=$(sed -nE 's/^ *MARKETING_VERSION: "?([0-9.]+)"?.*/\1/p' project.yml)
           mkdir -p ~/.ssh
           echo "$SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
           ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts
-          ssh -i ~/.ssh/deploy_key "$TARGET" bash -s -- ios "$VERSION" false < ../api/scripts/app-version.sh
+          ssh -i ~/.ssh/deploy_key "$TARGET" bash -s -- ios "$VERSION" true < api/scripts/app-version.sh
