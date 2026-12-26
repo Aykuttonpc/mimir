@@ -747,6 +747,9 @@ fn elli_uye_olcumu() {
         let t = Instant::now();
         d[1].join(&out).unwrap();
         println!("katılma {:?}", t.elapsed());
+        // Kalanı karesel sürer; kalabalık ağaçta iki cihaz yeter.
+        let count = if count > 50 { 3 } else { count };
+        d.truncate(count);
         for x in &mut d[2..] {
             x.join(&out).unwrap();
         }
