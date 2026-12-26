@@ -132,6 +132,19 @@ public class GroupCallService(
         }
     }
 
+    /// <summary> Yeniden başlatmada süren aramaları devretmek için. </summary>
+    public Dictionary<Guid, List<GroupCallParticipantDto>> Snapshot()
+    {
+        lock (_calls) return _calls.ToDictionary(c => c.Key, c => c.Value.ConvertAll(e => e.Info));
+    }
+
+    public void Restore(Dictionary<Guid, List<GroupCallParticipantDto>> calls)
+    {
+        lock (_calls)
+            foreach (var (conversation, people) in calls)
+                _calls.TryAdd(conversation, people.ConvertAll(p => new Entry(p, DateTime.UtcNow)));
+    }
+
     private GroupCallParticipantDto? Find(Guid conversation, Guid session) =>
         _calls.GetValueOrDefault(conversation)?.Find(e => e.Info.SessionId == session)?.Info;
 

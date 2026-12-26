@@ -105,6 +105,7 @@ builder.Services.AddSingleton<IPushDispatcher, FcmDispatcher>();
 builder.Services.AddSingleton<PresenceTracker>();
 builder.Services.AddSingleton<Mimir.Api.Services.Calls.PendingCallStore>();
 builder.Services.AddSingleton<Mimir.Api.Services.Calls.GroupCallService>();
+builder.Services.AddHostedService<Mimir.Api.Services.Calls.CallHandover>();
 builder.Services.AddSingleton<Mimir.Api.Services.Pomodoro.RoomPulse>();
 builder.Services.AddScoped<Mimir.Api.Services.Pomodoro.PomodoroService>();
 builder.Services.AddHostedService<Mimir.Api.Services.Pomodoro.RoomClock>();
