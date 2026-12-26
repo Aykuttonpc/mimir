@@ -84,7 +84,7 @@ zarfı taşısın.
   korunan anahtarla şifreli tutulur. Uygulama silinirse eski şifreli mesajlar
   o cihazda bir daha açılamaz.
 - **Yedek anahtar.** Tek kullanımlık anahtarlar tükendiğinde rehber imzalı yedek
-  anahtarı verir; cihaz bunu haftada bir yeniler.
+  anahtarı verir; cihaz (Android, iOS ve masaüstü) bunu haftada bir yeniler.
 
 ## Cihazlar ve güven (Android 1.4.0, masaüstü)
 
@@ -117,3 +117,5 @@ zarfı taşısın.
 - Mesajı ya da silme isteğini iletmemek, geciktirmek; mesaj silmek.
 - Kimin kiminle, ne zaman ve ne büyüklükte yazıştığını görmek (ADR-026).
 - Grup mesajlarını okumak; gruplar henüz uçtan uca şifreli değildir.
+
+Kime karşı neyin korunduğu ve korunmadığı: `docs/tehdit-modeli.md`.
