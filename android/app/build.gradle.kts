@@ -174,4 +174,5 @@ dependencies {
     // Compose sınaması eski bir Espresso getirir; runner ile aynı kuşaktan olsun.
     androidTestImplementation(libs.androidx.test.espresso.core)
     androidTestImplementation(libs.compose.ui.test.junit4)
+    androidTestImplementation(libs.kotlinx.coroutines.test)
 }

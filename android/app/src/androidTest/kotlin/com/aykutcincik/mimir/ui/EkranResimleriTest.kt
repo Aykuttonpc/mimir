@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -63,6 +64,7 @@ import com.aykutcincik.mimir.ui.theme.MimirTheme
 import com.aykutcincik.mimir.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.After
 import org.junit.AfterClass
 import org.junit.Assert.assertEquals
@@ -75,9 +77,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /** Gerçek ekranları uydurma veriyle açıp resmini çeker; açılamayan ekran sınamayı düşürür. */
+@OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class EkranResimleriTest {
-    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+    // Varsayılan dağıtıcı ağ yanıtını geldiği iş parçacığında sürdürür; durum çizim sırasında değişip ekran yarım kalır.
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>(effectContext = StandardTestDispatcher())
 
     private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
     private val veri = SahteVeri()
