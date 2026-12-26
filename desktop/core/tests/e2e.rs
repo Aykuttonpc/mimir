@@ -351,6 +351,86 @@ fn pomodoro_odasi() {
     assert!(act(&burak, "state", Value::Null).is_err());
 }
 
+/// Seviye: puanı sunucu verir, hedefi yalnızca kişinin kendisi görür.
+#[test]
+#[ignore = "çalışan bir sunucu ister"]
+fn pomodoro_seviyesi() {
+    let ayse = shared("ayse");
+    let burak = shared("burak");
+    let room = ayse.create_group("Seviye", &[id(&burak)], true).unwrap();
+    let mine = |c: &Client| c.room(&room, "state", Value::Null).unwrap()["levels"]["mine"].clone();
+
+    let s = ayse.room(&room, "dailyGoal", json!({ "minutes": 50, "points": 5000 })).unwrap();
+    let level = &s["levels"]["mine"];
+    assert_eq!((level["level"].as_u64(), level["goalMinutes"].as_u64(), level["goalBonus"].as_u64()), (Some(1), Some(50), Some(10)));
+    assert_eq!(mine(&burak)["goalMinutes"], 0);
+
+    // Küçültülen hedef bugün geçerli olmaz
+    ayse.room(&room, "dailyGoal", json!({ "minutes": 15 })).unwrap();
+    assert_eq!((mine(&ayse)["goalMinutes"].as_u64(), mine(&ayse)["tomorrowGoalMinutes"].as_u64()), (Some(50), Some(15)));
+    assert!(ayse.room(&room, "dailyGoal", json!({ "minutes": 1 })).is_err());
+
+    // Başlat/bitir puan getirmez, süren tur bugünün süresinde görünür
+    ayse.room(&room, "join", Value::Null).unwrap();
+    for _ in 0..3 {
+        ayse.room(&room, "start", Value::Null).unwrap();
+        ayse.room(&room, "stop", Value::Null).unwrap();
+    }
+    ayse.room(&room, "start", Value::Null).unwrap();
+    std::thread::sleep(Duration::from_millis(2100));
+    let level = mine(&ayse);
+    assert_eq!(level["points"], 0);
+    assert!(level["todaySeconds"].as_i64().unwrap() >= 2);
+    ayse.room(&room, "leave", Value::Null).unwrap();
+}
+
+/// Dersler ve hedefler: liste kişiye özeldir, seçilen hedef gruba görünür, "bitti" listede de tikler.
+#[test]
+#[ignore = "çalışan bir sunucu ister"]
+fn pomodoro_dersleri() {
+    let ayse = shared("ayse");
+    let burak = shared("burak");
+    let room = ayse.create_group("Ders odası", &[id(&burak)], true).unwrap();
+    let state = |client: &Client| client.room(&room, "state", Value::Null).unwrap();
+
+    let s = ayse.room(&room, "addLesson", json!({ "name": "Matematik" })).unwrap();
+    let lesson = s["lessons"]["items"].as_array().unwrap().last().unwrap()["id"].clone();
+    let s = ayse.room(&room, "addTask", json!({ "text": "Türev 20 soru", "lessonId": lesson })).unwrap();
+    let task = s["lessons"]["tasks"].as_array().unwrap().iter().find(|t| t["lessonId"] == lesson).unwrap()["id"].clone();
+    ayse.room(&room, "renameLesson", json!({ "lessonId": lesson, "name": "Analiz" })).unwrap();
+
+    ayse.room(&room, "join", Value::Null).unwrap();
+    let s = ayse.room(&room, "goal", json!({ "goal": null, "taskId": task })).unwrap();
+    assert_eq!((&s["lessons"]["taskId"], &s["lessons"]["lessonId"]), (&task, &lesson));
+    ayse.room(&room, "start", Value::Null).unwrap();
+    std::thread::sleep(Duration::from_millis(2100));
+
+    let seen = state(&burak);
+    assert_eq!(seen["seats"][0]["goal"], "Türev 20 soru");
+    assert!(!seen.to_string().contains("Analiz"));
+    assert!(burak.room(&room, "tickTask", json!({ "taskId": task, "done": true })).is_err());
+    assert!(burak.room(&room, "deleteLesson", json!({ "lessonId": lesson })).is_err());
+
+    let s = ayse.room(&room, "goalResult", json!({ "done": true })).unwrap();
+    let find = |s: &Value, list: &str, id: &Value| s["lessons"][list].as_array().unwrap().iter().find(|x| x["id"] == *id).cloned();
+    assert_eq!(find(&s, "tasks", &task).unwrap()["done"], true);
+    assert!(find(&s, "items", &lesson).unwrap()["totalSeconds"].as_i64().unwrap() >= 2);
+    let s = ayse.room(&room, "pickLesson", json!({ "lessonId": null })).unwrap();
+    assert!(s["lessons"]["lessonId"].is_null());
+    let s = ayse.room(&room, "tickTask", json!({ "taskId": task, "done": false })).unwrap();
+    assert_eq!(find(&s, "tasks", &task).unwrap()["done"], false);
+    ayse.room(&room, "tickTask", json!({ "taskId": task, "done": true })).unwrap();
+    let s = ayse.room(&room, "clearTasks", json!({ "lessonId": lesson })).unwrap();
+    assert!(find(&s, "tasks", &task).is_none());
+    let s = ayse.room(&room, "addTask", json!({ "text": "Derssiz", "lessonId": null })).unwrap();
+    let loose = s["lessons"]["tasks"].as_array().unwrap().iter().find(|t| t["text"] == "Derssiz").unwrap()["id"].clone();
+    ayse.room(&room, "deleteTask", json!({ "taskId": loose })).unwrap();
+    let s = ayse.room(&room, "deleteLesson", json!({ "lessonId": lesson })).unwrap();
+    assert!(find(&s, "items", &lesson).is_none() && find(&s, "tasks", &loose).is_none());
+    assert_eq!(ayse.room(&room, "deleteLesson", json!({ "lessonId": lesson })).unwrap_err().to_string(), "Bu ders ya da hedef artık listende yok.");
+    ayse.room(&room, "leave", Value::Null).unwrap();
+}
+
 /// Arama: katılanlar görünür, bağlantı bilgisi yalnızca karşı tarafın cihazında açılır.
 #[test]
 #[ignore = "çalışan bir sunucu ister"]

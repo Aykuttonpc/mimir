@@ -112,7 +112,7 @@ android {
 // Oda ekranı PC ile aynı dosyalardır; kopyası depoya girmez.
 val copyRoomPages = tasks.register<Sync>("copyRoomPages") {
     from(rootProject.file("../desktop/app/ui")) {
-        include("room.html", "style.css", "room.css", "dom.js", "room.js", "phone.js", "odul/*.webp")
+        include("room.html", "style.css", "room.css", "dom.js", "room.js", "levels.js", "lessons.js", "phone.js", "odul/*.webp")
         into("room")
     }
     into(layout.buildDirectory.dir("room-assets"))

@@ -25,6 +25,12 @@ public class MimirDbContext : DbContext
     public DbSet<PomodoroSeat> PomodoroSeats => Set<PomodoroSeat>();
     public DbSet<PomodoroFocus> PomodoroFocus => Set<PomodoroFocus>();
     public DbSet<PomodoroPlanVote> PomodoroPlanVotes => Set<PomodoroPlanVote>();
+    public DbSet<PomodoroLevel> PomodoroLevels => Set<PomodoroLevel>();
+    public DbSet<PomodoroDay> PomodoroDays => Set<PomodoroDay>();
+    public DbSet<PomodoroWeek> PomodoroWeeks => Set<PomodoroWeek>();
+    public DbSet<PomodoroLesson> PomodoroLessons => Set<PomodoroLesson>();
+    public DbSet<PomodoroTask> PomodoroTasks => Set<PomodoroTask>();
+    public DbSet<PomodoroLessonDay> PomodoroLessonDays => Set<PomodoroLessonDay>();
 
     protected override void OnModelCreating(ModelBuilder mb)
     {
@@ -180,6 +186,8 @@ public class MimirDbContext : DbContext
             e.Property(x => x.Goal).HasMaxLength(120);
             e.HasOne<PomodoroRoom>().WithMany().HasForeignKey(x => x.ConversationId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<PomodoroTask>().WithMany().HasForeignKey(x => x.TaskId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<PomodoroLesson>().WithMany().HasForeignKey(x => x.LessonId).OnDelete(DeleteBehavior.SetNull);
         });
 
         mb.Entity<PomodoroFocus>(e =>
@@ -190,6 +198,54 @@ public class MimirDbContext : DbContext
             e.HasIndex(x => new { x.ConversationId, x.EndedAt });
             e.HasOne<PomodoroRoom>().WithMany().HasForeignKey(x => x.ConversationId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<PomodoroLesson>().WithMany().HasForeignKey(x => x.LessonId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        mb.Entity<PomodoroLevel>(e =>
+        {
+            e.ToTable("pomodoro_levels");
+            e.HasKey(x => x.UserId);
+            e.HasOne<User>().WithOne().HasForeignKey<PomodoroLevel>(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        mb.Entity<PomodoroDay>(e =>
+        {
+            e.ToTable("pomodoro_days");
+            e.HasKey(x => new { x.UserId, x.Day });
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        mb.Entity<PomodoroWeek>(e =>
+        {
+            e.ToTable("pomodoro_weeks");
+            e.HasKey(x => new { x.ConversationId, x.Monday });
+            e.HasOne<PomodoroRoom>().WithMany().HasForeignKey(x => x.ConversationId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        mb.Entity<PomodoroLesson>(e =>
+        {
+            e.ToTable("pomodoro_lessons");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.UserId);
+            e.Property(x => x.Name).HasMaxLength(60).IsRequired();
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        mb.Entity<PomodoroTask>(e =>
+        {
+            e.ToTable("pomodoro_tasks");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.UserId);
+            e.Property(x => x.Text).HasMaxLength(120).IsRequired();
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<PomodoroLesson>().WithMany().HasForeignKey(x => x.LessonId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        mb.Entity<PomodoroLessonDay>(e =>
+        {
+            e.ToTable("pomodoro_lesson_days");
+            e.HasKey(x => new { x.LessonId, x.Day });
+            e.HasOne<PomodoroLesson>().WithMany().HasForeignKey(x => x.LessonId).OnDelete(DeleteBehavior.Cascade);
         });
 
         mb.Entity<PomodoroPlanVote>(e =>

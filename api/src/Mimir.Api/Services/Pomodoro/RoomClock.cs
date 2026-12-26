@@ -19,6 +19,16 @@ public class RoomClock(IServiceScopeFactory scopes, GroupCallService calls, ILog
 
     private async Task EverySecondAsync(Func<Task> work, CancellationToken stop)
     {
+        try
+        {
+            using var scope = scopes.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<PomodoroService>().CatchUpAsync(stop);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "Eski odak kayıtları puana çevrilemedi");
+        }
+
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
         while (await timer.WaitForNextTickAsync(stop))
         {
