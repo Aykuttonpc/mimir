@@ -34,6 +34,9 @@ girerse bunu yalnızca güvenlik kodlarını yüz yüze ya da başka bir yoldan 
 ortaya çıkarır. Karşılaştırmadıysanız sunucuya güvenmiş olursunuz. Sonradan eklenen
 cihaz ise kendiliğinden kabul edilmez; onaylanana kadar mesaj almaz.
 
+Kendi hesabınızda bu istisna yoktur: ilk görülen cihaz da onay bekler. İki cihazda aynı
+çıkan kodu karşılaştırmadan onaylarsanız sunucunun gösterdiği cihaza güvenmiş olursunuz.
+
 Bu, grup kurulurken seçilip henüz cihazı olmayan kişi için de geçerlidir: ilk cihazı
 belirince gruba kendiliğinden eklenir. Sunucu o anda sahte bir cihaz gösterirse grubun
 o andan sonraki mesajlarını okuyabilir. Sunucu, kuranın seçmediği birini ekletemez.
@@ -57,8 +60,15 @@ anahtarla kurdurabilir. O zaman, cihaz birkaç hafta içinde ele geçirilirse o 
 karşılık görmemiş ilk mesajları okunabilir. Karşı taraf cevap yazınca bu biter.
 
 **Ele geçirilmiş cihaz.** Açık bir telefonu ya da kötü yazılım bulaşmış bilgisayarı
-hiçbir şifreleme korumaz. Uygulama içinde ayrı parola yoktur. Cihazı listeden silmek
-yetmez, parola da değiştirilmelidir.
+hiçbir şifreleme korumaz. Uygulama içinde ayrı parola yoktur. Cihazı listeden kaldırınca
+oturumu kapanır, aynı anahtarla dönemez ve şifreli gruplardan çıkar. Ama cihazda o ana
+kadar duran geçmiş okunabilir kalır ve parolayı bilen yeni bir cihazla girebilir; parola
+da değiştirilmelidir. Oturumu açık her cihaz, hesabın öbür cihazlarını kaldırabilir:
+açık bir telefonu ele geçiren sizi kendi cihazlarınızdan çıkarabilir.
+
+**Kaldırma sunucuya dayanır.** Kaldırılan anahtarı reddeden sunucudur. Kötü niyetli
+sunucu, kaldırılan cihazı ona daha önce güvenmiş kişilere yeniden gösterebilir; o kişiler
+cihaza yine mesaj şifreler.
 
 **Çalışma belleği.** Mimir'in kendi kodu, işi biten anahtarların ve metinlerin
 bellekteki yerini özellikle temizlemez. Çalışan uygulamanın belleğini okuyan onları görür.
@@ -81,6 +91,10 @@ bağımsız olarak doğrulanamaz.
 
 ## Anahtar değişince ne olur
 
+Kendi hesabınızda yeni bir cihaz belirirse bütün cihazlarınızda şerit çıkar. Onaylayana
+kadar o cihaz mesajlarınızın kopyasını almaz. Bu sırada karşınızdaki kişinin gördüğü
+güvenlik kodu sizinkiyle tutmayabilir; önce kendi cihazınızı onaylayın ya da kaldırın.
+
 Bilinen bir kişinin rehberinde yeni bir cihaz belirirse ona mesaj gitmez, ondan gelen
 açılmaz ve arayüz onay ister. Kişinin eski bir cihazı yeni cihazı imzaladıysa onay
 kendiliğinden verilir. Aynı cihazın kimliği değişmiş görünürse cihaz hiç kabul edilmez.
@@ -92,6 +106,7 @@ kendiliğinden verilir. Aynı cihazın kimliği değişmiş görünürse cihaz h
 | `crypto/tests/bozuk_girdi.rs` | Zarf, rehber, anahtar ve saklı durum çözücülerinde çökme ve yanlış kabul |
 | `crypto/tests/karisik_sira.rs` | İki ve üç cihazın rastgele sıralı, tekrarlı, kayıplı yazışmasında yanlış metin |
 | `desktop/core/tests/kotu_sunucu.rs` | Kötü niyetli sunucu ve kişi karşısında istemci; rastgele yanıt ve canlı olay |
+| `api/tests/Mimir.Api.Tests/DeviceTests.cs` | Kaldırılan cihazın aynı anahtarla, yenilemeyle ya da eldeki belirteçle dönmesi; eşzamanlı kaldırma ve kayıt |
 | `crypto/tests/photo.rs` | Bozulmuş, büyütülmüş ya da konum taşıyan fotoğraf |
 | `desktop/core/tests/e2e.rs`, `foto.rs` | Gerçek sunucuyla uçtan uca akış ve sunucunun reddettikleri |
 
