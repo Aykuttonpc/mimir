@@ -60,9 +60,12 @@ struct FriendsView: View {
                             Task { await startChat(with: friend) }
                         } label: {
                             HStack {
-                                Circle()
-                                    .fill(friend.isOnline ? Color.green : Color.gray.opacity(0.4))
-                                    .frame(width: 8, height: 8)
+                                AvatarView(name: friend.username)
+                                    .overlay(alignment: .bottomTrailing) {
+                                        Circle()
+                                            .fill(friend.isOnline ? Color.green : Color.gray)
+                                            .frame(width: 11, height: 11)
+                                    }
                                 Text(friend.username).foregroundStyle(.primary)
                             }
                         }

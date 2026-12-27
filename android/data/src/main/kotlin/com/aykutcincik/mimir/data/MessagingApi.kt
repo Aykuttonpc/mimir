@@ -12,14 +12,21 @@ import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.request.patch
 import io.ktor.client.request.post
+import io.ktor.client.request.prepareGet
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.ByteArrayContent
 import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.json.json
+import io.ktor.utils.io.jvm.javaio.toInputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import java.io.ByteArrayOutputStream
 
 /**
  * Sprint #14: Conversation-based messaging API. DM ve Group aynı endpoint setini paylaşır.
@@ -153,14 +160,49 @@ class MessagingApi(
         emptyResult(resp)
     }.getOrElse { ApiResult.Failure(it) }
 
-    suspend fun pendingMessages(limit: Int = 200): ApiResult<List<PendingMessageDto>> = runCatching {
-        val resp: HttpResponse = client.get("api/messages/pending") { parameter("limit", limit) }
+    suspend fun pendingMessages(limit: Int = 200, after: Long = 0): ApiResult<List<PendingMessageDto>> = runCatching {
+        val resp: HttpResponse = client.get("api/messages/pending") {
+            parameter("limit", limit)
+            parameter("after", after)
+        }
         parseResult<List<PendingMessageDto>>(resp)
     }.getOrElse { ApiResult.Failure(it) }
 
     suspend fun ackMessages(seqs: List<Long>): ApiResult<Unit> = runCatching {
         val resp: HttpResponse = client.post("api/messages/ack") { setBody(AckMessagesRequest(seqs)) }
         emptyResult(resp)
+    }.getOrElse { ApiResult.Failure(it) }
+
+    /** Şifreli fotoğrafı mesajdan önce yükler; dönen kimlik mesajın içine yazılır. */
+    suspend fun uploadPhoto(conversationId: String, messageId: String, sealed: ByteArray): ApiResult<String> = runCatching {
+        val resp: HttpResponse = client.post("api/photos/$conversationId/$messageId") {
+            setBody(ByteArrayContent(sealed, ContentType.Application.OctetStream))
+        }
+        val result: ApiResult<String> = when (val r = parseResult<UploadedPhotoDto>(resp)) {
+            is ApiResult.Success -> ApiResult.Success(r.value.id)
+            is ApiResult.Error -> r
+            is ApiResult.Failure -> r
+        }
+        result
+    }.getOrElse { ApiResult.Failure(it) }
+
+    /** Sınırı aşan yanıtın fazlası okunmaz; eksik veri çözülürken reddedilir. */
+    suspend fun downloadPhoto(id: String, limit: Int): ApiResult<ByteArray> = runCatching {
+        client.prepareGet("api/photos/$id").execute<ApiResult<ByteArray>> { resp ->
+            if (resp.status != HttpStatusCode.OK) return@execute ApiResult.Error(resp.status.value)
+            withContext(Dispatchers.IO) {
+                val out = ByteArrayOutputStream()
+                val buffer = ByteArray(16 * 1024)
+                resp.bodyAsChannel().toInputStream().use { input ->
+                    while (out.size() <= limit) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        out.write(buffer, 0, n)
+                    }
+                }
+                ApiResult.Success(out.toByteArray())
+            }
+        }
     }.getOrElse { ApiResult.Failure(it) }
 
     suspend fun activeUsers(search: String? = null, limit: Int = 50): ApiResult<List<ActiveUserDto>> = runCatching {

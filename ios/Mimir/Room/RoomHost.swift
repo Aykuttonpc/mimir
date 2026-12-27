@@ -185,7 +185,8 @@ extension RoomHost: WKNavigationDelegate {
 private final class RoomPages: NSObject, WKURLSchemeHandler {
     static let scheme = "mimir-oda"
     static let start = URL(string: "mimir-oda://localhost/room.html")!
-    private static let types = ["html": "text/html", "css": "text/css", "js": "text/javascript", "webp": "image/webp"]
+    private static let types = ["html": "text/html", "css": "text/css", "js": "text/javascript", "webp": "image/webp",
+                                "glb": "model/gltf-binary"]
 
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
         guard let url = task.request.url, let type = Self.types[url.pathExtension],

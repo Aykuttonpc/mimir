@@ -48,6 +48,23 @@ data class VerifyEmailResponse(
 )
 
 @Serializable
+data class ForgotPasswordRequest(
+    @SerialName("usernameOrEmail") val usernameOrEmail: String,
+)
+
+@Serializable
+data class ResetPasswordRequest(
+    @SerialName("usernameOrEmail") val usernameOrEmail: String,
+    @SerialName("code") val code: String,
+    @SerialName("newPassword") val newPassword: String,
+)
+
+@Serializable
+data class ResetPasswordResponse(
+    @SerialName("status") val status: String,
+)
+
+@Serializable
 data class ChangePasswordRequest(
     @SerialName("currentPassword") val currentPassword: String,
     @SerialName("newPassword") val newPassword: String,
@@ -131,6 +148,9 @@ data class MessageDto(
     @SerialName("editedAt") val editedAt: String? = null,
     @SerialName("deletedAt") val deletedAt: String? = null,
 )
+
+@Serializable
+data class UploadedPhotoDto(@SerialName("id") val id: String)
 
 @Serializable
 data class ConversationMemberDto(
@@ -411,3 +431,24 @@ sealed class ApiResult<out T> {
     data class Error(val code: Int, val errorKey: String? = null, val message: String? = null) : ApiResult<Nothing>()
     data class Failure(val cause: Throwable) : ApiResult<Nothing>()
 }
+
+// ─────────── Profil fotoğrafı ───────────
+
+@Serializable
+data class AvatarRef(val userId: String, val username: String, val version: String, val key: String? = null)
+
+/** [data] şifreli fotoğrafın base64 hâlidir. */
+@Serializable
+data class AvatarDataDto(val version: String, val data: String)
+
+@Serializable
+data class AvatarMissingDto(val version: String? = null, val devices: List<AvatarDeviceDto> = emptyList())
+
+@Serializable
+data class AvatarDeviceDto(val userId: String, val deviceId: String, val curve25519: String)
+
+@Serializable
+data class ShareAvatarRequest(val version: String, val keys: List<AvatarKeyDto>)
+
+@Serializable
+data class AvatarKeyDto(val deviceId: String, val content: String)

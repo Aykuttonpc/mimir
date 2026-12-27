@@ -104,7 +104,7 @@ public class AuthController : ControllerBase
 
         var hash = _tokens.Sha256Hex(token);
         var otp = await _db.OtpCodes
-            .FirstOrDefaultAsync(o => o.CodeHash == hash && o.UsedAt == null && o.ExpiresAt > DateTime.UtcNow, ct);
+            .FirstOrDefaultAsync(o => o.CodeHash == hash && o.Purpose == OtpPurpose.VerifyEmail && o.UsedAt == null && o.ExpiresAt > DateTime.UtcNow, ct);
         if (otp is null)
             return BadRequest(new { error = "invalid_or_expired_token" });
 
@@ -124,7 +124,7 @@ public class AuthController : ControllerBase
     // POST /api/auth/login
     [HttpPost("login")]
     [EnableRateLimiting("auth-login")]
-    public async Task<IActionResult> Login([FromBody] LoginRequest req, CancellationToken ct)
+    public async Task<IActionResult> Login([FromBody] LoginRequest req, [FromServices] AdminNetwork adminNetwork, CancellationToken ct)
     {
         var input = req.UsernameOrEmail.Trim();
         var inputLower = input.ToLowerInvariant();
@@ -138,6 +138,12 @@ public class AuthController : ControllerBase
 
         if (user.Status != UserStatus.Active)
             return StatusCode(403, new { error = "account_not_active", status = user.Status.ToString() });
+
+        if (user.IsAdmin && !adminNetwork.Allows(HttpContext.Connection.RemoteIpAddress))
+        {
+            _logger.LogWarning("Admin login for {UserId} refused outside the allowed networks", user.Id);
+            return StatusCode(403, new { error = "vpn_required" });
+        }
 
         var auth = await IssueTokens(user, ct);
         return Ok(auth);
@@ -222,6 +228,26 @@ public class AuthController : ControllerBase
         await _db.SaveChangesAsync(ct);
         _logger.LogInformation("Password changed for user {UserId} ({Username})", userId, user.Username);
         return NoContent();
+    }
+
+    // POST /api/auth/forgot-password — yanıt, hesabın var olup olmadığını ne içerikle ne süreyle belli eder
+    [HttpPost("forgot-password")]
+    [EnableRateLimiting("auth-forgot")]
+    public IActionResult ForgotPassword([FromBody] ForgotPasswordRequest req, [FromServices] PasswordReset reset)
+    {
+        _ = reset.SendCodeAsync(req.UsernameOrEmail);
+        return Accepted();
+    }
+
+    // POST /api/auth/reset-password
+    [HttpPost("reset-password")]
+    [EnableRateLimiting("auth-reset")]
+    public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequest req, [FromServices] PasswordReset reset, CancellationToken ct)
+    {
+        var status = await reset.ApplyAsync(req.UsernameOrEmail, req.Code, req.NewPassword, ct);
+        return status is null
+            ? BadRequest(new { error = "code_invalid_or_expired" })
+            : Ok(new ResetPasswordResponse(status.Value.ToString()));
     }
 
     // POST /api/auth/logout

@@ -13,6 +13,6 @@ public interface IPushDispatcher
     /// <summary> Gelen arama: cihaz uyanıp bekleyen teklifi sunucudan alır, arayan bile bildirilmez. </summary>
     Task SendIncomingCallSignalAsync(Guid recipientUserId, CancellationToken ct = default);
 
-    /// <summary> Odak/mola değişti ya da plan saati geldi; cihaz ayrıntıyı sunucumuzdan okur. </summary>
-    Task SendPomodoroSignalAsync(Guid recipientUserId, CancellationToken ct = default);
+    /// <summary> Odak/mola değişti ya da plan saati geldi (planned); cihaz ayrıntıyı sunucumuzdan okur. </summary>
+    Task SendPomodoroSignalAsync(Guid recipientUserId, bool planned, CancellationToken ct = default);
 }

@@ -70,6 +70,7 @@ services:
       Smtp__Port: ${SMTP_PORT}
       Smtp__User: ${SMTP_USER}
       Smtp__Password: ${SMTP_PASSWORD}
+      Admin__Networks: ${ADMIN_NETWORKS:-}       # ADR-033: boşsa kısıtlama yok
       Admin__BootstrapEmail: ${ADMIN_BOOTSTRAP_EMAIL}
       Admin__BootstrapPassword: ${ADMIN_BOOTSTRAP_PASSWORD}
       Admin__BootstrapUsername: ${ADMIN_BOOTSTRAP_USERNAME}
@@ -84,6 +85,8 @@ services:
       LatestAppVersion__Desktop: ${LATEST_APP_VERSION_DESKTOP:-0.0.0}
       AppDownloadUrl__Desktop: ${APP_DOWNLOAD_URL_DESKTOP:-}
       Firebase__ServiceAccountPath: /app/secrets/fcm-service-account.json   # ADR-017
+      Apns__KeyPath: ${APNS_KEY_PATH:-}           # /app/secrets/AuthKey_<kimlik>.p8; boşken iPhone bildirimi kapalı
+      Apns__TeamId: ${APNS_TEAM_ID:-4GPR93B98X}
       Turn__Host: ${TURN_HOST:-}                # Sprint #12 — coturn external hostname
       Turn__Realm: ${TURN_REALM:-mimir}
       Turn__Secret: ${TURN_SECRET:-}             # HMAC secret, coturn ile aynı
@@ -91,6 +94,7 @@ services:
       - "127.0.0.1:9001:8080"               # Localhost smoke test ve fallback için bind kalsın
     volumes:
       - mimir-dp-keys:/home/mimir/.aspnet/DataProtection-Keys   # ASP.NET Core data protection key persistence (container restart sonrası key kaybolmasın)
+      - mimir-photos:/home/mimir/photos                          # ADR-031: teslim bekleyen şifreli fotoğraflar
       - /opt/mimir/secrets:/app/secrets:ro                       # ADR-017: FCM service account JSON (read-only)
     mem_limit: 1g
     networks:
@@ -152,6 +156,7 @@ volumes:
   mimir-db-data:
   mimir-redis-data:
   mimir-dp-keys:
+  mimir-photos:
 
 networks:
   mimir-net:

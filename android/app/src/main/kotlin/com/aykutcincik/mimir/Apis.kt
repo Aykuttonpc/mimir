@@ -34,7 +34,9 @@ object Apis {
     fun messaging(token: String) = MessagingApi(
         accessToken = token, appVersion = version, appPlatform = PLATFORM, onVersionGate = onGate, baseUrl = baseUrl, deviceId = { deviceId },
     )
-    fun friends(token: String) = FriendsApi(accessToken = token, appVersion = version, appPlatform = PLATFORM, onVersionGate = onGate, baseUrl = baseUrl)
+    fun friends(token: String) = FriendsApi(
+        accessToken = token, appVersion = version, appPlatform = PLATFORM, onVersionGate = onGate, baseUrl = baseUrl, deviceId = { deviceId },
+    )
     fun push(token: String) = PushApi(accessToken = token, appVersion = version, appPlatform = PLATFORM, onVersionGate = onGate, baseUrl = baseUrl)
     fun keys(token: String) = KeysApi(accessToken = token, appVersion = version, appPlatform = PLATFORM, onVersionGate = onGate, baseUrl = baseUrl)
     fun room(token: String) = RoomApi(accessToken = token, appVersion = version, appPlatform = PLATFORM, onVersionGate = onGate, baseUrl = baseUrl)

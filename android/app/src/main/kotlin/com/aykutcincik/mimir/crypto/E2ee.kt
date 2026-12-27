@@ -40,6 +40,9 @@ object E2ee {
     const val UNREADABLE = "🔒 Bu mesaj bu cihazda açılamıyor"
     const val PREVIEW = "🔒 Şifreli mesaj"
 
+    /** Mühürlü fotoğraf anahtarının sohbet yerine taşıdığı ad. */
+    internal const val AVATAR_CONTEXT = "avatar"
+
     private const val TAG = "MimirE2ee"
     private const val PREFS = "e2ee"
     private const val FALLBACK_ROTATION_MS = 7L * 24 * 60 * 60 * 1000
@@ -192,6 +195,27 @@ object E2ee {
         receive(senderId, null, null, content) { opened = it }
         return opened
     }
+
+    /**
+     * Profil fotoğrafının anahtarını, güvenilen cihazların her birine ayrı mühürler (ADR-032).
+     * @return cihazın curve25519 anahtarından zarfa
+     */
+    internal suspend fun sealAvatar(userId: String, curves: List<String>, version: String, note: String): Map<String, String> =
+        locked { s ->
+            val trust = refreshDirectory(s, userId, force = false)
+            if (userId != s.userId && (trust == PeerTrust.NO_DEVICES || trust == PeerTrust.IDENTITY_CHANGED)) return@locked emptyMap()
+            val ready = s.machine.devicesOf(userId).filter { it.trusted && it.active && it.curve25519 in curves }
+            if (ready.isEmpty()) return@locked emptyMap()
+            openMissing(s, userId)
+            val item = Item(ItemKind.AVATAR, AVATAR_CONTEXT, version, note, System.currentTimeMillis())
+            ready.mapNotNull { d ->
+                try {
+                    d.curve25519 to s.machine.seal(userId, item, d.curve25519)
+                } catch (e: CryptoException) {
+                    null
+                }
+            }.toMap().also { persist(s) }
+        }
 
     /** Bu kullanıcının açık deposu; şifreleme başlatılamadıysa `null`. */
     internal fun storeOf(userId: String): SecureStore? = session?.takeIf { it.userId == userId }?.store
@@ -347,7 +371,10 @@ object E2ee {
         s.machine.open(senderId, conversationId, id, content)
     } catch (e: CryptoException.UnknownDevice) {
         // Rehberimiz eski olabilir: karşı taraf yeni cihaz eklemiştir.
-        refreshDirectory(s, senderId, force = true)
+        val listed = s.api.userDevices(senderId)
+        // Arkadaşlık ya da ortak sohbet bitmiş: mesaj kuyrukta bekler, ötekileri durdurmaz.
+        if (listed is ApiResult.Error && listed.code == 404) throw NeedsApprovalException()
+        applyDirectory(s, senderId, listed.orNetworkError())
         s.machine.open(senderId, conversationId, id, content)
     } catch (e: CryptoException.UntrustedDevice) {
         refreshDirectory(s, senderId, force = false)

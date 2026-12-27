@@ -18,6 +18,8 @@ export Jwt__Key Crypto__MessageKey; Jwt__Key="$(random)"; Crypto__MessageKey="$(
 export Admin__BootstrapEmail=deneme@localhost Admin__BootstrapUsername=yonetici
 export Admin__BootstrapPassword="$MIMIR_TEST_PASSWORD"
 
+export Photos__Directory; Photos__Directory="$(mktemp -d)"
+
 log="$(mktemp)"
 on() { psql "postgresql://mimir_dev@127.0.0.1:5433/$1" -v ON_ERROR_STOP=1 -qAt -c "$2"; }
 if ! command -v psql >/dev/null; then
@@ -29,7 +31,7 @@ sql 'DROP SCHEMA public CASCADE; CREATE SCHEMA public;'
 
 dotnet run --project api/src/Mimir.Api --no-launch-profile >"$log" 2>&1 &
 server=$!
-trap 'pkill -P $server 2>/dev/null || true; kill $server 2>/dev/null || true' EXIT
+trap 'pkill -P $server 2>/dev/null || true; kill $server 2>/dev/null || true; rm -rf "$Photos__Directory"' EXIT
 for _ in $(seq 90); do
   curl -sf "${MIMIR_TEST_URL}health" >/dev/null && break
   kill -0 $server 2>/dev/null || { tail -40 "$log"; exit 1; }
@@ -53,7 +55,7 @@ if [ "${1:-}" = "--serve" ]; then
   preview="${CARGO_TARGET_DIR:-desktop/target}/debug/examples/preview"
   MIMIR_PREVIEW_USER="${MIMIR_PREVIEW_USER:-ayse}" "$preview" "$preview_port" & ayse=$!
   MIMIR_PREVIEW_USER=burak "$preview" $((preview_port + 1)) & burak=$!
-  trap 'pkill -P $server 2>/dev/null || true; kill $server $ayse $burak 2>/dev/null || true' EXIT
+  trap 'pkill -P $server 2>/dev/null || true; kill $server $ayse $burak 2>/dev/null || true; rm -rf "$Photos__Directory"' EXIT
   wait $server
 fi
 tests="-p mimir-client"

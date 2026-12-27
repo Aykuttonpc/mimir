@@ -179,6 +179,8 @@ fn yonetici_davet_eder_ve_uye_onaylar() {
     assert!(admin.register("yanlis-kod", &email, &name, &password).is_err());
     admin.register(&format!(" {} ", invite.token), &email, &name, &password).unwrap();
     assert!(admin.register(&invite.token, &email, &name, &password).is_err(), "davet tek kullanımlık");
+    admin.forgot_password(&name).unwrap();
+    assert!(admin.reset_password(&name, "yanlis", &password).unwrap_err().to_string().contains("Kod geçersiz"));
     let used = admin.invitations().unwrap();
     assert_eq!((used[0].status.as_str(), used[0].redeemed_by.as_deref()), ("Used", Some(name.as_str())));
 
@@ -487,6 +489,30 @@ fn grup_aramasi() {
     worker.join().unwrap();
 }
 
+/// Kötü niyetli bir üye ne grubu bozabilir ne de kuyruğu taşırabilir.
+#[test]
+#[ignore = "çalışan bir sunucu ister"]
+fn kuyruk_ve_zarf_sinirlari() {
+    let (ayse, burak) = (shared("ayse"), shared("burak"));
+    let group = json!({ "type": "Group", "name": "sınır", "memberIds": [id(&burak)] });
+    let (_, reply) = raw(&ayse, "POST", "api/conversations", group);
+    let path = format!("api/messages/{}", reply["id"].as_str().unwrap());
+
+    let (status, reply) = raw(&ayse, "POST", &path, json!({ "content": "mimir-e2ee:2:{}" }));
+    assert_eq!((status, reply["error"].as_str()), (400, Some("direct_envelope_in_group")));
+
+    for _ in 0..40 {
+        assert_eq!(raw(&ayse, "POST", &path, json!({ "content": "\"".repeat(64_000) })).0, 201);
+    }
+    let (_, page) = raw(&burak, "GET", "api/messages/pending?limit=500", Value::Null);
+    let page = page.as_array().unwrap();
+    assert!(!page.is_empty() && page.len() < 40, "sayfa boyutla sınırlanmalı: {}", page.len());
+    let last = page.last().unwrap()["seq"].as_i64().unwrap();
+    let (_, next) = raw(&burak, "GET", &format!("api/messages/pending?limit=5&after={last}"), Value::Null);
+    assert!(next.as_array().unwrap().iter().all(|r| r["seq"].as_i64().unwrap() > last));
+    assert_eq!(burak.sync().unwrap().received, 40);
+}
+
 #[test]
 #[ignore = "çalışan bir sunucu ister"]
 fn grup_yonetimi() {
@@ -556,4 +582,35 @@ fn grup_yonetimi() {
     cem.refresh_conversations().unwrap();
     cem.change_password("yeni-parola-1", &old).unwrap();
     cem.refresh_conversations().unwrap();
+}
+
+#[test]
+#[ignore = "çalışan bir sunucu ister"]
+fn profil_fotografi() {
+    const JPEG: &str = "/9j/4AAHSkZJRgD/wAALCABAAEABAREA/9oACAEBAAA/AAECA//Z";
+    // cem ile burak'ın arkadaşlığını başka bir sınama bitiriyor.
+    let ayse = shared("ayse");
+    let burak = shared("burak");
+    burak.open_direct(&id(&ayse)).unwrap();
+    let seen = |refresh| burak.avatars(refresh).unwrap().into_iter().find(|a| a.username == "ayse");
+
+    ayse.set_avatar(JPEG).unwrap();
+    let mine = ayse.avatars(false).unwrap().into_iter().find(|a| a.username == "ayse").unwrap();
+    assert_eq!(seen(true).unwrap().jpeg, mine.jpeg);
+    assert_eq!(seen(false).unwrap().jpeg, mine.jpeg, "indirilen fotoğraf saklanmadı");
+    assert_eq!(ayse.avatars(true).unwrap().iter().find(|a| a.username == "ayse").unwrap().jpeg, mine.jpeg);
+
+    // Sunucudaki bayt fotoğrafı ele vermez.
+    let (_, stored) = raw(&burak, "GET", &format!("api/avatars/{}", id(&ayse)), Value::Null);
+    let stored = stored["data"].as_str().unwrap().to_owned();
+    assert!(!stored.starts_with("/9j/") && !stored.contains(&mine.jpeg[8..24]), "fotoğraf sunucuda açık duruyor");
+
+    // Yeni fotoğraf yeni anahtarla gelir.
+    let first = mine.version;
+    ayse.set_avatar(JPEG).unwrap();
+    let next = seen(true).unwrap();
+    assert!(next.version != first && next.jpeg == mine.jpeg);
+    assert!(ayse.set_avatar("AAAA").is_err());
+    ayse.remove_avatar().unwrap();
+    assert!(seen(true).is_none() && seen(false).is_none());
 }

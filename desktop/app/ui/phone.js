@@ -49,6 +49,9 @@ const Phone = (() => {
   };
   const room = new PomodoroRoom($('room'), host, voice);
 
+  // Fotoğraflar gelmeden de oda açılır; baş harfler onların yerini tutar.
+  const loadPhotos = () => host.call('avatars', { refresh: true }).then((all) => { showPhotos(all); room.renderCall(); }).catch(() => {});
+
   // Uygulamanın teması telefonunkinden farklı seçilebilir; sayfa uygulamaya uyar.
   function paint(dark) {
     document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
@@ -65,6 +68,7 @@ const Phone = (() => {
       $('room').hidden = false;
       window.scrollTo(0, 0);
       room.open(chat.id, chat.title);
+      loadPhotos();
     },
     close() { state.open = null; room.close(); },
     push(payload) {
@@ -74,6 +78,7 @@ const Phone = (() => {
         if (state.open) room.renderCall();
         return;
       }
+      if (payload.type === 'online') loadPhotos();
       room.update(payload);
     },
     reply(id, result) {

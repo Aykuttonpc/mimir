@@ -19,6 +19,7 @@ public static class MessageLimits
     public const string SealedPrefix = "mimir-e2ee:";
     public static bool IsSealed(string? content) =>
         content is not null && content.StartsWith(SealedPrefix, StringComparison.Ordinal);
+    public static bool IsDirectEnvelope(string content) => content.StartsWith("mimir-e2ee:2:", StringComparison.Ordinal);
 }
 
 /// <summary>

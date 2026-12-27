@@ -1,7 +1,7 @@
 import Foundation
 import UserNotifications
 
-/// iPhone'a anlık bildirim gelmiyor; uygulama arkadayken de duyulsun diye
+/// Anlık bildirim gecikebilir ya da kapalı olabilir; uygulama arkadayken de vaktinde duyulsun diye
 /// sıradaki mola ve odak başlangıçları sesli yerel bildirim olarak kurulur.
 @MainActor
 final class RoomAlarms {

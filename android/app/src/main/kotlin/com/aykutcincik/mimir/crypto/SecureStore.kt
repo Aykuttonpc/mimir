@@ -34,6 +34,8 @@ internal class SecureStore(context: Context, userId: String) {
     /** Bu cihazdaki mesaj geçmişi; gövdeler aynı anahtarla şifreli durur. */
     val messages = MessageDb(context.applicationContext, databaseName(userId))
 
+    val photos = PhotoFiles(File(dir, PHOTO_DIR), this)
+
     /** vodozemac durumunu şifreleyen anahtar. */
     val pickleKey: ByteArray
     private val bodyKey: SecretKey
@@ -53,11 +55,16 @@ internal class SecureStore(context: Context, userId: String) {
     fun openText(sealed: ByteArray): String? =
         runCatching { String(open(bodyKey, sealed), Charsets.UTF_8) }.getOrNull()
 
+    fun sealBytes(data: ByteArray): ByteArray = seal(bodyKey, data)
+
+    fun openBytes(sealed: ByteArray): ByteArray? = runCatching { open(bodyKey, sealed) }.getOrNull()
+
     fun close() = messages.close()
 
     private fun createKeys(): ByteArray {
         if (stateFile.exists()) throw BrokenStoreException()
         messages.clear()
+        File(dir, PHOTO_DIR).deleteRecursively()
         val keys = ByteArray(64).also { SecureRandom().nextBytes(it) }
         replace(keyFile, seal(wrappingKey(), keys))
         return keys
@@ -80,6 +87,7 @@ internal class SecureStore(context: Context, userId: String) {
     companion object {
         private const val KEY_FILE = "keys.bin"
         private const val STATE_FILE = "state.json"
+        private const val PHOTO_DIR = "photos"
         private const val KEY_ALIAS = "mimir_e2ee_wrap"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val IV_SIZE = 12
@@ -183,6 +191,11 @@ internal class MessageDb(context: Context, name: String) : SQLiteOpenHelper(cont
     fun conversations(): Set<String> =
         readableDatabase.rawQuery("SELECT DISTINCT conv FROM messages", null).use { c ->
             buildSet { while (c.moveToNext()) add(c.getString(0)) }
+        }
+
+    fun idsOf(conversationId: String): List<String> =
+        readableDatabase.rawQuery("SELECT id FROM messages WHERE conv = ?", arrayOf(conversationId)).use { c ->
+            buildList { while (c.moveToNext()) add(c.getString(0)) }
         }
 
     fun deleteConversation(id: String) {

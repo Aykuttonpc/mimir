@@ -76,6 +76,14 @@ class MimirApi(
     suspend fun login(req: LoginRequest): ApiResult<AuthResponse> =
         post("api/auth/login", req)
 
+    suspend fun forgotPassword(account: String): ApiResult<Unit> = runCatching<ApiResult<Unit>> {
+        val resp = client.post("api/auth/forgot-password") { setBody(ForgotPasswordRequest(account)) }
+        if (resp.status.value in 200..299) ApiResult.Success(Unit) else ApiResult.Error(resp.status.value)
+    }.getOrElse { ApiResult.Failure(it) }
+
+    suspend fun resetPassword(req: ResetPasswordRequest): ApiResult<ResetPasswordResponse> =
+        post("api/auth/reset-password", req)
+
     suspend fun refresh(refreshToken: String): ApiResult<AuthResponse> =
         post("api/auth/refresh", RefreshRequest(refreshToken))
 

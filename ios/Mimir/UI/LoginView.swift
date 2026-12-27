@@ -28,6 +28,7 @@ struct LoginView: View {
                     ErrorText(message: error)
                 }
                 Section {
+                    NavigationLink("Şifremi unuttum") { ResetView(account: username) }
                     NavigationLink("Davetim var, kayıt ol") { RegisterView() }
                 }
             }
@@ -124,5 +125,89 @@ struct RegisterView: View {
         } catch {
             self.error = error.localizedDescription
         }
+    }
+}
+
+/// Kod isteme ve yeni parola; doğrulama e-postası ulaşmayan kayıtlar da buradan ilerler.
+struct ResetView: View {
+    @EnvironmentObject private var session: Session
+    @State var account: String
+    @State private var sent = false
+    @State private var code = ""
+    @State private var password = ""
+    @State private var again = ""
+    @State private var error: String?
+    @State private var result: String?
+    @State private var isBusy = false
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("Kullanıcı adı ya da e-posta", text: $account)
+                    .textContentType(.username)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .disabled(sent)
+            } footer: {
+                Text(sent
+                    ? "Bu hesap varsa e-postasına 8 haneli bir kod gitti. Gelmediyse istenmeyen posta klasörüne de bak."
+                    : "E-postana 15 dakika geçerli bir kod göndeririz. Doğrulama e-postası ulaşmadıysa da bu yolu kullan.")
+            }
+            if sent && result == nil {
+                Section {
+                    TextField("E-postadaki kod", text: $code)
+                        .textContentType(.oneTimeCode)
+                        .keyboardType(.numberPad)
+                    SecureField("Yeni parola", text: $password).textContentType(.newPassword)
+                    SecureField("Yeni parola, tekrar", text: $again).textContentType(.newPassword)
+                } footer: {
+                    Text("Parola en az 8 karakter.")
+                }
+            }
+            Section {
+                if let result {
+                    Text(result)
+                } else {
+                    Button {
+                        Task { await (sent ? reset() : request()) }
+                    } label: {
+                        if isBusy { ProgressView() } else { Text(sent ? "Parolayı yenile" : "Kod gönder") }
+                    }
+                    .disabled(isBusy || account.isEmpty || (sent && (code.isEmpty || password.isEmpty)))
+                    if sent {
+                        Button("Kod gelmedi, yeniden gönder") { Task { await request() } }.disabled(isBusy)
+                    }
+                }
+                ErrorText(message: error)
+            }
+        }
+        .navigationTitle("Şifre yenile")
+    }
+
+    private func request() async {
+        await run {
+            try await session.core.run("forgotPassword", ["account": account])
+            code = ""
+            sent = true
+        }
+    }
+
+    private func reset() async {
+        // Sunucu uzunluğu UTF-16 birimiyle sayar.
+        guard (8...72).contains(password.utf16.count) else { error = "Parola 8-72 karakter olmalı."; return }
+        guard password == again else { error = "Parolalar aynı değil."; return }
+        await run {
+            let status: String = try await session.core.call("resetPassword", ["account": account, "code": code, "password": password])
+            result = status == "Active"
+                ? "Parolan yenilendi. Geri dönüp yeni parolanla gir."
+                : "Parolan yenilendi, e-postan doğrulandı. Yönetici onaylayınca giriş yapabilirsin."
+        }
+    }
+
+    private func run(_ work: () async throws -> Void) async {
+        isBusy = true
+        error = nil
+        defer { isBusy = false }
+        do { try await work() } catch { self.error = error.localizedDescription }
     }
 }

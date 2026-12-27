@@ -108,7 +108,7 @@ fun ChatListScreen(
                         )
                         last == null -> c.copy(lastMessageContent = null, unreadCount = summary.unread)
                         else -> c.copy(
-                            lastMessageContent = last.content.take(80),
+                            lastMessageContent = com.aykutcincik.mimir.crypto.ffi.bodyPreview(last.content).take(80),
                             lastMessageAt = last.createdAt,
                             lastMessageFromMe = last.senderId == currentUserId,
                             unreadCount = summary.unread,
@@ -238,7 +238,7 @@ private fun ConversationCard(c: ConversationDto, onClick: () -> Unit) {
             if (c.isGroup && c.pomodoro) {
                 WellIcon(size = 40.dp)
             } else {
-                MimirAvatar(username = c.displayName)
+                MimirAvatar(username = c.displayName, group = c.isGroup)
             }
             Spacer(Modifier.size(12.dp))
             Column(modifier = Modifier.weight(1f)) {

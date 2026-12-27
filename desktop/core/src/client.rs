@@ -4,14 +4,17 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine;
 use mimir_crypto::{
-    is_sealed, ApprovedBy, CallCore, ClaimedKey, CryptoError, CryptoMachine, DirectoryDevice, Item, ItemKind,
-    PeerTrust, SignedOneTimeKey,
+    body_kind, body_preview, is_sealed, open_photo, photo_body, seal_photo, text_body, ApprovedBy, BodyKind, CallCore,
+    ClaimedKey, CryptoError, CryptoMachine, DirectoryDevice, Item, ItemKind, PeerTrust, PhotoNote, SignedOneTimeKey,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::api::{now_ms, parse_ms, Api, VersionView};
+use crate::photo::{self, PhotoView, Photos};
 use crate::room::Quiet;
 use crate::store::{Row, Store, Stored};
 use crate::{Error, Result};
@@ -24,7 +27,14 @@ const KEY_POOL: u32 = 50;
 const KEY_POOL_LOW: u32 = 20;
 const DIRECTORY_TTL: Duration = Duration::from_secs(60);
 const MAX_TEXT: usize = 4_000;
-const PAGE: usize = 500;
+const PAGE: usize = 100;
+const FALLBACK_AT: &str = "fallback_at";
+const AVATARS: &str = "avatars";
+/// Mühürlü anahtarın sohbet yerine taşıdığı ad; bir mesaj zarfı fotoğraf anahtarı sayılamaz.
+const AVATAR_CONTEXT: &str = "avatar";
+const AVATAR_MAX_SIDE: u32 = 512;
+const AVATAR_MAX_BYTES: u32 = 96 * 1024;
+const FALLBACK_MAX_AGE_MS: i64 = 7 * 24 * 60 * 60 * 1_000;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -103,7 +113,9 @@ pub struct MessageView {
     pub id: String,
     pub sender: String,
     pub mine: bool,
+    /// Fotoğrafta "Fotoğraf"; ham gövde anahtarı taşır, arayüze çıkmaz.
     pub body: String,
+    pub photo: Option<PhotoView>,
     pub status: String,
     pub edited: bool,
     pub created_at_ms: i64,
@@ -115,6 +127,64 @@ pub struct Friend {
     pub user_id: String,
     pub username: String,
     pub is_online: bool,
+}
+
+/// Profil fotoğrafı; resim base64 JPEG'dir.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Avatar {
+    pub user_id: String,
+    pub username: String,
+    pub version: String,
+    #[serde(default)]
+    pub jpeg: String,
+}
+
+/// Cihazda saklanan fotoğraf; `note` anahtarı taşır ve ekrana verilmez.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct KeptAvatar {
+    seen: Avatar,
+    note: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ListedAvatar {
+    user_id: String,
+    username: String,
+    version: String,
+    key: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct AvatarData {
+    version: String,
+    data: String,
+}
+
+#[derive(Deserialize)]
+struct MissingAvatarKeys {
+    version: Option<String>,
+    devices: Vec<MissingDevice>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MissingDevice {
+    user_id: String,
+    device_id: String,
+    curve25519: String,
+}
+
+fn avatar_fits(note: &PhotoNote) -> bool {
+    note.width <= AVATAR_MAX_SIDE && note.height <= AVATAR_MAX_SIDE && note.size <= AVATAR_MAX_BYTES
+}
+
+fn avatar_note(body: &str, version: &str) -> Option<PhotoNote> {
+    match body_kind(body.to_owned()) {
+        BodyKind::Photo { note } if note.id == version && avatar_fits(&note) => Some(note),
+        _ => None,
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -211,11 +281,12 @@ pub(crate) struct Session {
 
 pub struct Client {
     pub(crate) api: Api,
-    store: Arc<Store>,
+    pub(crate) store: Arc<Store>,
     session: Mutex<Option<Arc<Session>>>,
     directory_age: Mutex<HashMap<String, Instant>>,
     /// Şifreleme durumunu değiştiren işler sırayla yürür: diske eski durum yazılmasın.
     work: Mutex<()>,
+    pub(crate) photos: Photos,
     pub(crate) quiet: Mutex<Quiet>,
     /// Bu cihazın şu an içinde olduğu grup araması.
     pub(crate) call_session: Mutex<Option<String>>,
@@ -230,6 +301,7 @@ impl Client {
             session: Mutex::new(None),
             directory_age: Mutex::new(HashMap::new()),
             work: Mutex::new(()),
+            photos: Photos::default(),
             quiet: Mutex::default(),
             call_session: Mutex::default(),
             call: Mutex::default(),
@@ -266,6 +338,14 @@ impl Client {
         self.api.register(invite.trim(), email.trim(), username.trim(), password)
     }
 
+    pub fn forgot_password(&self, account: &str) -> Result<()> {
+        self.api.forgot_password(account.trim())
+    }
+
+    pub fn reset_password(&self, account: &str, code: &str, new: &str) -> Result<String> {
+        self.api.reset_password(account.trim(), code.trim(), new)
+    }
+
     pub fn login(&self, username: &str, password: &str) -> Result<Me> {
         self.api.login(username.trim(), password)?;
         let me: Me = self.api.call("GET", "api/me", None)?;
@@ -296,6 +376,7 @@ impl Client {
         self.api.set_device_id(None);
         *self.session.lock().unwrap() = None;
         self.directory_age.lock().unwrap().clear();
+        self.forget_waiting_photos();
         self.store.wipe()
     }
 
@@ -338,6 +419,10 @@ impl Client {
                 "label": device_label(), "signature": machine.registration_signature(),
             })),
         )?;
+        // Başlığa yazılamayan bir kimlik, yeniden kayıt dahil sonraki bütün istekleri düşürürdü.
+        if own.device_id.is_empty() || !own.device_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+            return Err(Error::Refused(200, "unexpected_reply".into()));
+        }
         self.api.set_device_id(Some(own.device_id.clone()));
 
         if own.one_time_key_count < KEY_POOL_LOW {
@@ -350,12 +435,15 @@ impl Client {
             let path = format!("api/keys/devices/{}/one-time-keys", own.device_id);
             self.api.send("POST", &path, Some(json!({ "keys": keys })))?;
         }
-        if !own.has_fallback_key {
+        // Yedek anahtar yenilenmezse ele geçirilen cihaz, onunla açılmış bütün eski oturumları çözdürür.
+        let rotated: i64 = self.store.get(FALLBACK_AT)?.unwrap_or(0);
+        if !own.has_fallback_key || !(0..FALLBACK_MAX_AGE_MS).contains(&(now_ms() - rotated)) {
             let key = machine.unpublished_fallback_key().or_else(|| machine.generate_fallback_key());
             self.persist(machine)?;
             if let Some(key) = key {
                 let path = format!("api/keys/devices/{}/fallback-key", own.device_id);
                 self.api.send("PUT", &path, Some(key_json(&key)))?;
+                self.store.put(FALLBACK_AT, &now_ms())?;
             }
         }
         machine.mark_keys_as_published();
@@ -399,11 +487,18 @@ impl Client {
     // ───────────── Sohbetler ─────────────
 
     fn load_conversations(&self, session: &Session) -> Result<Vec<Conversation>> {
-        let list: Vec<Conversation> = self.api.call("GET", "api/conversations", None)?;
-        for c in list.iter().filter(|c| c.is_direct()) {
-            if let Some(peer) = &c.other_user_id {
-                session.machine.remember_direct(c.id.clone(), peer.clone())?;
-            }
+        let mut list: Vec<Conversation> = self.api.call("GET", "api/conversations", None)?;
+        let agrees = |c: &Conversation| match &c.other_user_id {
+            Some(peer) if c.is_direct() => session.machine.remember_direct(c.id.clone(), peer.clone()).is_ok(),
+            _ => true,
+        };
+        if !list.iter().all(agrees) {
+            // Karşı tarafı değiştirilen sohbet bildiğimiz hâliyle kalır, ötekileri de durdurmaz.
+            let known = self.cached_conversations()?;
+            list = list
+                .into_iter()
+                .filter_map(|c| if agrees(&c) { Some(c) } else { known.iter().find(|k| k.id == c.id && agrees(k)).cloned() })
+                .collect();
         }
         self.persist(&session.machine)?;
         // Silinen ya da çıkılan grubun mesajları görünmeden cihazda kalmasın.
@@ -443,7 +538,7 @@ impl Client {
                 peer: c.other_user_id,
                 member_count: c.member_count,
                 last_at_ms: last.as_ref().map(|r| r.created_at_ms),
-                last_text: last.map(|r| r.data.body),
+                last_text: last.map(|r| body_preview(r.data.body)),
                 id: c.id,
             });
         }
@@ -459,8 +554,11 @@ impl Client {
             "api/conversations",
             Some(json!({ "type": "Dm", "memberIds": [friend] })),
         )?;
+        let id = reply["id"].as_str().ok_or(Error::NotFound)?.to_owned();
+        // Türü ve karşı tarafı biz biliyoruz: sunucu grup gösterip düz metin gönderttiremesin.
+        session.machine.remember_direct(id.clone(), friend.to_owned())?;
         self.load_conversations(&session)?;
-        Ok(reply["id"].as_str().ok_or(Error::NotFound)?.to_owned())
+        Ok(id)
     }
 
     pub fn messages(&self, conversation: &str, before: Option<i64>) -> Result<Vec<MessageView>> {
@@ -469,11 +567,12 @@ impl Client {
         Ok(rows
             .into_iter()
             .map(|r| MessageView {
-                id: r.id,
                 mine: r.data.sender == me,
+                photo: photo::view(&r),
+                status: self.shown_status(&r),
+                id: r.id,
                 sender: r.data.sender,
-                body: r.data.body,
-                status: r.data.status,
+                body: body_preview(r.data.body),
                 edited: r.data.edited,
                 created_at_ms: r.created_at_ms,
             })
@@ -493,17 +592,22 @@ impl Client {
         let _guard = self.lock();
         let session = self.session()?;
         let mut result = SyncResult::default();
+        let mut after = 0;
         loop {
-            let pending: Vec<Pending> =
-                self.api.call("GET", &format!("api/messages/pending?limit={PAGE}"), None)?;
-            let full = pending.len() == PAGE;
+            let path = format!("api/messages/pending?limit={PAGE}&after={after}");
+            let mut pending: Vec<Pending> = self.api.call("GET", &path, None)?;
+            // Sunucu sayfayı boyuta göre kısaltabilir ve eskisi imleci tanımaz; bitiş yalnızca yeni satır kalmamasıdır.
+            pending.retain(|row| row.seq > after);
+            let Some(last) = pending.iter().map(|row| row.seq).max() else { return Ok(result) };
+            after = last;
             let mut done = Vec::new();
-            result.blocked.clear();
             for row in &pending {
                 match self.receive(&session, row) {
                     Ok(new) => {
                         result.received += u32::from(new);
-                        done.push(row.seq);
+                        if !self.wait_photo(row.seq, &row.id)? {
+                            done.push(row.seq);
+                        }
                     }
                     // Mesaj sunucuda bekler; öteki sohbetlerin mesajlarını durdurmaz.
                     Err(Error::NeedsApproval) => {
@@ -518,24 +622,25 @@ impl Client {
                 }
             }
             self.finish(&session, &done)?;
-            if !full || done.is_empty() {
-                return Ok(result);
-            }
         }
     }
 
     // Sıra önemli: mesaj → şifreleme durumu → alındı. Arada kapanırsa mesaj yeniden çözülebilir.
     fn finish(&self, session: &Session, done: &[i64]) -> Result<()> {
+        self.persist(&session.machine)?;
         if done.is_empty() {
             return Ok(());
         }
-        self.persist(&session.machine)?;
         self.api.send("POST", "api/messages/ack", Some(json!({ "seqs": done })))?;
         Ok(())
     }
 
     fn receive(&self, session: &Session, row: &Pending) -> Result<bool> {
         let local = self.store.find(&row.id)?;
+        // Gönderen, kendi mesajını bile başka bir sohbete taşıyamaz.
+        if local.as_ref().is_some_and(|l| l.conversation != row.conversation_id) {
+            return Ok(false);
+        }
         if row.deleted_at.is_some() {
             if local.is_some_and(|l| l.data.sender == row.sender_id) {
                 self.store.delete(&row.id)?;
@@ -548,24 +653,24 @@ impl Client {
             return Ok(false);
         }
 
+        let direct = self.is_direct(session, &row.conversation_id)?;
+        let unreadable = (String::new(), "unreadable", false, 0);
         let (body, status, edited, written_at_ms) = if is_sealed(&row.content) {
-            match self.open(session, row) {
+            // Gruba konan birebir zarf açılırsa grup birebir diye sabitlenir ve bir daha kullanılamaz.
+            match if direct == Some(false) { Err(Error::NotFound) } else { self.open(session, row) } {
                 Ok(item) if matches!(item.kind, ItemKind::Message | ItemKind::Edit) => {
                     (item.body, "received", item.kind == ItemKind::Edit, item.sent_at_ms)
                 }
                 Err(e @ (Error::NeedsApproval | Error::Network | Error::SignedOut)) => return Err(e),
                 Err(e @ (Error::Storage(_) | Error::UpgradeRequired | Error::Refused(..))) => return Err(e),
-                _ => (String::new(), "unreadable", false, 0),
+                _ => unreadable,
             }
+        } else if direct == Some(false) {
+            let at = row.edited_at.as_deref().unwrap_or(&row.created_at);
+            (row.content.clone(), "received", row.edited_at.is_some(), parse_ms(at))
         } else {
-            self.conversation(session, &row.conversation_id)?;
-            if session.machine.is_direct(row.conversation_id.clone()) {
-                // Birebir sohbette açık metin: sunucu kendi yazdığını karşı tarafınmış gibi gösteremesin.
-                (String::new(), "unreadable", false, 0)
-            } else {
-                let at = row.edited_at.as_deref().unwrap_or(&row.created_at);
-                (row.content.clone(), "received", row.edited_at.is_some(), parse_ms(at))
-            }
+            // Birebir sohbette açık metin: sunucu kendi yazdığını karşı tarafınmış gibi gösteremesin.
+            unreadable
         };
 
         if let Some(local) = &local {
@@ -592,6 +697,18 @@ impl Client {
         Ok(local.is_none() && !mine && !self.quiet.lock().unwrap().hold(&row.conversation_id))
     }
 
+    /// Listede artık olmayan sohbette (çıkarıldığımız grup) `None`; bu, eşitlemeyi durdurmaz.
+    fn is_direct(&self, session: &Session, conversation: &str) -> Result<Option<bool>> {
+        if session.machine.is_direct(conversation.to_owned()) {
+            return Ok(Some(true));
+        }
+        match self.conversation(session, conversation) {
+            Ok(c) => Ok(Some(c.is_direct())),
+            Err(Error::NotFound) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
     fn open(&self, session: &Session, row: &Pending) -> Result<mimir_crypto::OpenedItem> {
         self.open_item(session, &row.sender_id, &row.conversation_id, Some(row.id.clone()), &row.content)
     }
@@ -610,7 +727,11 @@ impl Client {
         let mut outcome = attempt();
         // Rehberimiz eski olabilir: karşı taraf yeni cihaz eklemiş ya da onu onaylamıştır.
         if matches!(outcome, Err(CryptoError::UnknownDevice)) {
-            self.refresh_directory(session, sender, true)?;
+            match self.refresh_directory(session, sender, true) {
+                // Arkadaşlık ya da ortak sohbet bitmiş: mesaj kuyrukta bekler, ötekileri durdurmaz.
+                Err(Error::Refused(404, _)) => return Err(Error::NeedsApproval),
+                other => other?,
+            };
             outcome = attempt();
         } else if matches!(outcome, Err(CryptoError::UntrustedDevice)) {
             self.refresh_directory(session, sender, false)?;
@@ -637,7 +758,7 @@ impl Client {
             unread: false,
             data: Stored {
                 sender: session.me.id.clone(),
-                body: text.to_owned(),
+                body: text_body(text.to_owned()),
                 status: "sending".into(),
                 edited: false,
                 written_at_ms: now,
@@ -650,6 +771,9 @@ impl Client {
 
     /// Gönderilememiş mesajı aynı kimlikle yeniden dener; sunucuya ulaşmışsa ikinci kez yazılmaz.
     pub fn retry(&self, id: &str) -> Result<()> {
+        if self.store.find(id)?.is_some_and(|row| photo::note(&row).is_some()) {
+            return self.send_photo(id);
+        }
         let _guard = self.lock();
         let session = self.session()?;
         let mut row = self.store.find(id)?.ok_or(Error::NotFound)?;
@@ -659,7 +783,7 @@ impl Client {
         self.deliver(&session, &mut row)
     }
 
-    fn deliver(&self, session: &Session, row: &mut Row) -> Result<()> {
+    pub(crate) fn deliver(&self, session: &Session, row: &mut Row) -> Result<()> {
         let outcome = self
             .seal(session, &row.conversation, &row.id, ItemKind::Message, &row.data.body, row.data.written_at_ms)
             .and_then(|content| {
@@ -730,11 +854,11 @@ impl Client {
     }
 
     pub fn edit(&self, id: &str, text: &str) -> Result<()> {
-        let text = checked(text)?;
+        let text = &text_body(checked(text)?.to_owned());
         let _guard = self.lock();
         let session = self.session()?;
         let mut row = self.store.find(id)?.ok_or(Error::NotFound)?;
-        if row.data.sender != session.me.id || row.data.status != "sent" {
+        if row.data.sender != session.me.id || row.data.status != "sent" || photo::note(&row).is_some() {
             return Err(Error::NotFound);
         }
         // Saat geri alınmış olsa bile düzenleme öncekinden yeni sayılmalı.
@@ -777,6 +901,188 @@ impl Client {
         let username = self.session()?.me.username.clone();
         self.api.send("POST", "api/auth/change-password", Some(json!({ "currentPassword": current, "newPassword": new })))?;
         self.api.login(&username, new)
+    }
+
+    /// `refresh` yokken yalnızca saklananlar döner; ekran bağlantıyı beklemeden dolar.
+    pub fn avatars(&self, refresh: bool) -> Result<Vec<Avatar>> {
+        if refresh {
+            self.refresh_avatars()?;
+        }
+        Ok(self.kept_avatars().into_iter().filter(|k| !k.seen.jpeg.is_empty()).map(|k| k.seen).collect())
+    }
+
+    /// Okunamayan önbellek yok sayılır; anahtarlar yeniden istenir.
+    fn kept_avatars(&self) -> Vec<KeptAvatar> {
+        self.store.get(AVATARS).ok().flatten().unwrap_or_default()
+    }
+
+    fn refresh_avatars(&self) -> Result<()> {
+        let wanted = self.open_avatar_keys()?;
+        for (user, note) in wanted {
+            let id = note.id.clone();
+            // Listeyle indirme arasında değişmiş ya da silinmiş olabilir; sonraki tazelemede yeniden bakılır.
+            let Some(photo) = self.download_avatar(&user, note)? else { continue };
+            let _guard = self.lock();
+            // Bu sırada çıkış yapıldıysa silinen depoya yeniden yazılmaz.
+            self.session()?;
+            let mut kept = self.kept_avatars();
+            if let Some(k) = kept.iter_mut().find(|k| k.seen.user_id == user && k.seen.version == id) {
+                k.seen.jpeg = BASE64.encode(photo);
+                self.store.put(AVATARS, &kept)?;
+            }
+        }
+        self.share_avatar()
+    }
+
+    /// Listeyi alır, yeni gelen anahtarları açıp saklar; indirilecek fotoğrafları döner.
+    fn open_avatar_keys(&self) -> Result<Vec<(String, PhotoNote)>> {
+        let _guard = self.lock();
+        let session = self.session()?;
+        let mut known = self.kept_avatars();
+        let listed: Vec<ListedAvatar> = self.api.call("GET", "api/avatars", None)?;
+        let (mut kept, mut wanted, mut unusable) = (Vec::new(), Vec::new(), Vec::new());
+        for a in listed {
+            let mut entry = match known.iter().position(|k| k.seen.user_id == a.user_id && k.seen.version == a.version) {
+                Some(at) => known.swap_remove(at),
+                None => KeptAvatar {
+                    seen: Avatar { user_id: a.user_id.clone(), username: a.username.clone(), version: a.version.clone(), jpeg: String::new() },
+                    note: None,
+                },
+            };
+            entry.seen.username = a.username;
+            if let (None, Some(key)) = (&entry.note, a.key) {
+                match self.open_item(&session, &a.user_id, AVATAR_CONTEXT, Some(a.version.clone()), &key) {
+                    Ok(item) if item.kind == ItemKind::Avatar && avatar_note(&item.body, &a.version).is_some() => entry.note = Some(item.body),
+                    Ok(_) | Err(Error::Crypto(_)) => unusable.push(a.user_id.clone()),
+                    // Cihaz henüz onaylanmadı ya da sunucuya ulaşılamadı: anahtar yerinde bekler.
+                    Err(_) => {}
+                }
+            }
+            if entry.seen.jpeg.is_empty() {
+                if let Some(note) = entry.note.as_deref().and_then(|n| avatar_note(n, &a.version)) {
+                    wanted.push((a.user_id, note));
+                }
+            }
+            kept.push(entry);
+        }
+        // Anahtar bir kez açılır; açılmış hâli oturumdan önce saklanmazsa kaybolurdu.
+        self.store.put(AVATARS, &kept)?;
+        self.persist(&session.machine)?;
+        for user in unusable {
+            let _ = self.api.send("DELETE", &format!("api/avatars/{user}/key"), None);
+        }
+        Ok(wanted)
+    }
+
+    fn download_avatar(&self, user: &str, note: PhotoNote) -> Result<Option<Vec<u8>>> {
+        let sealed: AvatarData = match self.api.call("GET", &format!("api/avatars/{user}"), None) {
+            Ok(sealed) => sealed,
+            Err(Error::Refused(404, _)) => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        if sealed.version != note.id {
+            return Ok(None);
+        }
+        Ok(BASE64.decode(sealed.data).ok().and_then(|data| open_photo(note, data).ok()))
+    }
+
+    /// Fotoğrafın anahtarını, onu henüz almamış arkadaş cihazlarına ve kendi öbür cihazlarımıza mühürler.
+    fn share_avatar(&self) -> Result<()> {
+        let me = self.session()?.me.id.clone();
+        let Some(own) = self.kept_avatars().into_iter().find(|k| k.seen.user_id == me) else { return Ok(()) };
+        let Some(note) = own.note else { return Ok(()) };
+        let missing: MissingAvatarKeys = self.api.call("GET", "api/avatars/me/missing", None)?;
+        if missing.version.as_deref() != Some(own.seen.version.as_str()) {
+            return Ok(());
+        }
+        let mut by_user: HashMap<String, Vec<MissingDevice>> = HashMap::new();
+        for d in missing.devices {
+            by_user.entry(d.user_id.clone()).or_default().push(d);
+        }
+        for (user, devices) in by_user {
+            let keys = match self.seal_avatar(&user, &devices, &own.seen.version, &note) {
+                Ok(keys) => keys,
+                // Sunucu yavaşlatıyorsa kalanlar sonraki tazelemede gider.
+                Err(Error::Refused(429, _)) => return Ok(()),
+                Err(e @ (Error::Network | Error::SignedOut)) => return Err(e),
+                Err(_) => continue,
+            };
+            if !keys.is_empty() {
+                let body = json!({ "version": own.seen.version, "keys": keys });
+                match self.api.send("PUT", "api/avatars/me/keys", Some(body)) {
+                    Err(Error::Refused(409, _)) => return Ok(()),
+                    other => other?,
+                };
+            }
+        }
+        Ok(())
+    }
+
+    fn seal_avatar(&self, user: &str, devices: &[MissingDevice], version: &str, note: &str) -> Result<Vec<Value>> {
+        let _guard = self.lock();
+        let session = self.session()?;
+        let machine = &session.machine;
+        if matches!(self.refresh_directory(&session, user, false)?, PeerTrust::NoDevices | PeerTrust::IdentityChanged) && user != session.me.id {
+            return Ok(Vec::new());
+        }
+        let known = machine.devices_of(user.to_owned());
+        let ready: Vec<_> = devices.iter().filter(|d| known.iter().any(|k| k.curve25519 == d.curve25519 && k.trusted && k.active)).collect();
+        if ready.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.open_missing(&session, user)?;
+        let mut keys = Vec::new();
+        for d in ready {
+            let item = Item {
+                kind: ItemKind::Avatar,
+                conversation_id: AVATAR_CONTEXT.into(),
+                id: version.to_owned(),
+                body: note.to_owned(),
+                sent_at_ms: now_ms(),
+            };
+            if let Ok(content) = machine.seal(user.to_owned(), item, Some(d.curve25519.clone())) {
+                keys.push(json!({ "deviceId": d.device_id, "content": content }));
+            }
+        }
+        self.persist(machine)?;
+        Ok(keys)
+    }
+
+    pub fn set_avatar(&self, jpeg: &str) -> Result<()> {
+        let mut photo = seal_photo(BASE64.decode(jpeg).map_err(|_| CryptoError::InvalidPhoto)?)?;
+        photo.note.id = uuid::Uuid::new_v4().to_string();
+        if !avatar_fits(&photo.note) {
+            return Err(CryptoError::InvalidPhoto.into());
+        }
+        let version = photo.note.id.clone();
+        {
+            let _guard = self.lock();
+            let me = self.session()?.me.clone();
+            let mut kept = self.kept_avatars();
+            kept.retain(|k| k.seen.user_id != me.id);
+            kept.push(KeptAvatar {
+                seen: Avatar { user_id: me.id, username: me.username, version: version.clone(), jpeg: BASE64.encode(&photo.photo) },
+                note: Some(photo_body(photo.note)?),
+            });
+            self.api.send("PUT", "api/avatars/me", Some(json!({ "version": version, "data": BASE64.encode(photo.data) })))?;
+            self.store.put(AVATARS, &kept)?;
+        }
+        // Fotoğraf kondu; anahtarı şimdi gitmeyen cihaza sonraki tazelemede gider.
+        let _ = self.share_avatar();
+        Ok(())
+    }
+
+    pub fn remove_avatar(&self) -> Result<()> {
+        self.api.send("DELETE", "api/avatars/me", None).map(|_| ())
+    }
+
+    /// Telefonun bildirim adresini bu hesaba bağlar.
+    pub fn register_push(&self, token: &str, platform: &str) -> Result<()> {
+        self.api.send("POST", "api/me/devices", Some(json!({ "fcmToken": token, "platform": platform }))).map(|_| ())
+    }
+
+    pub fn unregister_push(&self, token: &str) -> Result<()> {
+        self.api.send("DELETE", &format!("api/me/devices/{token}"), None).map(|_| ())
     }
 
     pub fn friend_requests(&self) -> Result<Vec<FriendRequest>> {

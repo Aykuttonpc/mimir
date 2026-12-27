@@ -1,5 +1,7 @@
 //! Arayüzlerin (masaüstü penceresi, iPhone) çağırdığı tek yüzey: komut adı ve JSON.
 
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{json, Value};
 
@@ -13,6 +15,13 @@ pub fn dispatch(client: &Client, command: &str, args: &Value) -> Result<Value> {
         "account" => out(client.me()),
         "login" => out(client.login(&text("username")?, &text("password")?)?),
         "register" => out(client.register(&text("invite")?, &text("email")?, &text("username")?, &text("password")?)?),
+        "avatars" => out(client.avatars(args["refresh"] == true)?),
+        "setAvatar" => out(client.set_avatar(&text("jpeg")?)?),
+        "removeAvatar" => out(client.remove_avatar()?),
+        "registerPush" => out(client.register_push(&text("token")?, &text("platform")?)?),
+        "unregisterPush" => out(client.unregister_push(&text("token")?)?),
+        "forgotPassword" => out(client.forgot_password(&text("account")?)?),
+        "resetPassword" => out(client.reset_password(&text("account")?, &text("code")?, &text("password")?)?),
         "logout" => out(client.logout()?),
         "conversations" => out(client.conversations()?),
         "refreshConversations" => {
@@ -24,6 +33,12 @@ pub fn dispatch(client: &Client, command: &str, args: &Value) -> Result<Value> {
         "markRead" => out(client.mark_read(&text("conversationId")?)?),
         "sync" => out(client.sync()?),
         "send" => out(client.send(&text("conversationId")?, &text("text")?)?),
+        // Kimlik hemen döner; yükleme ve gönderme `retry` ile başlar.
+        "addPhoto" => {
+            let jpeg = STANDARD.decode(text("data")?).map_err(|_| Error::BadPhoto)?;
+            out(client.add_photo(&text("conversationId")?, jpeg)?)
+        }
+        "photo" => out(STANDARD.encode(client.photo(&text("id")?)?)),
         "retry" => out(client.retry(&text("id")?)?),
         "edit" => out(client.edit(&text("id")?, &text("text")?)?),
         "delete" => out(client.delete(&text("id")?)?),
@@ -89,6 +104,7 @@ pub fn error_json(error: &Error) -> Value {
         Error::UpgradeRequired => "upgradeRequired",
         Error::OtherAccount => "otherAccount",
         Error::NeedsApproval => "needsApproval",
+        Error::PhotoGone => "gone",
         Error::NoDevices => "noDevices",
         // Arama, yer dolu ile oturum düştü ayrımını koddan yapar.
         Error::Refused(_, code) if matches!(code.as_str(), "camera_full" | "screen_busy") => code,

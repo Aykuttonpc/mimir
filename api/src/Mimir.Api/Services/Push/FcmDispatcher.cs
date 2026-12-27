@@ -3,6 +3,7 @@ using FirebaseAdmin.Messaging;
 using Google.Apis.Auth.OAuth2;
 using Microsoft.EntityFrameworkCore;
 using Mimir.Api.Data;
+using Mimir.Api.Domain;
 
 namespace Mimir.Api.Services.Push;
 
@@ -51,7 +52,7 @@ public class FcmDispatcher : IPushDispatcher
     public Task SendIncomingCallSignalAsync(Guid recipientUserId, CancellationToken ct = default) =>
         SendInternalAsync(recipientUserId, new Dictionary<string, string> { ["type"] = "callOffer" }, ct);
 
-    public Task SendPomodoroSignalAsync(Guid recipientUserId, CancellationToken ct = default) =>
+    public Task SendPomodoroSignalAsync(Guid recipientUserId, bool planned, CancellationToken ct = default) =>
         SendInternalAsync(recipientUserId, new Dictionary<string, string> { ["type"] = "pomodoro" }, ct);
 
     private async Task SendInternalAsync(
@@ -65,7 +66,7 @@ public class FcmDispatcher : IPushDispatcher
         var db = scope.ServiceProvider.GetRequiredService<MimirDbContext>();
 
         var tokens = await db.UserDeviceTokens
-            .Where(t => t.UserId == recipientUserId)
+            .Where(t => t.UserId == recipientUserId && t.Platform == DevicePlatform.Android)
             .Select(t => t.FcmToken)
             .ToListAsync(ct);
 

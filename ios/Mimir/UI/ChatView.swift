@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 
 struct ChatView: View {
@@ -18,6 +19,8 @@ struct ChatView: View {
     @State private var error: String?
     @State private var trust: String?
     @State private var showsSecurity = false
+    @State private var picked: PhotosPickerItem?
+    @State private var showsDraft = false
 
     private static let pageSize = 60
 
@@ -66,6 +69,10 @@ struct ChatView: View {
         .sheet(isPresented: $showsSecurity, onDismiss: { Task { await checkTrust() } }) {
             if let peer { SecurityView(peer: peer, title: title) }
         }
+        .onChange(of: picked) { _, item in if item != nil { showsDraft = true } }
+        .sheet(isPresented: $showsDraft, onDismiss: { picked = nil }) {
+            if let picked { PhotoDraft(item: picked, title: renamed ?? title, send: sendPhoto) }
+        }
         .task(id: session.revision) { await load(); await followGroup() }
         .task { await checkTrust() }
     }
@@ -104,6 +111,12 @@ struct ChatView: View {
                 }
             }
             HStack {
+                if editing == nil {
+                    PhotosPicker(selection: $picked, matching: .images) {
+                        Image(systemName: "photo").font(.title3).frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("Fotoğraf gönder")
+                }
                 TextField("Mesaj", text: $draft, axis: .vertical)
                     .textFieldStyle(.roundedBorder)
                     .lineLimit(1...4)
@@ -121,14 +134,17 @@ struct ChatView: View {
 
     @ViewBuilder
     private func actions(for message: Message) -> some View {
-        if message.status != "unreadable" {
+        if message.status != "unreadable" && message.photo == nil {
             Button("Kopyala", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.body }
         }
         if message.mine && message.status == "failed" {
             Button("Tekrar dene", systemImage: "arrow.clockwise") { perform("retry", ["id": message.id]) }
+            Button("Sil", systemImage: "trash", role: .destructive) { perform("delete", ["id": message.id]) }
         }
         if message.mine && message.status == "sent" {
-            Button("Düzenle", systemImage: "pencil") { editing = message; draft = message.body }
+            if message.photo == nil {
+                Button("Düzenle", systemImage: "pencil") { editing = message; draft = message.body }
+            }
             Button("Sil", systemImage: "trash", role: .destructive) { perform("delete", ["id": message.id]) }
         }
     }
@@ -144,6 +160,13 @@ struct ChatView: View {
         } else {
             perform("send", ["conversationId": conversationId, "text": text])
         }
+    }
+
+    private func sendPhoto(_ jpeg: Data) async throws {
+        let id: String = try await session.core.call(
+            "addPhoto", ["conversationId": conversationId, "data": jpeg.base64EncodedString()])
+        perform("retry", ["id": id])
+        await load()
     }
 
     // Gönderilemeyen mesaj kayıtta "gönderilemedi" olarak durur; liste her durumda yeniden okunur.
@@ -224,13 +247,17 @@ private struct MessageBubble: View {
         HStack {
             if message.mine { Spacer(minLength: 40) }
             VStack(alignment: message.mine ? .trailing : .leading, spacing: 2) {
-                Text(message.status == "unreadable" ? "Bu mesaj bu cihazda açılamıyor." : message.body)
-                    .italic(message.status == "unreadable")
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(message.mine ? Color.accentColor : Color(.secondarySystemBackground),
-                                in: RoundedRectangle(cornerRadius: 16))
-                    .foregroundStyle(message.mine ? Color.white : Color.primary)
+                if let photo = message.photo {
+                    PhotoBubble(message: message, photo: photo)
+                } else {
+                    Text(message.status == "unreadable" ? "Bu mesaj bu cihazda açılamıyor." : message.body)
+                        .italic(message.status == "unreadable")
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(message.mine ? Color.accentColor : Color(.secondarySystemBackground),
+                                    in: RoundedRectangle(cornerRadius: 16))
+                        .foregroundStyle(message.mine ? Color.white : Color.primary)
+                }
                 Text(note)
                     .font(.caption2)
                     .foregroundStyle(message.status == "failed" ? Color.red : Color.secondary)

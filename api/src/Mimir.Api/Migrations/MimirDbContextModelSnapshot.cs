@@ -57,6 +57,26 @@ namespace Mimir.Api.Migrations
                     b.ToTable("admin_approvals", (string)null);
                 });
 
+            modelBuilder.Entity("Mimir.Api.Domain.AvatarKey", b =>
+                {
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.HasKey("OwnerId", "DeviceId");
+
+                    b.HasIndex("DeviceId");
+
+                    b.ToTable("avatar_keys", (string)null);
+                });
+
             modelBuilder.Entity("Mimir.Api.Domain.Conversation", b =>
                 {
                     b.Property<Guid>("Id")
@@ -467,6 +487,11 @@ namespace Mimir.Api.Migrations
                     b.Property<DateTime>("ExpiresAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<int>("Purpose")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
                     b.Property<DateTime?>("UsedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -480,6 +505,41 @@ namespace Mimir.Api.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("otp_codes", (string)null);
+                });
+
+            modelBuilder.Entity("Mimir.Api.Domain.Photo", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ConversationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid>("MessageId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Size")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("UploaderId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ConversationId");
+
+                    b.HasIndex("MessageId");
+
+                    b.HasIndex("UploaderId", "MessageId")
+                        .IsUnique();
+
+                    b.ToTable("photos", (string)null);
                 });
 
             modelBuilder.Entity("Mimir.Api.Domain.PomodoroDay", b =>
@@ -910,6 +970,23 @@ namespace Mimir.Api.Migrations
                     b.ToTable("users", (string)null);
                 });
 
+            modelBuilder.Entity("Mimir.Api.Domain.UserAvatar", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("Data")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<Guid>("Version")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("user_avatars", (string)null);
+                });
+
             modelBuilder.Entity("Mimir.Api.Domain.UserDeviceToken", b =>
                 {
                     b.Property<Guid>("Id")
@@ -949,6 +1026,21 @@ namespace Mimir.Api.Migrations
                     b.ToTable("user_device_tokens", (string)null);
                 });
 
+            modelBuilder.Entity("Mimir.Api.Domain.AvatarKey", b =>
+                {
+                    b.HasOne("Mimir.Api.Domain.CryptoDevice", null)
+                        .WithMany()
+                        .HasForeignKey("DeviceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Mimir.Api.Domain.UserAvatar", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Mimir.Api.Domain.CryptoDevice", b =>
                 {
                     b.HasOne("Mimir.Api.Domain.User", null)
@@ -977,6 +1069,21 @@ namespace Mimir.Api.Migrations
                     b.HasOne("Mimir.Api.Domain.CryptoDevice", null)
                         .WithMany()
                         .HasForeignKey("DeviceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Mimir.Api.Domain.Photo", b =>
+                {
+                    b.HasOne("Mimir.Api.Domain.Conversation", null)
+                        .WithMany()
+                        .HasForeignKey("ConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Mimir.Api.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("UploaderId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
@@ -1105,6 +1212,15 @@ namespace Mimir.Api.Migrations
                     b.HasOne("Mimir.Api.Domain.PomodoroRoom", null)
                         .WithMany()
                         .HasForeignKey("ConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Mimir.Api.Domain.UserAvatar", b =>
+                {
+                    b.HasOne("Mimir.Api.Domain.User", null)
+                        .WithOne()
+                        .HasForeignKey("Mimir.Api.Domain.UserAvatar", "UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

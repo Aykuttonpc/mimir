@@ -10,8 +10,14 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 if let me = session.me {
+                    Section {
+                        ProfileHeader(name: me.username)
+                    } header: {
+                        Text("Profil")
+                    } footer: {
+                        Text("Fotoğrafını yalnızca arkadaşların görür. Mesajların gibi cihazında şifrelenir, sunucu açamaz.")
+                    }
                     Section("Hesap") {
-                        LabeledContent("Kullanıcı adı", value: me.username)
                         NavigationLink("Parola değiştir") { PasswordView() }
                         if me.isAdmin {
                             NavigationLink("Yönetim") { AdminView() }
