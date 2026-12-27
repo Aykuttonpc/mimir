@@ -133,7 +133,7 @@ fn serve(stream: TcpStream, world: &Shared) -> std::io::Result<()> {
     reader.read_line(&mut line)?;
     let mut parts = line.split(' ').map(str::to_owned);
     let (method, path) = (parts.next().unwrap_or_default(), parts.next().unwrap_or_default());
-    let mut length = 0;
+    let (mut length, mut chunked) = (0, false);
     loop {
         let mut header = String::new();
         reader.read_line(&mut header)?;
@@ -143,6 +143,11 @@ fn serve(stream: TcpStream, world: &Shared) -> std::io::Result<()> {
         if let Some(n) = header.to_ascii_lowercase().strip_prefix("content-length:") {
             length = n.trim().parse().unwrap();
         }
+        chunked |= header.to_ascii_lowercase().starts_with("transfer-encoding: chunked");
+    }
+    // Gövdesiz istek de parçalı gelir; okunmadan kapatılan bağlantı sıfırlanır.
+    if chunked {
+        length = "0\r\n\r\n".len();
     }
     let mut body = vec![0; length];
     reader.read_exact(&mut body)?;
