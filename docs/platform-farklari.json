@@ -182,6 +182,11 @@
       "iphone": "ios/Mimir/UI/GroupView.swift::Üye gruptan çıkarılır",
       "bilgisayar": "desktop/app/ui/app.js::confirmSheet('Üyeyi çıkar'"
     },
+    "Mesaj silmeden önce onay": {
+      "android": "android/app/src/main/kotlin/com/aykutcincik/mimir/ui/ChatScreen.kt::Mesajı sil",
+      "iphone": "ios/Mimir/UI/ChatView.swift::$deleting.isPresent()",
+      "bilgisayar": "desktop/app/ui/app.js::confirmSheet('Mesajı sil'"
+    },
     "Arkadaşı çıkarma": {
       "android": "android/app/src/main/kotlin/com/aykutcincik/mimir/ui/FriendsScreen.kt::Arkadaşlıktan çıkar",
       "iphone": "ios/Mimir/UI/FriendsView.swift::removeFriend",

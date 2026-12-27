@@ -26,6 +26,7 @@ struct ChatView: View {
     @State private var nowEncrypted: Bool?
     @State private var picked: PhotosPickerItem?
     @State private var showsDraft = false
+    @State private var deleting: Message?
     @State private var typing = TypingSender()
     @State private var names: [String: String] = [:]
     /// Üye listesi sorulmuş göndericiler; gruptan çıkmış olan her haberde yeniden sorulmasın.
@@ -101,6 +102,10 @@ struct ChatView: View {
         }
         .onChange(of: draft) { _, text in
             if editing == nil, let core = try? session.core { typing.typed(text, in: conversationId, core: core) }
+        }
+        .confirmationDialog("Mesaj senden ve karşı taraftan silinir. Geri alınamaz.", isPresented: $deleting.isPresent(),
+                            titleVisibility: .visible, presenting: deleting) { message in
+            Button("Mesajı sil", role: .destructive) { perform("delete", ["id": message.id]) }
         }
         .onDisappear { typing.stop() }
         .task(id: session.revision) { await load(); await loadNames(); await followGroup() }
@@ -253,13 +258,13 @@ struct ChatView: View {
         }
         if message.mine && message.status == "failed" {
             Button("Tekrar dene", systemImage: "arrow.clockwise") { perform("retry", ["id": message.id]) }
-            Button("Sil", systemImage: "trash", role: .destructive) { perform("delete", ["id": message.id]) }
+            Button("Sil", systemImage: "trash", role: .destructive) { deleting = message }
         }
         if message.mine && message.status == "sent" {
             if message.photo == nil {
                 Button("Düzenle", systemImage: "pencil") { editing = message; draft = message.body }
             }
-            Button("Sil", systemImage: "trash", role: .destructive) { perform("delete", ["id": message.id]) }
+            Button("Sil", systemImage: "trash", role: .destructive) { deleting = message }
         }
     }
 
