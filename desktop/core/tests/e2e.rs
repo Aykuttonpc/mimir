@@ -15,8 +15,17 @@ fn env(name: &str) -> String {
 fn device(username: &str) -> (Client, Arc<Store>) {
     let store = Arc::new(Store::in_memory([7; 32]).unwrap());
     let client = Client::new(&env("MIMIR_TEST_URL"), store.clone()).unwrap();
-    client.login(username, &env("MIMIR_TEST_PASSWORD")).unwrap();
-    (client, store)
+    // Giriş uçları dakikada on denemeyle sınırlı.
+    for _ in 0..8 {
+        match client.login(username, &env("MIMIR_TEST_PASSWORD")) {
+            Err(Error::Refused(429, _)) => std::thread::sleep(Duration::from_secs(10)),
+            other => {
+                other.unwrap();
+                return (client, store);
+            }
+        }
+    }
+    panic!("{username} giriş yapamadı");
 }
 
 /// Sınamalar arası paylaşılan oturum: giriş uçları dakikada on denemeyle sınırlı.
@@ -594,7 +603,10 @@ fn grup_yonetimi() {
     let ayse = shared("ayse");
     let burak = shared("burak");
     let cem = shared("cem");
-    ayse.start().unwrap();
+    // Anahtar paketi açılışta yayınlanır; paketsiz cihaz gruba eklenemez.
+    for client in [&ayse, &burak, &cem] {
+        client.start().unwrap();
+    }
     let has = |c: &Client, group: &str| {
         c.refresh_conversations().unwrap();
         c.conversations().unwrap().iter().any(|v| v.id == group)
@@ -653,9 +665,20 @@ fn grup_yonetimi() {
     // Parola değişince bu cihaz yeniden parola sormadan çalışmayı sürdürür
     let old = env("MIMIR_TEST_PASSWORD");
     assert!(cem.change_password("yanlis-parola", "yeni-parola-1").is_err());
-    cem.change_password(&old, "yeni-parola-1").unwrap();
+    // Parola değişimi yeniden giriş yapar; giriş sınırı dolmuşsa beklenir.
+    let change = |from: &str, to: &str| {
+        let refused = |r: &mimir_client::Result<()>| matches!(r, Err(Error::Refused(429, _)));
+        let mut outcome = cem.change_password(from, to);
+        for _ in 0..7 {
+            if !refused(&outcome) { break }
+            std::thread::sleep(Duration::from_secs(10));
+            outcome = cem.change_password(from, to);
+        }
+        outcome.unwrap();
+    };
+    change(&old, "yeni-parola-1");
     cem.refresh_conversations().unwrap();
-    cem.change_password("yeni-parola-1", &old).unwrap();
+    change("yeni-parola-1", &old);
     cem.refresh_conversations().unwrap();
 }
 

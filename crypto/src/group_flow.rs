@@ -560,7 +560,10 @@ impl GroupFlow<'_> {
         }
         // Ekleyen kişi bu arada ayrılmış olabilir; anahtarı yenilenene kadar ağaçta durur.
         let state = self.state(id)?;
-        let members: BTreeSet<_> = state.members.into_iter().chain(state.gone.into_iter().map(|d| d.user_id)).collect();
+        let mut members: BTreeSet<_> =
+            state.members.into_iter().chain(state.gone.into_iter().map(|d| d.user_id)).collect();
+        // Ağaçtan da çıkmış olabilir; o zaman yalnızca davet söyler. Doğrulanmamış ad adrese girer, biçimi denetlenir.
+        members.extend(self.groups().take_unknown_inviter().filter(|u| u.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')));
         for user in &members {
             self.refresh_quietly(user, true)?;
         }
