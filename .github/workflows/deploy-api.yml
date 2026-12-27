@@ -1,7 +1,7 @@
 name: deploy-api
 
 # Trigger: main'e push veya manual dispatch.
-# VPS'te git pull + docker compose build + force-recreate + healthcheck.
+# Veritabanı yedeği + VPS'te git pull + docker compose build + force-recreate + healthcheck.
 # Healthcheck fail → previous SHA tag'e otomatik rollback.
 
 on:
@@ -53,7 +53,28 @@ jobs:
           echo "sha=$PREV" >> "$GITHUB_OUTPUT"
           echo "Previous deployed SHA: $PREV"
 
+      - name: Back up database
+        run: |
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no \
+            ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} \
+            "TAG=${{ steps.tag.outputs.sha }} bash -s" <<'EOF'
+            set -euo pipefail
+            umask 077
+            mkdir -p /opt/mimir/yedek
+            cd /opt/mimir/yedek
+            f="yayin-$(date -u +%Y%m%d-%H%M%S)-$TAG.dump"
+            trap 'rm -f "$f.part"' EXIT
+            docker exec mimir-db sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > "$f.part"
+            # Okunamayan yedek yedek değildir; yayın burada dursun.
+            docker exec -i mimir-db pg_restore -l < "$f.part" | grep 'TABLE DATA' > /dev/null
+            mv "$f.part" "$f"
+            echo "Backup: $f ($(stat -c %s "$f") bytes)"
+            # Yalnızca bu adımın yedekleri döner; elle alınanlara dokunulmaz.
+            ls -1t yayin-*.dump | tail -n +21 | xargs -r rm --
+          EOF
+
       - name: Pull + build + restart
+        id: deploy
         run: |
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no \
             ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} <<'EOF'
@@ -93,7 +114,7 @@ jobs:
           exit 1
 
       - name: Rollback on failure
-        if: failure() && steps.prev.outputs.sha != ''
+        if: failure() && steps.prev.outputs.sha != '' && steps.deploy.outcome != 'skipped'
         run: |
           echo "❌ Healthcheck fail — rollback to ${{ steps.prev.outputs.sha }}"
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no \
