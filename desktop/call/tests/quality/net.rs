@@ -62,6 +62,8 @@ impl Line {
         if self.delay_ms > 0 {
             out += &format!(" delay {}ms {}ms 25%", self.delay_ms, self.jitter_ms);
         }
+        // Hız verilmezse titreşim paketlerin sırasını bozar; gerçek hatta sıra korunur, burada sahte yeniden gönderim doğardı.
+        out += " rate 1gbit";
         if self.cut {
             out += " loss 100%";
         } else if self.burst > 0.0 {
