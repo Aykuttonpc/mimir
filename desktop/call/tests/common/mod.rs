@@ -144,7 +144,8 @@ impl Synthetic {
 
 impl Devices for Synthetic {
     fn open_audio(&self, factory: &PeerConnectionFactory) -> Result<Audio, String> {
-        let source = NativeAudioSource::new(AudioSourceOptions::default(), 48_000, 1, 100);
+        // Kuyruksuz açılır: kütüphanenin kuyruklu kaynağı silinirken zamanlayıcısı boşalan belleğe dokunup çökertiyor.
+        let source = NativeAudioSource::new(AudioSourceOptions::default(), 48_000, 1, 0);
         let track = factory.create_audio_track("ses", source.clone());
         let handle = tokio::runtime::Handle::current();
         let guard = run(&self.microphones, Duration::from_millis(10), move |step| {
