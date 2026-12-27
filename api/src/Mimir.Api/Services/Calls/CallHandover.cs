@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Mimir.Api.Contracts;
 using Mimir.Api.Services.Security;
 using StackExchange.Redis;
 
@@ -22,7 +21,7 @@ public class CallHandover(
         byte[]? raw = await redis.GetDatabase().StringGetDeleteAsync(Key).WaitAsync(Patience, ct);
         if (raw is null) return;
         var json = crypto.Decrypt(raw[..12], raw[28..], raw[12..28]);
-        calls.Restore(JsonSerializer.Deserialize<Dictionary<Guid, List<GroupCallParticipantDto>>>(json)!);
+        calls.Restore(JsonSerializer.Deserialize<OpenCalls>(json)!);
     });
 
     // Kapanış uzarsa süreç öldürülür; ilk kayıt bunun içindir, ikincisi son hâli yazar.
@@ -37,7 +36,7 @@ public class CallHandover(
     {
         var open = calls.Snapshot();
         var db = redis.GetDatabase();
-        if (open.Count == 0)
+        if (open.Calls is not { Count: > 0 })
         {
             await db.KeyDeleteAsync(Key).WaitAsync(Patience);
             return;

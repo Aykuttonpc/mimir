@@ -3,6 +3,9 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
+use futures_util::FutureExt;
+use libwebrtc::audio_frame::AudioFrame;
+use libwebrtc::audio_source::native::NativeAudioSource;
 use libwebrtc::audio_track::RtcAudioTrack;
 use libwebrtc::peer_connection_factory::PeerConnectionFactory;
 use serde::Serialize;
@@ -39,6 +42,36 @@ impl Sink {
     }
 }
 
+/// Paylaşımla giden bilgisayar sesinin verildiği yer: 48 kHz, iki kanal.
+#[derive(Clone)]
+pub struct SoundSink {
+    pub(crate) source: NativeAudioSource,
+    pub(crate) live: Arc<AtomicBool>,
+}
+
+impl SoundSink {
+    /// 10 ms'de iki kanaldan sırayla gelen örnek sayısı.
+    pub const CHUNK: usize = 960;
+
+    /// Tam `CHUNK` örnek ister. Kaynağın kuyruğu yok: çağrı beklemez.
+    pub fn push(&self, samples: &[i16]) {
+        if self.live() {
+            let frame = AudioFrame {
+                data: samples.into(),
+                sample_rate: 48_000,
+                num_channels: 2,
+                samples_per_channel: Self::CHUNK as u32 / 2,
+            };
+            let _ = self.source.capture_frame(&frame).now_or_never();
+        }
+    }
+
+    /// Yanlış olunca yakalama bitmelidir.
+    pub fn live(&self) -> bool {
+        self.live.load(Ordering::Acquire)
+    }
+}
+
 pub struct Audio {
     pub track: RtcAudioTrack,
     /// Mikrofon yoksa arama yine kurulur; kullanıcıya söylenir.
@@ -51,6 +84,11 @@ pub trait Devices: Send + Sync + 'static {
     fn open_audio(&self, factory: &PeerConnectionFactory) -> Result<Audio, String>;
     fn start_camera(&self, device: Option<String>, sink: Sink) -> Result<Guard, String>;
     fn start_screen(&self, source: Option<String>, sink: Sink) -> Result<Guard, String>;
+
+    /// Mimir'in kendi çaldığı ses hariç bilgisayardan çıkan ses.
+    fn start_sound(&self, _: SoundSink) -> Result<Guard, String> {
+        Err("bu sistemde yok".to_owned())
+    }
 
     /// Son açılışta ses neden eksik kaldı; kullanıcıya söylenecek kod.
     fn audio_problem(&self) -> Option<&'static str> {

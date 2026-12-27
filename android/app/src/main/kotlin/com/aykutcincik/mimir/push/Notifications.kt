@@ -1,5 +1,6 @@
 package com.aykutcincik.mimir.push
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -9,15 +10,20 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.aykutcincik.mimir.MainActivity
+import com.aykutcincik.mimir.call.DeclineReceiver
+import com.aykutcincik.mimir.call.RingBook
+import com.aykutcincik.mimir.call.RingingCall
 
 object Notifications {
     const val CHANNEL_ID = "mimir_messages"
     private const val CHANNEL_NAME = "Mesajlar"
     private const val CHANNEL_DESC = "Yeni DM bildirimleri"
 
-    const val CHANNEL_ID_CALLS = "mimir_calls"
-    private const val CHANNEL_CALLS_NAME = "Sesli Aramalar"
-    private const val CHANNEL_CALLS_DESC = "Gelen sesli arama bildirimleri"
+    // Kanalın ayarı sonradan değiştirilemez; titreşim yeni kanalla geldi.
+    const val CHANNEL_ID_CALLS = "mimir_ring"
+    private const val OLD_CHANNEL_CALLS = "mimir_calls"
+    private const val CHANNEL_CALLS_NAME = "Gelen aramalar"
+    private const val CHANNEL_CALLS_DESC = "Bir arkadaşın aradığında çalar"
 
     fun ensureChannel(ctx: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -30,9 +36,11 @@ object Notifications {
             )
         }
         if (nm.getNotificationChannel(CHANNEL_ID_CALLS) == null) {
+            nm.deleteNotificationChannel(OLD_CHANNEL_CALLS)
             nm.createNotificationChannel(
                 NotificationChannel(CHANNEL_ID_CALLS, CHANNEL_CALLS_NAME, NotificationManager.IMPORTANCE_HIGH).apply {
                     description = CHANNEL_CALLS_DESC
+                    enableVibration(true)
                     setSound(
                         android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_RINGTONE),
                         android.media.AudioAttributes.Builder()
@@ -45,37 +53,57 @@ object Notifications {
         }
     }
 
-    private fun incomingCallNotifId(callerUserId: String) = callerUserId.hashCode() xor 0x42
-
-    fun cancelIncomingCall(ctx: Context, callerUserId: String) {
-        runCatching {
-            NotificationManagerCompat.from(ctx).cancel(incomingCallNotifId(callerUserId))
-        }
+    fun cancelIncomingCall(ctx: Context) {
+        runCatching { NotificationManagerCompat.from(ctx).cancel(CALL_ID) }
     }
 
-    fun showIncomingCall(ctx: Context, callerUserId: String, callerUsername: String) {
+    /** Gelen arama: kilitli telefonda ekranı açar, açıkken üstten iner. Zil, bildirim kalkana dek çalar. */
+    fun showIncomingCall(ctx: Context, call: RingingCall) {
         ensureChannel(ctx)
-        val openIntent = Intent(ctx, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            putExtra("incoming_call_from", callerUserId)
-        }
-        val pi = PendingIntent.getActivity(
-            ctx, incomingCallNotifId(callerUserId), openIntent,
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        val open = openCall(ctx, CALL_ID, null)
+        val decline = PendingIntent.getBroadcast(
+            ctx, CALL_ID, Intent(ctx, DeclineReceiver::class.java).putExtra(EXTRA_CALL, call.conversationId),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val notif = NotificationCompat.Builder(ctx, CHANNEL_ID_CALLS)
             .setSmallIcon(android.R.drawable.sym_call_incoming)
-            .setContentTitle("Mimir gelen arama")
-            .setContentText("@$callerUsername seni arıyor")
+            .setContentTitle("${call.caller} seni arıyor")
+            .setContentText("Mimir araması")
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_CALL)
-            .setFullScreenIntent(pi, true)
-            .setContentIntent(pi)
-            .setAutoCancel(true)
+            .setFullScreenIntent(open, true)
+            .setContentIntent(open)
+            .addAction(0, "Reddet", decline)
+            .addAction(0, "Aç", openCall(ctx, CALL_ID + 1, call.conversationId))
+            .setOngoing(true)
+            // Süreç durdurulursa zili susturacak kimse kalmaz.
+            .setTimeoutAfter(RingBook.RING_MS)
             .build()
-        runCatching {
-            NotificationManagerCompat.from(ctx).notify(incomingCallNotifId(callerUserId), notif)
-        }
+        notif.flags = notif.flags or Notification.FLAG_INSISTENT
+        runCatching { NotificationManagerCompat.from(ctx).notify(CALL_ID, notif) }
+    }
+
+    fun showMissedCall(ctx: Context, call: RingingCall) {
+        ensureChannel(ctx)
+        val id = call.conversationId.hashCode() xor 0x42
+        val notif = NotificationCompat.Builder(ctx, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.sym_call_missed)
+            .setContentTitle("Cevapsız arama")
+            .setContentText("${call.caller} seni aradı")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
+            .setAutoCancel(true)
+            .setContentIntent(openCall(ctx, id, null))
+            .build()
+        runCatching { NotificationManagerCompat.from(ctx).notify(id, notif) }
+    }
+
+    /** [answer]: açılınca hemen katılınacak aramanın sohbeti. */
+    private fun openCall(ctx: Context, id: Int, answer: String?): PendingIntent {
+        val intent = Intent(ctx, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        if (answer != null) intent.putExtra(EXTRA_CALL, answer)
+        return PendingIntent.getActivity(ctx, id, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 
     // ADR-017: 2-aşamalı bildirim. Title = senderUsername (FCM payload'dan, hızlı),
@@ -122,7 +150,7 @@ object Notifications {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             ctx.getSystemService(NotificationManager::class.java)?.createNotificationChannel(
                 NotificationChannel(CHANNEL_ID_ROOM, "Pomodoro", NotificationManager.IMPORTANCE_HIGH).apply {
-                    description = "Mola başladı, odak başladı ve oturum planı"
+                    description = "Mola başladı, odak başladı, oturum planı ve zamanı gelen işler"
                     enableVibration(true)
                 }
             )
@@ -154,5 +182,7 @@ object Notifications {
 
     private const val ROOM_PREFS = "mimir_room"
     const val CHANNEL_ID_ROOM = "mimir_pomodoro"
+    const val EXTRA_CALL = "call_conversation_id"
+    private const val CALL_ID = 4210
     const val EXTRA_OPEN_CONVERSATION_ID = "open_conversation_id"
 }

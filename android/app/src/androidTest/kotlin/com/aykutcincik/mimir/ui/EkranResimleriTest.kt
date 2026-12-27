@@ -57,6 +57,7 @@ import com.aykutcincik.mimir.ui.SahteVeri.Companion.GRUP
 import com.aykutcincik.mimir.ui.SahteVeri.Companion.ODA
 import com.aykutcincik.mimir.ui.SahteVeri.Companion.UZUN
 import com.aykutcincik.mimir.ui.SahteVeri.Companion.UZUN_AD
+import com.aykutcincik.mimir.ui.call.RingScreen
 import com.aykutcincik.mimir.ui.components.MimirTab
 import com.aykutcincik.mimir.ui.components.MimirTabFrame
 import com.aykutcincik.mimir.ui.components.SecurityBanner
@@ -383,6 +384,19 @@ class EkranResimleriTest {
         cek("46-sifre-degistir")
     }
 
+    // ───────────── Gelen arama ─────────────
+
+    @Test
+    fun gelen_arama() {
+        val secilen = ArrayList<String>()
+        ac { RingScreen(caller = "berk", inCall = false, onDecline = { secilen += "ret" }, onAnswer = { secilen += "aç" }) }
+        bekle("berk seni arıyor")
+        cek("47-gelen-arama", buyuk = true)
+        rule.onNodeWithText("Reddet").performClick()
+        rule.onNodeWithText("Aç").performClick()
+        assertEquals(listOf("ret", "aç"), secilen)
+    }
+
     // ───────────── Araçlar ─────────────
 
     private fun oturumAc(vararg cihazlar: Pair<String, List<Pair<String, CryptoMachine>>>) {
@@ -407,7 +421,7 @@ class EkranResimleriTest {
             ChatScreen(
                 accessToken = ANAHTAR, currentUserId = BEN, conversationId = sohbet, displayName = ad, isGroup = grup,
                 realtime = baglanti, onBack = {}, onOpenGroupDetail = {}, onStartCall = {}, onOpenSecurity = {},
-                onOpenRoom = { _, _ -> },
+                onOpenRoom = { _, _, _ -> },
             )
         }
         // Gerçek bağlantı kurulmaz; ekran bağlanmış hâliyle görünsün diye olay elle verilir.

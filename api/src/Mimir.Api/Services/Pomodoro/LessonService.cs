@@ -127,7 +127,7 @@ public class LessonService(MimirDbContext db)
     }
 
     // Veritabanı metinde sıfır karakterini kabul etmez, satır sonu da listeyi bozar.
-    private static string? Clean(string text)
+    internal static string? Clean(string text)
     {
         var clean = string.Concat(text.Where(c => !char.IsControl(c))).Trim();
         return clean.Length == 0 ? null : clean;

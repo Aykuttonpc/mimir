@@ -51,7 +51,7 @@ pub enum Error {
     NotFound,
     #[error("Grup henüz şifrelenemiyor. Uygulamasını güncellemesi beklenenler: {0}")]
     GroupNotReady(String),
-    #[error("Bu cihaz grubun anahtarını bekliyor. Gruptan biri mesaj yazınca eklenir.")]
+    #[error("Bu cihaz grubun anahtarını bekliyor. Grup yöneticisi ya da öteki cihazın açılınca kendiliğinden gelir.")]
     GroupNotJoined,
     #[error("Grup şifreleme hatası: {0}")]
     Group(#[from] mimir_crypto::GroupError),
@@ -67,6 +67,9 @@ fn describe(code: &str) -> String {
         "invalid_or_expired_invitation" => "Davet kodu geçersiz ya da süresi dolmuş.",
         "registration_failed" => "Bu e-posta ya da kullanıcı adı kullanılıyor.",
         "code_invalid_or_expired" => "Kod geçersiz ya da süresi dolmuş.",
+        "too_many_active_codes" => "Kullanılmamış çok fazla bağlantın var. Eskilerin süresi bir günde dolar.",
+        "friend_key_not_found" => "Bu anahtarla kimse bulunamadı.",
+        "request_already_pending" => "Bu kişiyle aranızda bekleyen bir istek zaten var.",
         "already_friends" => "Zaten arkadaşsınız.",
         "cannot_friend_self" => "Kendi kodunu kullanamazsın.",
         "too_many_devices" => "Bu hesapta çok fazla cihaz var. Kullanmadıklarını kaldır.",
@@ -80,10 +83,16 @@ fn describe(code: &str) -> String {
         "call_full" => "Arama dolu. En fazla 8 kişi konuşabilir.",
         "camera_full" => "Aynı anda en fazla 4 kamera açılabilir.",
         "screen_busy" => "Şu anda başka biri ekranını paylaşıyor.",
-        "invalid_time" => "Plan saati geçmişte ya da çok ileride.",
+        "invalid_time" => "Tarih ya da saat geçmişte veya çok ileride.",
         "list_item_gone" => "Bu ders ya da hedef artık listende yok.",
         "invalid_name" => "Boş bırakılamaz.",
         "too_many_lessons" => "En çok 20 ders ekleyebilirsin.",
+        "card_gone" => "Bu iş artık panoda yok ya da bitmiş.",
+        "card_taken" => "Bu işi başka biri üstlenmiş.",
+        "too_many_cards" => "Pano dolu. Bitmeyen işlerden bazılarını silip yer aç.",
+        "not_yours" => "Bu işi yalnızca açan kişi ya da grup yöneticisi silebilir.",
+        "not_member" => "Seçtiğin kişi artık grupta değil.",
+        "invalid_state" => "Bu iş bu sütuna taşınamaz.",
         "too_many_tasks" => "En çok 200 hedef tutabilirsin. Bitenleri silip yer aç.",
         "current_password_incorrect" => "Şu anki parolan yanlış.",
         "new_password_same_as_current" => "Yeni parola eskisiyle aynı olamaz.",

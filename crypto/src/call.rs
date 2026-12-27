@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-const VERSION: u64 = 2;
+const VERSION: u64 = 3;
 /// Sunucu bu sınırı uygular; istemci yine de sahte katılımcı yığılmasına izin vermez.
 const MAX_OTHERS: usize = 7;
 /// Zarf base64 ile üçte bir büyür; sunucu 64.000 karakterden uzununu almaz.
@@ -97,7 +97,7 @@ pub enum CallEvent {
     /// Her `Beat` eylemi bu dört sonuçtan biriyle kapanmalı; kapanmadan yenisi istenmez.
     BeatOk { ticket: i64, participants: Vec<Participant> },
     /// Kira yenilendi ama kamera ya da ekran yeri yok (409); ya da `replaced`: hesap aramaya
-    /// başka cihazdan girmiş (404 gövdesindeki `error`).
+    /// başka cihazdan girmiş, `ended`: birebir arama kapanmış (ikisi de 404 gövdesindeki `error`).
     BeatRefused { ticket: i64, code: String },
     BeatFailed { ticket: i64 },
     /// Sunucu bu oturumu artık tanımıyor (404).
@@ -107,6 +107,8 @@ pub enum CallEvent {
     SetScreen { on: bool },
     /// `pinned`: büyütülen kişinin oturumu.
     SetShowing { showing: Showing, pinned: Option<String> },
+    /// Sunucu birebir aramanın bittiğini bildirdi.
+    Settled,
     NetworkChanged,
     Tick,
 }
@@ -131,6 +133,8 @@ pub enum CallAction {
     Replaced,
     /// Sunucuya uzun süredir ulaşılamıyor ve kimseyle bağlantı yok.
     End,
+    /// Birebir arama kapandı. Yeniden katılmak karşıdakini baştan çaldırır.
+    HungUp,
     /// Görünüm ya da gönderim planı değişti.
     Changed,
 }
@@ -404,6 +408,9 @@ impl Core {
                 if code == "replaced" {
                     return self.finish(CallAction::Replaced);
                 }
+                if code == "ended" {
+                    return self.finish(CallAction::HungUp);
+                }
                 self.last_contact = now;
                 let changed = match code.as_str() {
                     "camera_full" => self.refuse(Source::Camera, &code),
@@ -447,6 +454,8 @@ impl Core {
                 self.showing = showing;
                 self.pinned = pinned.map(|p| norm(&p));
             }
+            // Geç gelen haber yeni aramayı kapatmasın: kararı yenilemenin yanıtı verir.
+            CallEvent::Settled => self.beat_again = true,
             CallEvent::NetworkChanged => {
                 for peer in self.peers.values_mut() {
                     if let Some(link) = &mut peer.link {
@@ -737,7 +746,7 @@ impl Core {
         }
         if body["v"].as_u64() != Some(VERSION) {
             if let Some(peer) = self.peers.get_mut(&session) {
-                peer.outdated = body["v"].is_null();
+                peer.outdated = body["v"].as_u64().unwrap_or(0) < VERSION;
             }
             return;
         }
@@ -995,7 +1004,7 @@ impl Peer {
 }
 
 /// Ses ve görüntü yalnızca parmak izi doğrulanan DTLS üzerinden akabilir ve hat sırası sabittir:
-/// mikrofon, kamera, ekran. Başka her biçim reddedilir.
+/// mikrofon, kamera, ekran, ekranın sesi. Başka her biçim reddedilir.
 fn sdp_is_sound(sdp: &str) -> bool {
     if sdp.len() > MAX_SDP {
         return false;
@@ -1022,7 +1031,7 @@ fn sdp_is_sound(sdp: &str) -> bool {
             }
         }
     }
-    lines.iter().map(|(kind, _)| *kind).eq(["audio", "video", "video"])
+    lines.iter().map(|(kind, _)| *kind).eq(["audio", "video", "video", "audio"])
         && lines.iter().all(|(_, print)| *print || session_print)
 }
 

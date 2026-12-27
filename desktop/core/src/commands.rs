@@ -11,8 +11,8 @@ pub fn dispatch(client: &Client, command: &str, args: &Value) -> Result<Value> {
     let text = |name: &str| -> Result<String> { arg(args, name) };
     match command {
         "version" => out(client.version()?),
-        "me" => out(client.me().filter(|_| client.signed_in())),
-        "account" => out(client.me()),
+        "me" => out(client.account().filter(|_| client.signed_in())),
+        "account" => out(client.account()),
         "login" => out(client.login(&text("username")?, &text("password")?)?),
         "register" => out(client.register(&text("invite")?, &text("email")?, &text("username")?, &text("password")?)?),
         "avatars" => out(client.avatars(args["refresh"] == true)?),
@@ -49,6 +49,11 @@ pub fn dispatch(client: &Client, command: &str, args: &Value) -> Result<Value> {
         "acceptFriend" => out(client.accept_friend(&text("id")?)?),
         "rejectFriend" => out(client.reject_friend(&text("id")?)?),
         "addFriend" => out(client.add_friend(&text("input")?)?),
+        "createFriendCode" => out(client.create_friend_code(arg(args, "faceToFace")?)?),
+        "regenerateFriendKey" => out(client.regenerate_friend_key()?),
+        "profile" => out(client.profile()?),
+        "setPrivacy" => out(client.set_privacy(arg(args, "shareLastSeen")?, arg(args, "shareReadReceipts")?)?),
+        "typing" => out(client.typing(&text("conversationId")?, arg(args, "typing")?)),
         "pendingUsers" => out(client.pending_users()?),
         "decideUser" => out(client.decide_user(&text("userId")?, arg(args, "approve")?)?),
         "invitations" => out(client.invitations()?),
@@ -84,6 +89,8 @@ pub fn dispatch(client: &Client, command: &str, args: &Value) -> Result<Value> {
         "turnCredentials" => out(client.turn_credentials()?),
         "groupCall" => out(client.group_call(&text("conversationId")?)?),
         "joinCall" => out(client.join_call(&text("conversationId")?, &text("session")?)?),
+        "ringingCalls" => out(client.ringing_calls()?),
+        "declineCall" => out(client.decline_call(&text("conversationId")?)?),
         "beatCall" => out(client.beat_call(
             &text("conversationId")?,
             &text("session")?,
@@ -120,7 +127,7 @@ pub fn error_json(error: &Error) -> Value {
         Error::GroupNotJoined => "groupNotJoined",
         // Arama, yer dolu ile oturum düştü ayrımını koddan yapar.
         Error::Refused(_, code) if matches!(code.as_str(), "camera_full" | "screen_busy") => code,
-        Error::Refused(404, code) if code == "replaced" => code,
+        Error::Refused(404, code) if matches!(code.as_str(), "replaced" | "ended") => code,
         Error::Refused(404, _) => "gone",
         _ => "other",
     };
@@ -143,6 +150,7 @@ mod tests {
     fn yeri_alinan_oturum_dusenden_ayrilir() {
         let code = |status, code: &str| error_json(&Error::Refused(status, code.into()))["code"].clone();
         assert_eq!(code(404, "replaced"), "replaced");
+        assert_eq!(code(404, "ended"), "ended");
         assert_eq!(code(404, ""), "gone");
         assert_eq!(code(409, "camera_full"), "camera_full");
         assert_eq!(code(409, "replaced"), "other");

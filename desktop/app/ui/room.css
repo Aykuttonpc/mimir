@@ -160,6 +160,73 @@
 .lessons small.now { color: var(--accent); }
 .roomsheet .what { overflow-wrap: anywhere; }
 
+.room:not(.ready) > .roombar { visibility: hidden; }
+.roombar { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
+.tabs .count { margin-left: 8px; padding: 1px 8px; border-radius: 99px; background: var(--error); color: var(--bg); font-size: 13px; }
+.room[data-view="plan"] { display: flex; flex-direction: column; overflow: hidden; }
+.room[data-view="plan"] > .roombar { display: none; }
+.planpage { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+.planpage > .quiet { font-size: 13px; }
+.planpage > .error:empty { display: none; }
+.duenote { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; width: min(440px, 100%); padding: 10px 14px; border-radius: 14px; background: var(--warn-bg); color: var(--warn-text); }
+.duenote p { flex: 1 1 200px; min-width: 0; margin: 0; }
+.duenote button { flex: none; }
+dialog.widesheet { width: min(1180px, 96vw); max-width: none; height: min(860px, 92vh); max-height: none; overflow: hidden; }
+dialog.logsheet { width: min(640px, 96vw); }
+dialog.widesheet[open] { display: flex; flex-direction: column; gap: 12px; }
+.widesheet > header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.widesheet .quiet { font-size: 13px; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; }
+.filters [aria-pressed="true"], .filters .on { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
+.columns { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(4, minmax(210px, 1fr)); gap: 12px; overflow-x: auto; }
+.column { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; padding: 10px; border-radius: 14px; background: var(--panel); }
+.column.over { background: var(--hover); }
+.column > header { display: flex; justify-content: space-between; align-items: baseline; padding-inline: 4px; }
+.column h3, .session h3 { margin: 0; font-size: 15px; }
+.column ul { flex: 1; min-height: 0; overflow-y: auto; }
+.column ul, .choices ul, .session ul { list-style: none; margin: 0; padding: 0; display: grid; align-content: start; gap: 8px; }
+.card { --strip: var(--edge); display: grid; gap: 6px; padding: 10px 10px 10px 14px; border-radius: 10px; background: var(--raised); box-shadow: inset 4px 0 var(--strip); }
+.p1 { --strip: var(--error); }
+.p2 { --strip: var(--accent); }
+.card.held { opacity: .4; }
+.card.ghost { position: fixed; z-index: 2; left: 0; top: 0; pointer-events: none; list-style: none; box-shadow: inset 4px 0 var(--strip), var(--shadow); }
+.card .title { min-height: 0; padding: 0; border: 0; background: none; text-align: left; font-weight: 600; overflow-wrap: anywhere; white-space: normal; user-select: none; }
+.card .title:hover { background: none; text-decoration: underline; }
+[data-state="Done"] .title { color: var(--quiet); }
+.card .about { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 13px; color: var(--quiet); }
+.card .about:empty { display: none; }
+.card .foot { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--quiet); }
+.card .foot > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card .avatar, .session .avatar { flex: none; width: 28px; height: 28px; font-size: 13px; }
+.card .step { flex: none; color: var(--text); min-height: 30px; padding: 2px 10px; font-size: 13px; }
+.due.near { color: var(--accent); font-weight: 600; }
+.due.late { color: var(--error); font-weight: 600; }
+.roomsheet select, .roomsheet textarea, .filters select { width: 100%; min-width: 0; padding: 9px 12px; border: 1px solid var(--edge); border-radius: 10px; background: var(--bg); color: var(--text); font: inherit; }
+.filters select { width: auto; }
+.roomsheet textarea { resize: vertical; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.pair > * { min-width: 0; }
+.days { display: flex; flex-wrap: wrap; gap: 8px; }
+.days button { font-size: 13px; }
+.choices { display: grid; gap: 14px; }
+.choices ul { max-height: 40vh; overflow-y: auto; }
+.goalsheet .choices .goal { display: flex; width: 100%; }
+.choice { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; width: 100%; padding: 10px 14px; border: 0; text-align: left; white-space: normal; background: var(--panel); box-shadow: inset 4px 0 var(--strip, var(--edge)); }
+.choice span { min-width: 0; overflow-wrap: anywhere; }
+.choice small { flex: none; color: var(--quiet); }
+.choice .near { color: var(--accent); }
+.choice .late { color: var(--error); }
+.logbook { flex: 1; min-height: 0; overflow-y: auto; display: grid; align-content: start; gap: 14px; }
+.months { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.session { display: grid; gap: 12px; padding: 14px; border-radius: 14px; background: var(--panel); }
+.session > header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; }
+.session ul { gap: 12px; }
+.session li { display: flex; gap: 10px; }
+.session li > div:last-child { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.session .who { display: flex; justify-content: space-between; gap: 10px; font-variant-numeric: tabular-nums; }
+.session small { font-size: 13px; color: var(--quiet); overflow-wrap: anywhere; }
+.session .finishedcard { color: var(--ok); }
+
 /* Tur sonu sahnesi iki temada da gecedir; renkleri bu yüzden sabit. */
 .roundend { position: fixed; z-index: 3; overflow: hidden; background: #050b10; color: #ece6d8; cursor: pointer; animation: appear .35s ease-out; transition: opacity .3s ease-out; }
 .roundend.leaving { opacity: 0; pointer-events: none; }
@@ -175,6 +242,11 @@
 .roundend b { display: inline-block; font-weight: inherit; text-wrap: balance; }
 
 @media (max-width: 860px) { .room { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 700px) {
+  dialog.widesheet { width: 100vw; height: 100dvh; max-width: 100vw; border-radius: 0; padding-top: max(16px, env(safe-area-inset-top)); padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+  .columns { grid-template-columns: repeat(4, 82%); scroll-snap-type: x mandatory; }
+  .column { scroll-snap-align: center; }
+}
 @keyframes appear { from { opacity: 0; } }
 @keyframes surface { from { opacity: 0; transform: translateY(10px); } }
 @keyframes breathe { 50% { box-shadow: 0 0 34px color-mix(in srgb, var(--glow) 45%, transparent); } }
@@ -196,8 +268,14 @@
 /* Telefon kabuğu */
 body.phone { overflow: auto; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 body.phone .room { overflow: visible; padding: 16px; }
+body.phone > .tabs { position: sticky; top: 0; z-index: 2; padding: 0 8px; background: var(--bg); }
+body.phone > .tabs button { flex: 1; }
+/* Panoda sayfa değil sütunların içi kayar. */
+body.phone.planning { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+body.phone.planning .room { flex: 1; min-height: 0; overflow: hidden; }
 body.phone button { min-height: 44px; }
-body.phone input { font-size: 16px; }
+body.phone input, body.phone select, body.phone textarea { font-size: 16px; }
+body.phone .card .title { min-height: 0; }
 body.phone .lesson li label, body.phone .finished > summary { min-height: 44px; }
 body.phone .finished > summary { padding-block: 11px; }
 body.phone .lesson li .icon { width: 44px; }

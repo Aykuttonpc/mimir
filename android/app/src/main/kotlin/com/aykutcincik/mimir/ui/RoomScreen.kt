@@ -16,6 +16,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -36,12 +38,17 @@ import com.aykutcincik.mimir.room.RoomHost
 /** Pomodoro odası; içeriği PC ile ortak sayfa çizer. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RoomScreen(conversationId: String, title: String, onBack: () -> Unit) {
+fun RoomScreen(conversationId: String, title: String, plan: Boolean, onBack: () -> Unit) {
+    val chat by rememberUpdatedState(onBack)
     DisposableEffect(Unit) {
         GroupCalls.listen(true)
-        onDispose { GroupCalls.listen(false) }
+        RoomHost.openChat = { chat() }
+        onDispose {
+            GroupCalls.listen(false)
+            RoomHost.openChat = null
+        }
     }
-    BackHandler(onBack = onBack)
+    BackHandler { RoomHost.back(onBack) }
 
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     Scaffold(
@@ -60,7 +67,7 @@ fun RoomScreen(conversationId: String, title: String, onBack: () -> Unit) {
         key(conversationId, dark) {
             AndroidView(
                 modifier = Modifier.fillMaxSize().padding(padding).imePadding(),
-                factory = { RoomHost.attach(it, RoomHost.Room(conversationId, title, dark)) },
+                factory = { RoomHost.attach(it, RoomHost.Room(conversationId, title, dark, plan)) },
                 onRelease = { RoomHost.detach(conversationId) },
             )
         }
@@ -81,6 +88,16 @@ fun StoryScreen(onBack: () -> Unit) {
         factory = { RoomHost.attach(it, RoomHost.STORY) },
         onRelease = { RoomHost.detach(RoomHost.STORY.id) },
     )
+}
+
+/** Pomodoro grubunun sekmeleri; Oda ve Planlama'da aynı sırayı ortak sayfa çizer. */
+@Composable
+fun RoomTabs(onRoom: () -> Unit, onPlan: () -> Unit) {
+    TabRow(selectedTabIndex = 1, containerColor = MaterialTheme.colorScheme.background) {
+        Tab(selected = false, onClick = onRoom, text = { Text("Oda") })
+        Tab(selected = true, onClick = {}, text = { Text("Sohbet") })
+        Tab(selected = false, onClick = onPlan, text = { Text("Planlama") })
+    }
 }
 
 /** Pomodoro odasının işareti: Mimir'in bilgelik kuyusu. */

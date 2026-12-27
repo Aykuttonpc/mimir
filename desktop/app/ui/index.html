@@ -94,11 +94,11 @@
       <div id="empty" class="center quiet"><img class="well" src="odul/kuyu-buyuk.webp" alt="" draggable="false"><p>Bir sohbet seç.</p></div>
       <div id="open-chat" hidden>
         <header>
-          <h2 id="chat-title"></h2>
+          <div class="whom"><h2 id="chat-title"></h2><p id="chat-state" class="quiet" role="status"></p></div>
           <button id="chat-info" class="info" hidden>Grup bilgisi</button>
           <button id="chat-lock" class="lock"></button>
         </header>
-        <nav id="tabs" class="tabs" hidden><button id="tab-room">Oda</button><button id="tab-chat">Sohbet</button></nav>
+        <nav id="tabs" class="tabs" hidden><button id="tab-room">Oda</button><button id="tab-chat">Sohbet</button><button id="tab-plan">Planlama</button></nav>
         <div id="call-stage"></div>
         <div id="call-slot" hidden></div>
         <div id="room" hidden></div>
@@ -118,6 +118,7 @@
 
   <dialog id="sheet"><div id="sheet-body"></div></dialog>
   <script src="dom.js"></script>
+  <script src="durum.js"></script>
   <script src="kare.js"></script>
   <script src="arama.js"></script>
   <script src="room.js"></script>
@@ -126,6 +127,7 @@
   <script src="hikaye.js"></script>
   <script src="levels.js"></script>
   <script src="lessons.js"></script>
+  <script src="board.js"></script>
   <script src="group.js"></script>
   <script src="foto.js"></script>
   <script src="app.js"></script>

@@ -3,12 +3,13 @@
 mod audio;
 mod camera;
 mod screen;
+mod sound;
 
 use std::thread::JoinHandle;
 
 use libwebrtc::peer_connection_factory::PeerConnectionFactory;
 
-use crate::media::{Audio, Choice, Device, DeviceList, Devices, Guard, Sink, Sources};
+use crate::media::{Audio, Choice, Device, DeviceList, Devices, Guard, Sink, SoundSink, Sources};
 
 #[derive(Default)]
 pub struct Local {
@@ -30,6 +31,10 @@ impl Devices for Local {
 
     fn start_screen(&self, source: Option<String>, sink: Sink) -> Result<Guard, String> {
         screen::start(source, sink)
+    }
+
+    fn start_sound(&self, sink: SoundSink) -> Result<Guard, String> {
+        sound::start(sink)
     }
 
     fn list(&self) -> DeviceList {
@@ -74,21 +79,31 @@ fn spawn(
     sink: Sink,
     body: impl FnOnce(&dyn Fn() -> bool, &mut dyn FnMut(Result<(), String>), &Sink) + Send + 'static,
 ) -> Result<Guard, String> {
+    let (live, ended) = (sink.clone(), sink.clone());
+    spawn_with(name, move || live.live(), move || ended.ended(), move |wanted, say| body(wanted, say, &sink))
+}
+
+fn spawn_with(
+    name: &str,
+    live: impl Fn() -> bool + Send + Sync + 'static,
+    ended: impl Fn() + Send + 'static,
+    body: impl FnOnce(&(dyn Fn() -> bool + Sync), &mut dyn FnMut(Result<(), String>)) + Send + 'static,
+) -> Result<Guard, String> {
     let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let (ready, opened) = std::sync::mpsc::channel();
     let flag = stop.clone();
     let thread = std::thread::Builder::new()
         .name(name.to_owned())
         .spawn(move || {
-            let wanted = || sink.live() && !flag.load(std::sync::atomic::Ordering::Acquire);
+            let wanted = || live() && !flag.load(std::sync::atomic::Ordering::Acquire);
             let mut started = false;
             let mut say = |result: Result<(), String>| {
                 started = result.is_ok();
                 let _ = ready.send(result);
             };
-            body(&wanted, &mut say, &sink);
+            body(&wanted, &mut say);
             if started && wanted() {
-                sink.ended();
+                ended();
             }
         })
         .map_err(|e| e.to_string())?;

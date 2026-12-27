@@ -321,6 +321,9 @@ fn lossy() -> (String, Arc<AtomicUsize>) {
     (url, losses)
 }
 
+/// `lossy` bağlantısında grup şifrelemesini tanımayan eski uygulama gibi davranır.
+const OLD_APP: usize = usize::MAX;
+
 fn relay(mut client: TcpStream, target: &str, losses: &AtomicUsize) -> Option<()> {
     let mut server = TcpStream::connect(target).ok()?;
     let mut request = Vec::new();
@@ -336,6 +339,9 @@ fn relay(mut client: TcpStream, target: &str, losses: &AtomicUsize) -> Option<()
         .unwrap_or(0);
     let mut body = vec![0; length];
     client.read_exact(&mut body).ok()?;
+    if losses.load(Ordering::SeqCst) == OLD_APP && head.lines().next()?.contains("/api/mls/") {
+        return client.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").ok();
+    }
     let head = head.replacen("\r\n", "\r\nConnection: close\r\n", 1);
     server.write_all(head.as_bytes()).ok()?;
     server.write_all(&body).ok()?;
@@ -521,6 +527,48 @@ fn yeni_grup_bastan_sifreli() {
     umut_device.send(&chat, "hepimiz").unwrap();
     everyone_reads(&[&kaan, &lale, &tarik_device], &chat, &["hepimiz"]);
     assert_eq!(kaan.group_security(&chat).unwrap().text, "Mesajlar uçtan uca şifreli.");
+}
+
+/// Üyenin sonradan güncellenen ikinci cihazı da, anahtarı düşen cihaz da kimse yazmadan eklenir.
+#[test]
+#[ignore = "çalışan bir sunucu ister"]
+fn bekleyen_cihaz_mesajsiz_eklenir() {
+    let (url, app) = lossy();
+    app.store(OLD_APP, Ordering::SeqCst);
+    let (old, old_store) = device_at(&url, "hakan");
+    let (phone, _) = device("hakan");
+    for (mine, other) in [(&old, &phone), (&phone, &old)] {
+        let other = this_device(other);
+        mine.security(&id(mine)).unwrap();
+        mine.approve_own_device(&other.device_id, &other.curve25519).unwrap();
+    }
+    let (rana, _) = sole_device("rana");
+    let first = rana.create_group("Beklemez", &[id(&phone)], false).unwrap();
+    let second = rana.create_group("Beklemez iki", &[id(&phone)], false).unwrap();
+    phone.sync().unwrap();
+    let joined = |client: &Client, chat: &str| client.group_security(chat).unwrap().joined;
+    assert!(joined(&phone, &first) && joined(&phone, &second));
+
+    // Eski uygulama güncellenip yeniden açıldı: iki grupta da yöneticinin istemcisi ekler.
+    app.store(0, Ordering::SeqCst);
+    drop(old);
+    let old = Client::new(&url, old_store).unwrap();
+    old.start().unwrap();
+    old.sync().unwrap();
+    assert!(!joined(&old, &first) && !joined(&old, &second));
+    rana.sync().unwrap();
+    old.sync().unwrap();
+    assert!(joined(&old, &first) && joined(&old, &second));
+
+    // Yönetici çevrimdışıyken sahibinin öbür cihazı yeter.
+    assert_eq!(raw(&old, "POST", &format!("api/mls/{first}/rejoin"), json!({})).0, 204);
+    old.sync().unwrap();
+    assert!(!joined(&old, &first));
+    phone.sync().unwrap();
+    old.sync().unwrap();
+    assert!(joined(&old, &first));
+    old.send(&first, "bilgisayardan").unwrap();
+    everyone_reads(&[&rana, &phone], &first, &["bilgisayardan"]);
 }
 
 /// Bekleyen üye çıkarılınca ya da kendisi ayrılınca, sonradan güncellese de içeri alınmaz.

@@ -23,7 +23,7 @@ import org.webrtc.RtpTransceiver.RtpTransceiverDirection
 import org.webrtc.SessionDescription
 import org.webrtc.VideoTrack
 
-/** Bir kişiyle doğrudan bağlantı: 0 ses, 1 kamera, 2 ekran. Hatların sırası protokolün parçasıdır. */
+/** Bir kişiyle doğrudan bağlantı: 0 ses, 1 kamera, 2 ekran, 3 ekranın sesi. Hatların sırası protokolün parçasıdır. */
 class GroupLink(
     private val peers: PeerConnectionFactory,
     private val servers: suspend () -> List<PeerConnection.IceServer>,
@@ -47,6 +47,7 @@ class GroupLink(
             pc.addTransceiver(microphone, init[AUDIO]),
             pc.addTransceiver(MediaType.MEDIA_TYPE_VIDEO, init[CAMERA]),
             pc.addTransceiver(MediaType.MEDIA_TYPE_VIDEO, init[SCREEN]),
+            pc.addTransceiver(MediaType.MEDIA_TYPE_AUDIO, init[SOUND]),
         )
         restrict()
         return publish(pc, createValue { pc.createOffer(it, MediaConstraints()) }.getOrThrow())
@@ -58,7 +59,7 @@ class GroupLink(
         alive()
         lines = pc.transceivers.toList()
         val kinds = lines.map { it.mediaType }
-        check(kinds == listOf(MediaType.MEDIA_TYPE_AUDIO, MediaType.MEDIA_TYPE_VIDEO, MediaType.MEDIA_TYPE_VIDEO)) { "beklenmeyen hatlar: $kinds" }
+        check(kinds == KINDS) { "beklenmeyen hatlar: $kinds" }
         // Yön cevaptan önce verilmezse cevap yalnızca alır; sonradan açılan kamera karşıya gitmezdi.
         lines.forEachIndexed { index, line ->
             check(line.setDirection(RtpTransceiverDirection.SEND_RECV))
@@ -78,7 +79,7 @@ class GroupLink(
     }
 
     override fun send(plan: SendPlan) {
-        if (closed || lines.size != 3) return
+        if (closed || lines.size != KINDS.size) return
         send(CAMERA, camera(), plan.camera, RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE)
         // Paylaşılan ekranda yazı okunabilsin: bant daralınca çözünürlük değil kare hızı düşer.
         send(SCREEN, screen(), plan.screen, RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION)
@@ -86,13 +87,13 @@ class GroupLink(
 
     override suspend fun level(): Double {
         val pc = connection ?: return 0.0
-        if (closed || lines.size != 3) return 0.0
+        if (closed || lines.size != KINDS.size) return 0.0
         return level("inbound-rtp") { pc.getStats(lines[AUDIO].receiver, it) }
     }
 
     suspend fun ownLevel(): Double {
         val pc = connection ?: return 0.0
-        if (closed || lines.size != 3) return 0.0
+        if (closed || lines.size != KINDS.size) return 0.0
         return level("media-source") { pc.getStats(lines[AUDIO].sender, it) }
     }
 
@@ -127,6 +128,7 @@ class GroupLink(
         lines[AUDIO].setCodecPreferences(opus).throwError()
         lines[CAMERA].setCodecPreferences(codecs).throwError()
         lines[SCREEN].setCodecPreferences(codecs).throwError()
+        lines[SOUND].setCodecPreferences(opus).throwError()
     }
 
     private suspend fun publish(pc: PeerConnection, description: SessionDescription): String {
@@ -200,8 +202,10 @@ class GroupLink(
         const val AUDIO = 0
         const val CAMERA = 1
         const val SCREEN = 2
+        const val SOUND = 3
+        val KINDS = listOf(MediaType.MEDIA_TYPE_AUDIO, MediaType.MEDIA_TYPE_VIDEO, MediaType.MEDIA_TYPE_VIDEO, MediaType.MEDIA_TYPE_AUDIO)
         // Aynı akıştaki ses, geciken görüntüyü bekler; hat sırasıyla ayrı akışlar sesi serbest bırakır.
-        val STREAMS = listOf("voice", "camera", "screen")
+        val STREAMS = listOf("voice", "camera", "screen", "sound")
         const val OPUS_BPS = 32_000
         const val GATHER_MS = 2_500L
         const val STATS_MS = 400L

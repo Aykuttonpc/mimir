@@ -21,6 +21,8 @@ public class PomodoroController(
     MimirDbContext db,
     IConversationService convs,
     PomodoroService rooms,
+    BoardService board,
+    LogbookService logbook,
     RoomPulse pulse,
     IHubContext<DmHub> hub) : ControllerBase
 {
@@ -52,7 +54,7 @@ public class PomodoroController(
 
     [HttpPut("{id:guid}/goal")]
     public Task<IActionResult> Goal(Guid id, [FromBody] PomodoroGoalRequest req, CancellationToken ct) =>
-        AsMember(id, () => rooms.GoalAsync(id, Me, req.Goal, req.TaskId, ct), ct);
+        AsMember(id, () => rooms.GoalAsync(id, Me, req, ct), ct);
 
     [HttpPut("{id:guid}/goal/result")]
     public Task<IActionResult> GoalResult(Guid id, [FromBody] PomodoroGoalResultRequest req, CancellationToken ct) =>
@@ -91,6 +93,52 @@ public class PomodoroController(
     [HttpPost("{id:guid}/tasks/clear")]
     public Task<IActionResult> ClearTasks(Guid id, [FromBody] PomodoroClearTasksRequest req, CancellationToken ct) =>
         AsMember(id, () => rooms.ListAsync(id, Me, (list, _) => list.ClearDoneAsync(Me, req.LessonId, ct), ct), ct);
+
+    // ───── Ortak pano: bütün üyeler görür ve değiştirir; pano uçları panoyu döner ─────
+
+    [HttpGet("{id:guid}/board")]
+    public async Task<IActionResult> Board(Guid id, CancellationToken ct) =>
+        await IsRoomMember(id, ct) ? Ok(await board.ReadAsync(id, Me, ct)) : NotFound();
+
+    [HttpPost("{id:guid}/cards")]
+    public Task<IActionResult> AddCard(Guid id, [FromBody] PomodoroCardRequest req, CancellationToken ct) =>
+        OnBoard(id, async (b, now) => (await b.AddAsync(id, Me, req, now, ct)).Error, ct);
+
+    [HttpPut("{id:guid}/cards/{cardId:guid}")]
+    public Task<IActionResult> EditCard(Guid id, Guid cardId, [FromBody] PomodoroCardRequest req, CancellationToken ct) =>
+        OnBoard(id, (b, now) => b.EditAsync(id, Me, cardId, req, now, ct), ct);
+
+    [HttpPut("{id:guid}/cards/{cardId:guid}/state")]
+    public Task<IActionResult> MoveCard(Guid id, Guid cardId, [FromBody] PomodoroCardMoveRequest req, CancellationToken ct) =>
+        OnBoard(id, (b, now) => b.MoveAsync(id, Me, cardId, req.State, now, ct), ct);
+
+    [HttpDelete("{id:guid}/cards/{cardId:guid}")]
+    public Task<IActionResult> DeleteCard(Guid id, Guid cardId, CancellationToken ct) =>
+        OnBoard(id, (b, _) => b.DeleteAsync(id, Me, cardId, ct), ct);
+
+    private async Task<IActionResult> OnBoard(Guid id, Func<BoardService, DateTime, Task<string?>> change, CancellationToken ct)
+    {
+        if (!await IsRoomMember(id, ct)) return NotFound();
+        return await rooms.BoardAsync(id, change, ct) switch
+        {
+            null => Ok(await board.ReadAsync(id, Me, ct)),
+            BoardService.Gone => NotFound(new { error = BoardService.Gone }),
+            var error => BadRequest(new { error }),
+        };
+    }
+
+    // GET /api/pomodoro/{id}/logbook?month=2026-12 — ay verilmezse içinde bulunulan ay
+    [HttpGet("{id:guid}/logbook")]
+    public async Task<IActionResult> Logbook(Guid id, [FromQuery] string? month, CancellationToken ct)
+    {
+        if (!await IsRoomMember(id, ct)) return NotFound();
+        var now = DateTime.UtcNow;
+        var first = LevelService.Today(now);
+        first = first.AddDays(1 - first.Day);
+        if (month is not null && (!DateOnly.TryParseExact(month + "-01", "yyyy-MM-dd", out first) || first.Year is < 2020 or > 2100))
+            return BadRequest(new { error = "invalid_time" });
+        return Ok(await logbook.ReadAsync(id, first, now, ct));
+    }
 
     // Kişinin kendi günlük çalışma hedefi; 0 hedefi kaldırır.
     [HttpPut("{id:guid}/daily-goal")]
@@ -182,6 +230,7 @@ public class PomodoroController(
         {
             null => await Reply(id, ct),
             LessonService.Gone => NotFound(new { error = LessonService.Gone }),
+            BoardService.Gone => NotFound(new { error = BoardService.Gone }),
             var error => BadRequest(new { error }),
         };
     }

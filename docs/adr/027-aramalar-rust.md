@@ -52,22 +52,23 @@ Sayı sınırlarını sunucu uygular. Bozuk bir istemci sunucudan geçmeyen medy
 gönderebilir; bu yüzden alıcı, sunucu listesinde olmayan görüntüyü göstermez.
 Ekran paylaşımında darlıkta önce kare hızı düşer, çözünürlük korunur.
 
-## Bağlantı kurma (v2)
+## Bağlantı kurma (v3)
 
 Mesajlar bugünkü gibi ikili Olm oturumuyla şifrelenir; zarfın içinde
 `{from, to, signal}` vardır ve sohbet ile iki oturum kimliği içeride denetlenir.
 Sunucu DTLS parmak izini göremez, değiştiremez. Medya DTLS-SRTP'dir.
 
-- `offer` / `answer`: `{type, v:2, sdp, n, state}`. Adaylar SDP'nin içinde gider,
+- `offer` / `answer`: `{type, v:3, sdp, n, state}`. Adaylar SDP'nin içinde gider,
   toplama en çok 2,5 sn. `n` teklifin kimliğidir, yanıt aynısını taşır.
-- Teklif eden tam üç hat açar, sırası sabittir: 0 mikrofon, 1 kamera, 2 ekran; hepsi
-  iki yönlü. Alıcı hattı sırasından tanır. Kamera ve ekran `replaceTrack` ile açılıp
+- Teklif eden tam dört hat açar, sırası sabittir: 0 mikrofon, 1 kamera, 2 ekran, 3 ekranın
+  sesi; hepsi iki yönlü. Alıcı hattı sırasından tanır. Kamera ve ekran `replaceTrack` ile açılıp
   kapanır, yeniden pazarlık yapılmaz.
-- `state`: `{type, v:2, seq, muted, camera, screen, want:{camera, screen}}`. `want`,
+- `state`: `{type, v:3, seq, muted, camera, screen, want:{camera, screen}}`. `want`,
   gönderenin karşıdan ne istediğidir (`none`/`small`/`large`, ekran için evet/hayır);
   istenmeyen görüntü kodlanmaz. `seq` artar, eskisi atılır.
-- Sha-256 parmak izi olmayan, `a=crypto` taşıyan ya da üç hattı olmayan SDP reddedilir.
-- `v:2` taşımayan mesaj yok sayılır; eski istemciyle konuşulmaz.
+- Sha-256 parmak izi olmayan, `a=crypto` taşıyan ya da bu dört hattı olmayan SDP reddedilir.
+- `v:3` taşımayan mesaj yok sayılır; eski istemciyle konuşulmaz, kullanıcıya güncellemesi
+  gerektiği söylenir.
 - Çakışmada küçük oturum kimliğinin teklifi geçer. Ağ değişince yeni bağlantı kurulur.
 
 ## Sunucu
@@ -91,6 +92,29 @@ katılmaz, yoksa cihazlar birbirini düşürüp durur. Katılımcı kaydına
 Açma: önce sunucudan yer istenir, sonra yakalama başlar, sonra `state` gönderilir.
 Kapatma: yakalama hemen durur, haber arkadan gider. Yeniden katılınca kamera ve ekran
 kapalı gelir: kullanıcının eylemi olmadan hiçbir yakalama başlamaz.
+
+## Birebir arama
+
+Arkadaşlar arasındaki arama aynı motoru ve aynı uçları kullanır; ayrı bir medya yolu yoktur.
+Farkı çalması ve iki kişiyle bitmesidir.
+
+- Arayan katılınca sunucu ötekine `CallRinging` yollar, uygulama kapalıysa uyandırma bildirimi
+  gönderir. Bildirim kimin aradığını söylemez; istemci `GET api/call/ringing` ile sorar.
+- `CallSettled` zili susturur: `answered`, `declined`, `cancelled`, `missed` (45 sn), `ended`.
+  `answered` yalnızca arananın cihazlarına gider.
+- Biten aramanın oturumu 404 `ended` alır ve yeniden katılmaz; yoksa karşı taraf yeniden çalardı.
+- Sunucuya ulaşılamasa da istemci zili kendi süresiyle susturur.
+- Android'in eski arama yolu uygulamadan kalktı. Sunucudaki karşılığı eski sürümler bitene kadar durur.
+- iPhone, bildirim anahtarı kurulana kadar yalnızca uygulama açıkken çalar.
+
+## Yayının sesi
+
+- Paylaşan isterse bilgisayarından çıkan ses de gider; Mimir'in kendi çaldığı ses ayıklanır,
+  yoksa izleyenler kendi seslerini geri duyar. Mikrofona karıştırılmaz: susturma, yankı
+  giderme ve "konuşuyor" işareti ona dokunmaz.
+- Bilgisayardan gider, her platformda duyulur. İki kanaldır, 96 kbit/s, dar hatta 48.
+- Ses alınamazsa görüntü yine gider ve paylaşana söylenir. Telefonlar kendi ekran sesini
+  henüz göndermez.
 
 ## Ortak kod
 

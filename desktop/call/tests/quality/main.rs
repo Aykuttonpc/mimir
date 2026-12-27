@@ -186,7 +186,7 @@ impl Room {
                 person.engine.set_camera(true, None);
             }
             if scenario.screen && index == 1 {
-                person.engine.share_screen(None);
+                person.engine.share_screen(None, false);
             }
         }
         let stage = Some(self.people[1].session.clone());

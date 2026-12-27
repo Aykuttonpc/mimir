@@ -39,7 +39,7 @@ import java.io.ByteArrayInputStream
  */
 @SuppressLint("StaticFieldLeak") // Ekran ayrılınca bağlam uygulamanınkine döner (detach).
 object RoomHost {
-    data class Room(val id: String, val title: String, val dark: Boolean)
+    data class Room(val id: String, val title: String, val dark: Boolean, val plan: Boolean = false)
 
     /** Odasız açılış: sayfa yalnızca Mimir'in Hikâyesi'ni gösterir. */
     val STORY = Room("", "Mimir’in Hikâyesi", dark = true)
@@ -49,7 +49,7 @@ object RoomHost {
     private val FILES = mapOf(
         "room.html" to "text/html", "style.css" to "text/css", "room.css" to "text/css",
         "dom.js" to "text/javascript", "room.js" to "text/javascript", "levels.js" to "text/javascript",
-        "lessons.js" to "text/javascript", "phone.js" to "text/javascript",
+        "lessons.js" to "text/javascript", "board.js" to "text/javascript", "phone.js" to "text/javascript",
         "tur.js" to "text/javascript", "tur-sahne.js" to "text/javascript",
         "hikaye.css" to "text/css", "hikaye.js" to "text/javascript", "hikaye-metin.js" to "text/javascript",
         "hikaye-sahne.js" to "text/javascript", "hikaye-bolumler.js" to "text/javascript", "hikaye-heykel.js" to "text/javascript",
@@ -57,6 +57,7 @@ object RoomHost {
         "three/three.module.min.js" to "text/javascript", "three/three.core.min.js" to "text/javascript",
     )
     private val PICTURE = Regex("odul/[a-z-]+\\.webp")
+    private val MONTH = Regex("\\d{4}-\\d{2}")
     private val MODEL = Regex("odul/(tur|hikaye)-[a-z-]+\\.glb")
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -64,6 +65,9 @@ object RoomHost {
 
     /** Odadaki "aramaya katıl" düğmesi; arama ekranını uygulama açar. Ana iş parçacığında çağrılır. */
     var openCall: ((conversationId: String, title: String) -> Unit)? = null
+
+    /** Sayfadaki Sohbet sekmesi. Ana iş parçacığında çağrılır. */
+    var openChat: (() -> Unit)? = null
 
     /** Hikâye sayfanın içinden kapatıldı. Ana iş parçacığında çağrılır. */
     var closeStory: (() -> Unit)? = null
@@ -133,6 +137,12 @@ object RoomHost {
         run("Phone.close()")
     }
 
+    /** Odada geri tuşu önce açık pencereyi (pano, defter, hikâye) kapatır. */
+    fun back(leave: () -> Unit) {
+        val page = web?.takeIf { ready } ?: return leave()
+        page.evaluateJavascript("Phone.dismiss()") { if (it != "true") leave() }
+    }
+
     /** Geri tuşu önce hikâyenin kartını ve bölümünü kapatır; sayfa hazır değilse ekranı. */
     fun back() {
         if (ready) run("Phone.back()") else closeStory?.invoke()
@@ -143,6 +153,7 @@ object RoomHost {
         val chat = JSONObject()
             .put("me", JSONObject().put("id", userId))
             .put("id", open.id).put("title", open.title).put("pomodoro", true).put("dark", open.dark)
+            .put("view", if (open.plan) "plan" else "room")
         run("Phone.open(${js(chat)})")
         run("Phone.push(${js(voice(GroupCalls.state.value))})")
     }
@@ -228,6 +239,7 @@ object RoomHost {
                 }
                 "bell" -> app?.let { Notifications.setRoomSilent(it, args.optBoolean("silent")) }
                 "closeStory" -> main.post { if (room == STORY) closeStory?.invoke() }
+                "openChat" -> main.post { openChat?.invoke() }
                 "openCall" -> main.post { openCall?.invoke(args.optString("conversationId"), args.optString("title")) }
                 else -> scope.launch {
                     val answer = try {
@@ -255,10 +267,16 @@ object RoomHost {
             is ApiResult.Success -> r.value
             is ApiResult.Error -> throw RoomError(
                 r.message ?: when (r.errorKey) {
-                    "invalid_time" -> "Plan saati geçmişte ya da çok ileride."
+                    "invalid_time" -> "Tarih ya da saat geçmişte veya çok ileride."
                     "list_item_gone" -> "Bu ders ya da hedef artık listende yok."
                     "invalid_name" -> "Boş bırakılamaz."
                     "too_many_lessons" -> "En çok 20 ders ekleyebilirsin."
+                    "card_gone" -> "Bu iş artık panoda yok ya da bitmiş."
+                    "card_taken" -> "Bu işi başka biri üstlenmiş."
+                    "too_many_cards" -> "Pano dolu. Bitmeyen işlerden bazılarını silip yer aç."
+                    "not_yours" -> "Bu işi yalnızca açan kişi ya da grup yöneticisi silebilir."
+                    "not_member" -> "Seçtiğin kişi artık grupta değil."
+                    "invalid_state" -> "Bu iş bu sütuna taşınamaz."
                     "too_many_tasks" -> "En çok 200 hedef tutabilirsin. Bitenleri silip yer aç."
                     else -> if (r.code == 429) "Çok hızlı gidiyorsun, biraz bekle." else "Sunucu isteği reddetti (${r.code})."
                 },
@@ -299,6 +317,12 @@ object RoomHost {
             "tickTask" -> "PUT" to "/tasks/${value?.getString("taskId")}"
             "deleteTask" -> "DELETE" to "/tasks/${value?.getString("taskId")}"
             "clearTasks" -> "POST" to "/tasks/clear"
+            "board" -> "GET" to "/board"
+            "logbook" -> "GET" to "/logbook" + value?.optString("month").orEmpty().let { if (MONTH.matches(it)) "?month=$it" else "" }
+            "addCard" -> "POST" to "/cards"
+            "editCard" -> "PUT" to "/cards/${value?.getString("cardId")}"
+            "moveCard" -> "PUT" to "/cards/${value?.getString("cardId")}/state"
+            "deleteCard" -> "DELETE" to "/cards/${value?.getString("cardId")}"
             "start", "pause", "skip", "stop", "cheer" -> "POST" to "/$action"
             "settings", "plan" -> "PUT" to "/$action"
             "cancelPlan" -> "DELETE" to "/plan"
@@ -306,7 +330,7 @@ object RoomHost {
             "manager" -> "PUT" to "/managers/${value?.getString("userId")}"
             else -> throw RoomError("Bilinmeyen eylem: $action")
         }
-        return send(method, "api/pomodoro/$conversation$path", value.takeIf { method != "DELETE" })
+        return send(method, "api/pomodoro/$conversation$path", value.takeIf { method == "POST" || method == "PUT" })
     }
 
     // ───── Canlı olaylar ─────

@@ -57,19 +57,15 @@ class CallService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            LEAVE -> leave()
-            STOP_SCREEN -> if (call?.group == true) GroupCalls.setScreen(false) else CallManager.stopScreen()
+            LEAVE -> GroupCalls.leave()
+            STOP_SCREEN -> GroupCalls.setScreen(false)
         }
         refresh()
         return START_NOT_STICKY
     }
 
     /** Uygulama son kullanılanlardan atılınca arama gizlice sürmesin. */
-    override fun onTaskRemoved(rootIntent: Intent?) = leave()
-
-    private fun leave() {
-        if (call?.group == true) GroupCalls.leave() else CallManager.hangup()
-    }
+    override fun onTaskRemoved(rootIntent: Intent?) = GroupCalls.leave()
 
     private fun refresh() {
         val now = call

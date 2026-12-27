@@ -21,7 +21,8 @@ public class CallController : ControllerBase
 {
     private readonly IConfiguration _config;
     private readonly PendingCallStore _calls;
-    public CallController(IConfiguration config, PendingCallStore calls) { _config = config; _calls = calls; }
+    private readonly GroupCallService _open;
+    public CallController(IConfiguration config, PendingCallStore calls, GroupCallService open) { _config = config; _calls = calls; _open = open; }
 
     // GET /api/call/pending — uyandırılan telefon cevaplanmamış şifreli teklifi alır
     [HttpGet("pending")]
@@ -31,6 +32,12 @@ public class CallController : ControllerBase
             return Unauthorized();
         return await _calls.FindAsync(me) is { } offer ? Ok(offer) : NoContent();
     }
+
+    // GET /api/call/ringing — açılan ya da uyandırılan uygulama şu anda kimin aradığını sorar
+    [HttpGet("ringing")]
+    public IActionResult Ringing() =>
+        Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub"), out var me)
+            ? Ok(_open.RingingFor(me)) : Unauthorized();
 
     [HttpGet("turn-credentials")]
     public IActionResult GetTurnCredentials()

@@ -25,10 +25,19 @@ const NOTICES = {
   camera_unavailable: 'Kamera açılamadı. Bağlı olduğundan ve başka bir uygulamanın kullanmadığından emin ol.',
   screen_unavailable: 'Ekran paylaşılamadı.',
   camera_lost: 'Kameranın bağlantısı koptu.',
+  sound_unavailable: 'Ekranın paylaşılıyor ama bilgisayarının sesi alınamadı, karşıdakiler yalnızca görüntüyü alır.',
   screen_ended: 'Ekran paylaşımın bitti.',
   replaced: 'Aramaya başka bir cihazından girdin, burada kapandı.',
   ended: 'Aramadan düştün. İstersen yeniden katıl.',
 };
+
+const sharesSound = () => localStorage.getItem('arama-yayin-sesi') !== 'kapali';
+
+function soundChoice() {
+  const box = el('input', { type: 'checkbox', checked: sharesSound(), on: { change: () => localStorage.setItem('arama-yayin-sesi', box.checked ? 'acik' : 'kapali') } });
+  return el('label', { className: 'pick' }, box, el('span', {}, 'Ekranla birlikte bilgisayarın sesini de gönder',
+    el('small', { textContent: 'Müzik ve bildirimler dahil çalan her şey duyulur. Aramadakilerin kendi sesi geri gitmez.' })));
+}
 
 /** Yerinde değişen düğme: baştan çizilseydi klavye odağı her ses değişiminde kaybolurdu. */
 function toggle(click, className = '') {
@@ -79,6 +88,8 @@ class VoiceCall {
     this.stage = el('section', { className: 'callstage', ariaLabel: 'Aramadaki görüntüler' }, this.big, this.strip,
       el('div', { className: 'stagebar' }, this.caption, this.mic[2], this.wide));
     this.stage.hidden = true;
+    this.stage.addEventListener('mousemove', () => this.#wake());
+    this.big.addEventListener('dblclick', () => this.fullscreen(!this.full));
     this.said = el('p', { className: 'unseen', role: 'status' });
 
     document.addEventListener('visibilitychange', () => this.look());
@@ -136,16 +147,16 @@ class VoiceCall {
     if (this.state.screen || this.state.screenPending) return this.voice('stopShare');
     if (this.state.peers.some((p) => p.screen)) throw new Error(NOTICES.screen_busy);
     const { system, sources } = await this.voice('sources');
-    if (system) return this.voice('share');
+    if (system) return this.voice('share', { sound: sharesSound() });
     const row = ({ id, title, kind }, i, all) => {
       const alone = all.filter((s) => s.kind === 'screen').length === 1;
       const name = kind === 'screen' ? (alone ? 'Bütün ekran' : `Ekran ${i + 1}`) : title;
-      return el('button', { className: 'source', on: { click: () => { this.host.closeSheet(); this.voice('share', { source: id }); } } },
+      return el('button', { className: 'source', on: { click: () => { this.host.closeSheet(); this.voice('share', { source: id, sound: sharesSound() }); } } },
         drawn('arama', SCREEN), el('span', { textContent: name }));
     };
     const windows = sources.filter((s) => s.kind === 'window');
     this.host.sheet('Ekranını paylaş',
-      el('p', { className: 'quiet', textContent: 'Seçtiğinde görünen her şeyi aramadakiler de görür.' }),
+      el('p', { className: 'quiet', textContent: 'Seçtiğinde görünen her şeyi aramadakiler de görür.' }), soundChoice(),
       el('div', { className: 'sources' }, ...sources.filter((s) => s.kind === 'screen').map(row),
         windows.length ? el('h3', { textContent: 'Pencereler' }) : null, ...windows.map(row),
         sources.length ? null : el('p', { className: 'error', textContent: 'Paylaşılabilecek ekran bulunamadı.' })));
@@ -163,17 +174,19 @@ class VoiceCall {
     this.host.sheet('Ses ve kamera',
       field('Mikrofon', 'microphone', list.microphones, (id) => this.voice('microphone', { id })),
       field('Hoparlör', 'speaker', list.speakers, (id) => this.voice('speaker', { id })),
-      field('Kamera', 'camera', list.cameras, (device) => this.state?.camera && this.voice('camera', { on: true, device })));
+      field('Kamera', 'camera', list.cameras, (device) => this.state?.camera && this.voice('camera', { on: true, device })),
+      soundChoice());
   }
 
   update(payload) {
     if (payload.type === 'voice') this.#take(payload.state);
   }
 
-  warn(text) {
+  /** `stays`: kullanıcı başında değilken olan şey, görülene dek yazılı kalır. */
+  warn(text, stays = false) {
     this.warning = text;
     clearTimeout(this.fading);
-    if (text) this.fading = setTimeout(() => this.warn(''), 10000);
+    if (text && !stays) this.fading = setTimeout(() => this.warn(''), 10000);
     this.onChange();
   }
 
@@ -234,7 +247,7 @@ class VoiceCall {
     const note = this.bar.checkVisibility() ? '' : this.warning || this.sound;
     if (this.cardNote.textContent !== note) this.cardNote.textContent = note;
     this.sharing.hidden = !on?.screen;
-    this.sharingText.textContent = on?.screen ? `Ekranını paylaşıyorsun: ${this.active.title}` : '';
+    this.sharingText.textContent = on?.screen ? `${on.sound ? 'Ekranını ve bilgisayarın sesini' : 'Ekranını'} paylaşıyorsun: ${this.active.title}` : '';
     this.here = Boolean(here && on);
     this.#tiles(this.here ? on : null);
     this.look();
@@ -299,21 +312,95 @@ class VoiceCall {
     return { picture, node, name };
   }
 
+  /** Tam ekranda düğmeler fare durunca çekilir. */
+  #wake() {
+    clearTimeout(this.idle);
+    this.stage.classList.remove('idle');
+    if (this.full) this.idle = setTimeout(() => this.stage.classList.add('idle'), 2500);
+  }
+
   async fullscreen(on) {
     if (Boolean(this.full) === on) return;
     this.full = on;
     this.stage.classList.toggle('full', on);
+    this.#wake();
     // Klavye, örtünün altında kalan düğmelere geçmesin.
     for (let node = this.stage; node !== document.body; node = node.parentElement)
-      for (const other of node.parentElement.children) if (other !== node && !other.classList.contains('unseen')) other.inert = on;
+      for (const other of node.parentElement.children) if (other !== node && !other.matches('.unseen, .ring')) other.inert = on;
     this.wide.set(on ? 'Tam ekrandan çık' : 'Tam ekran', on ? SHRINK : EXPAND);
     this.wide.focus();
     await this.invoke('fullscreen', { on }).catch(() => {});
   }
 }
 
+const SETTLED = {
+  declined: (name) => `${name} aramayı reddetti.`,
+  missed: (name) => `${name} yanıt vermedi.`,
+  ended: (name) => `${name} ile arama bitti.`,
+};
+
+/** Birebir aramanın çalma penceresi. Sunucu susana ya da kullanıcı seçene dek kalır. */
+class CallRing {
+  constructor(host, call, open) {
+    Object.assign(this, { host, call, open, calls: [] });
+    this.who = el('h2');
+    this.note = el('p', { className: 'quiet' });
+    this.node = el('dialog', { className: 'ring', on: { cancel: (e) => e.preventDefault() } },
+      drawn('arama', MIC), this.who, this.note,
+      el('div', { className: 'actions' },
+        el('button', { className: 'danger', textContent: 'Reddet', on: { click: () => this.decline() } }),
+        el('button', { className: 'primary', textContent: 'Aç', on: { click: () => this.accept() } })));
+    document.body.append(this.node);
+  }
+
+  update(payload) {
+    if (payload.type === 'ringing') this.#set(payload.calls);
+    // Kopukken arama bitmiş olabilir; bağlanınca liste yeniden gelir.
+    if (payload.type === 'offline') this.#set([]);
+    if (payload.type === 'settled') this.#settle(payload);
+  }
+
+  #settle({ conversationId, reason }) {
+    const rung = this.calls.find((c) => c.conversationId === conversationId);
+    this.#set(this.calls.filter((c) => c !== rung));
+    if (rung && ['missed', 'cancelled'].includes(reason)) this.call.warn(`Cevapsız arama: ${rung.callerUsername}`, true);
+    else if (this.call.active?.conversationId === conversationId && SETTLED[reason]) this.call.warn(SETTLED[reason](this.host.title(conversationId)));
+  }
+
+  #set(calls) {
+    this.calls = calls;
+    const first = calls[0];
+    if (!first) {
+      clearInterval(this.tune);
+      this.tune = null;
+      if (this.node.open) this.node.close();
+      return;
+    }
+    this.who.textContent = `${first.callerUsername} seni arıyor`;
+    this.note.textContent = this.call.active ? 'Açarsan süren araman kapanır.' : '';
+    if (!this.node.open) this.node.showModal();
+    if (this.tune) return;
+    chimes(this.host, true);
+    this.tune = setInterval(() => chimes(this.host, true), 4000);
+  }
+
+  async accept() {
+    const { conversationId } = this.calls[0];
+    this.#set(this.calls.slice(1));
+    if (this.call.full) await this.call.fullscreen(false);
+    this.open(conversationId);
+    try { await this.call.join(conversationId); } catch (e) { this.call.warn(message(e)); }
+  }
+
+  decline() {
+    const { conversationId } = this.calls[0];
+    this.#set(this.calls.slice(1));
+    this.host.call('declineCall', { conversationId }).catch(() => {});
+  }
+}
+
 /** Aramadakiler ve düğmeler. Oda ile sohbet aynı çubuğu sırayla kullanır. */
-function callBar(call, participants, conversationId, title) {
+function callBar(call, participants, conversationId, title, direct = false) {
   const here = call.active?.conversationId === conversationId;
   const busy = call.joining === conversationId;
   const peers = new Map((here && call.state?.peers || []).map((p) => [p.userId, p]));
@@ -323,13 +410,14 @@ function callBar(call, participants, conversationId, title) {
     const link = { connecting: 'bağlanıyor', reconnecting: 'yeniden bağlanıyor', needsApproval: 'onay bekliyor', outdated: 'uygulaması eski' }[peer?.status];
     return { name: p.username, muted, status: peer?.status, state: link ?? (muted ? 'sessizde' : call.speaking(p.userId) ? 'konuşuyor' : ''), link };
   });
+  if (direct && here && people.length < 2) people.push({ name: `${title} aranıyor…`, muted: true, state: '' });
   const { voices, bar } = call;
   const now = JSON.stringify(people);
   if (voices.now !== now) {
     voices.now = now;
     voices.replaceChildren(...(people.length ? people.map((p) =>
       el('span', { className: `voice${p.state === 'konuşuyor' ? ' speaking' : p.muted ? ' muted' : ''}`, title: p.state }, micMark(p.muted), p.name, p.link ? ` (${p.link})` : null))
-      : [el('span', { className: 'quiet', textContent: 'Aramada kimse yok' })]));
+      : [el('span', { className: 'quiet', textContent: direct ? 'Görüntülü ya da sesli konuş' : 'Aramada kimse yok' })]));
   }
   const need = people.filter((p) => p.status === 'needsApproval').map((p) => `${p.name} cihaz değiştirmiş. Birebir sohbetinizde güvenlik kodunu onaylayınca sesi açılır.`);
   const old = people.filter((p) => p.status === 'outdated').map((p) => `${p.name} uygulamasını güncelleyince sesi gelir.`);
@@ -341,7 +429,7 @@ function callBar(call, participants, conversationId, title) {
   const joined = here && !busy;
   call.enter.hidden = joined;
   call.enter.disabled = busy;
-  call.enter.textContent = busy ? 'Bağlanılıyor…' : participants.length ? 'Aramaya katıl' : 'Arama aç';
+  call.enter.textContent = busy ? 'Bağlanılıyor…' : participants.length ? 'Aramaya katıl' : direct ? 'Ara' : 'Arama aç';
   for (const button of [call.mic[0], call.camera[0], call.share, call.tune, call.exit[0]]) button.hidden = !joined;
   return bar;
 }

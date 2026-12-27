@@ -1,5 +1,11 @@
 'use strict';
 
+/** Zamanı gelmiş iş sayısı Planlama sekmesinde yazar. */
+function dueBadge(tab, count) {
+  tab.querySelector('.count')?.remove();
+  if (count) tab.append(el('b', { className: 'count', textContent: count, title: `${count} işin zamanı geldi` }));
+}
+
 // Bütün metin textContent ile yazılır; karşı taraftan gelen hiçbir şey HTML olarak yorumlanmaz.
 function el(tag, props = {}, ...children) {
   const { on, ...rest } = props;
@@ -55,9 +61,40 @@ function micMark(muted) {
   return svg;
 }
 
+/** Uygulamada seçilen tema sisteminkinden farklı olabilir; `null` sisteme uyar. */
+function paintTheme(dark) {
+  const root = document.documentElement;
+  root.style.colorScheme = dark === null ? '' : dark ? 'dark' : 'light';
+  for (const sheet of document.styleSheets)
+    for (const rule of sheet.cssRules)
+      if (rule instanceof CSSMediaRule && (rule.themed ??= rule.conditionText.includes('prefers-color-scheme') && rule.conditionText))
+        rule.media.mediaText = dark === null ? rule.themed : dark ? 'all' : 'not all';
+  root.dispatchEvent(new Event('themechange'));
+}
+
 /** Aynı düğüm yerinde kalır; yeniden eklenseydi klavye odağı kaybolurdu. */
 function mount(slot, node) {
   if (slot.firstChild !== node || slot.childNodes.length > 1) slot.replaceChildren(node);
 }
 
 const message = (e) => e?.message ?? String(e);
+
+/** Üç nota, iki kez: odak sesi yükselir, mola sesi alçalır. */
+async function chimes(host, focus) {
+  // Linux paketindeki pencere motoru ses çalamaz; orada sesi uygulamanın kendisi çalar.
+  if (await host.chime?.(focus).catch(() => false)) return;
+  try {
+    const audio = chimes.audio ??= new AudioContext();
+    audio.resume();
+    const notes = focus ? [523, 659, 784] : [784, 659, 523];
+    [...notes, ...notes].forEach((hz, i) => {
+      const tone = audio.createOscillator(), gain = audio.createGain(), at = audio.currentTime + i * 0.2 + (i > 2 ? 0.4 : 0);
+      tone.frequency.value = hz;
+      gain.gain.setValueAtTime(0.25, at);
+      gain.gain.exponentialRampToValueAtTime(0.001, at + 0.5);
+      tone.connect(gain).connect(audio.destination);
+      tone.start(at);
+      tone.stop(at + 0.5);
+    });
+  } catch { /* Ses çalınamazsa ekran ve bildirim yeter. */ }
+}

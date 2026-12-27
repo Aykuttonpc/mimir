@@ -72,7 +72,7 @@ impl Desk {
             "leave" => self.engine.leave(),
             "mute" => self.engine.set_muted(on("muted")),
             "camera" => self.engine.set_camera(on("on"), text("device")),
-            "share" => self.engine.share_screen(text("source")),
+            "share" => self.engine.share_screen(text("source"), on("sound")),
             "stopShare" => self.engine.stop_screen(),
             "show" => {
                 let showing = serde_json::from_value::<Showing>(args["showing"].clone())

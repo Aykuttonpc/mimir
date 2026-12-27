@@ -4,6 +4,8 @@ import WebKit
 struct RoomTarget: Hashable {
     let id: String
     let title: String
+    /// Planlama sekmesiyle açılır.
+    var plan = false
 
     /// Odasız açılış: sayfa yalnızca Mimir'in Hikâyesi'ni gösterir.
     static let story = RoomTarget(id: "", title: "Mimir’in Hikâyesi")
@@ -25,6 +27,8 @@ final class RoomHost: NSObject {
     private var lastSpeaking = ""
     /// Hikâye sayfanın içinden kapatıldı.
     fileprivate var closeStory: (() -> Void)?
+    /// Sayfadaki Sohbet sekmesi.
+    fileprivate var openChat: (() -> Void)?
 
     func bind(core: Core, userId: String) {
         if self.userId != userId { close() }
@@ -96,7 +100,9 @@ final class RoomHost: NSObject {
 
     private func show(_ target: RoomTarget) {
         if target == .story { return run("Phone.story(\(Self.json(["id": userId])))") }
-        run("Phone.open(\(Self.json(["me": ["id": userId], "id": target.id, "title": target.title])))")
+        let options = Self.json(["me": ["id": userId], "id": target.id, "title": target.title,
+                                 "view": target.plan ? "plan" : "room"])
+        run("Phone.open(\(options))")
     }
 
     private func run(_ script: String) {
@@ -165,6 +171,8 @@ extension RoomHost: WKScriptMessageHandler {
             queue = []
         case "closeStory":
             if target == .story { closeStory?() }
+        case "openChat":
+            openChat?()
         case "openCall":
             guard let id = args["conversationId"] as? String else { return }
             GroupCalls.shared.open(id, title: args["title"] as? String ?? "")
@@ -230,6 +238,7 @@ private struct RoomPage: UIViewRepresentable {
 
 struct RoomView: View {
     let target: RoomTarget
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         RoomPage(target: target)
@@ -238,6 +247,8 @@ struct RoomView: View {
             .navigationTitle(target.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .tabBar)
+            .onAppear { RoomHost.shared.openChat = { dismiss() } }
+            .onDisappear { RoomHost.shared.openChat = nil }
     }
 }
 

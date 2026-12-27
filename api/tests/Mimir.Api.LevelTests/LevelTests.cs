@@ -295,7 +295,7 @@ public partial class LevelTests(TestServer server)
         string[] old = ["conversationId", "phase", "round", "roundsPerSet", "stopAfterRound", "secondsLeft", "phaseSeconds", "paused",
             "focusMinutes", "shortBreakMinutes", "longBreakMinutes", "canManage", "isAdmin", "seated", "seats", "race", "groupSeconds",
             "weeklyGoalMinutes", "champion", "plan", "feed", "members"];
-        Equal(string.Join(",", old.Append("levels").Append("lessons")), string.Join(",", state.EnumerateObject().Select(p => p.Name)), "alanlar");
+        Equal(string.Join(",", old.Concat(["levels", "lessons", "askGoal", "goalCardId", "dueCards"])), string.Join(",", state.EnumerateObject().Select(p => p.Name)), "alanlar");
         Equal(1, Mine(state).GetProperty("level").GetInt32(), "yeni kullanıcı");
     }
 

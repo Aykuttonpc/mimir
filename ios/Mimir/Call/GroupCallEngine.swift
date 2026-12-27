@@ -145,6 +145,7 @@ final class GroupCallEngine: ObservableObject {
 
     func setCamera(_ on: Bool) { round?.handle(.setCamera(on)) }
     func setScreen(_ on: Bool) { round?.handle(.setScreen(on)) }
+    func settled() { round?.handle(.settled) }
     func networkChanged() { round?.handle(.networkChanged) }
     func roster(_ participants: [Participant]) { round?.handle(.roster(participants)) }
 
@@ -320,6 +321,7 @@ final class GroupCallEngine: ObservableObject {
                 Task { if !engine.state.ended, engine.round == nil { await engine.enter(again: true) } }
             case .replaced: engine.finish("Aramaya başka bir cihazından girdin, burada kapandı.")
             case .end: engine.finish("Bağlantı uzun süre gelmedi, arama kapandı.")
+            case .hungUp: engine.finish(nil)
             case .changed: publish()
             }
         }

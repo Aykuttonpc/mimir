@@ -313,6 +313,17 @@ class GroupCallEngineTest {
     }
 
     @Test
+    fun `biten birebir arama yeniden katilip karsiyi caldirmaz`() = runTest {
+        val engine = joined(CallAction.HungUp)
+        engine.settled()
+        advanceTimeBy(60_000)
+        assertEquals(1, cores.last().events.count { it == CallEvent.Settled })
+        assertTrue(engine.state.value.ended && media.closed)
+        assertEquals("Arama bitti.", engine.state.value.reason)
+        assertEquals(1, server.calls.count { it.startsWith("join") })
+    }
+
+    @Test
     fun `telefon gorusmesi secilen sessizligi bozmaz`() = runTest {
         val engine = joined()
         engine.setHeld(true)

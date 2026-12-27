@@ -13,7 +13,7 @@ use libwebrtc::peer_connection_factory::native::PeerConnectionFactoryExt;
 use libwebrtc::peer_connection_factory::PeerConnectionFactory;
 use mimir_call::frame::{Frame, Raw};
 use mimir_call::media::{
-    Audio, Choice, Device, DeviceList, Devices, Guard, Shareable, Sink, Sources,
+    Audio, Choice, Device, DeviceList, Devices, Guard, Shareable, Sink, SoundSink, Sources,
 };
 use mimir_call::{Engine, Kind, LinkReport};
 use serde_json::Value;
@@ -26,6 +26,8 @@ pub struct Synthetic {
     pub microphones: Arc<AtomicUsize>,
     pub cameras: Arc<AtomicUsize>,
     pub screens: Arc<AtomicUsize>,
+    pub sounds: Arc<AtomicUsize>,
+    pub soundless: bool,
     /// Karanlık odadaki kamera gibi kumlu görüntü: sıkıştırması zor.
     pub grainy: bool,
     /// Aygıt sökülmüş gibi davranır.
@@ -42,6 +44,8 @@ impl Synthetic {
             microphones: Arc::default(),
             cameras: Arc::default(),
             screens: Arc::default(),
+            sounds: Arc::default(),
+            soundless: false,
             grainy: false,
             broken: Arc::default(),
             audio_problem: None,
@@ -177,6 +181,20 @@ impl Devices for Synthetic {
 
     fn start_screen(&self, _: Option<String>, sink: Sink) -> Result<Guard, String> {
         Ok(self.video(&self.screens, self.screen, sink))
+    }
+
+    fn start_sound(&self, sink: SoundSink) -> Result<Guard, String> {
+        if self.soundless {
+            return Err("sınama".to_owned());
+        }
+        Ok(run(&self.sounds, Duration::from_millis(10), move |step| {
+            let tone = |i: usize| {
+                let at = (step as usize * 480 + i / 2) as f64 / 48_000.0;
+                (at * 660.0 * std::f64::consts::TAU).sin() * 9000.0
+            };
+            sink.push(&(0..SoundSink::CHUNK).map(|i| tone(i) as i16).collect::<Vec<_>>());
+            true
+        }))
     }
 
     fn list(&self) -> DeviceList {

@@ -15,8 +15,17 @@ fn env(name: &str) -> String {
 fn device(username: &str) -> (Client, Arc<Store>) {
     let store = Arc::new(Store::in_memory([7; 32]).unwrap());
     let client = Client::new(&env("MIMIR_TEST_URL"), store.clone()).unwrap();
-    client.login(username, &env("MIMIR_TEST_PASSWORD")).unwrap();
-    (client, store)
+    // Giriş uçları dakikada on denemeyle sınırlı.
+    for _ in 0..8 {
+        match client.login(username, &env("MIMIR_TEST_PASSWORD")) {
+            Err(Error::Refused(429, _)) => std::thread::sleep(Duration::from_secs(10)),
+            other => {
+                other.unwrap();
+                return (client, store);
+            }
+        }
+    }
+    panic!("{username} giriş yapamadı");
 }
 
 /// Sınamalar arası paylaşılan oturum: giriş uçları dakikada on denemeyle sınırlı.
@@ -56,7 +65,8 @@ fn raw(client: &Client, method: &str, path: &str, body: Value) -> (u16, Value) {
     (status, serde_json::from_str(&text).unwrap_or(Value::Null))
 }
 
-/// Tek akış: adımlar birbirinin bıraktığı durumu kullanır.
+/// Tek akış: adımlar birbirinin bıraktığı durumu kullanır. Hesaplarda başka cihaz
+/// olmamalı; sınamalar ada göre sıralandığı için adı ilk sırada kalmalı.
 #[test]
 #[ignore = "çalışan bir sunucu ister"]
 fn birebir_mesajlasma() {
@@ -500,6 +510,51 @@ fn grup_aramasi() {
 
 #[test]
 #[ignore = "çalışan bir sunucu ister"]
+fn cagri_calar_ve_biter() {
+    use mimir_client::background::{run, Update};
+    let ayse = shared("ayse");
+    let burak = shared("burak");
+    let chat = ayse.open_direct(&id(&burak)).unwrap();
+    let (first, second) = ("33333333-3333-4333-8333-333333333333", "44444444-4444-4444-8444-444444444444");
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let (tx, rx) = std::sync::mpsc::channel();
+    let worker = {
+        let (burak, stop) = (burak.clone(), stop.clone());
+        std::thread::spawn(move || run(&burak, &stop, move |u| drop(tx.send(u))))
+    };
+    let wait = |want: &dyn Fn(&Update) -> bool| loop {
+        let update = rx.recv_timeout(Duration::from_secs(20)).expect("beklenen haber gelmedi");
+        if want(&update) {
+            return;
+        }
+    };
+    let rings = |u: &Update| matches!(u, Update::Ringing { calls } if calls[0]["conversationId"] == chat.as_str());
+    let settled = |u: &Update, why: &str| {
+        matches!(u, Update::Settled { conversation_id, reason } if *conversation_id == chat && reason == why)
+    };
+    wait(&|u| *u == Update::Online);
+
+    ayse.join_call(&chat, first).unwrap();
+    wait(&|u| matches!(u, Update::Ringing { calls } if !calls.is_empty()) && rings(u));
+    burak.decline_call(&chat).unwrap();
+    wait(&|u| settled(u, "declined"));
+    assert!(burak.ringing_calls().unwrap().is_empty());
+    let refused = ayse.beat_call(&chat, first, false, false, false);
+    assert!(matches!(&refused, Err(Error::Refused(404, code)) if code == "ended"), "{refused:?}");
+
+    ayse.join_call(&chat, second).unwrap();
+    wait(&|u| matches!(u, Update::Ringing { calls } if !calls.is_empty()) && rings(u));
+    burak.join_call(&chat, first.replace('3', "5").as_str()).unwrap();
+    wait(&|u| settled(u, "answered"));
+    ayse.leave_call(&chat, second).unwrap();
+    wait(&|u| settled(u, "ended"));
+    stop.store(true, Ordering::Relaxed);
+    worker.join().unwrap();
+}
+
+#[test]
+#[ignore = "çalışan bir sunucu ister"]
 fn duz_grup_calismayi_surdurur() {
     let ayse = shared("ayse");
     let burak = shared("burak");
@@ -548,7 +603,10 @@ fn grup_yonetimi() {
     let ayse = shared("ayse");
     let burak = shared("burak");
     let cem = shared("cem");
-    ayse.start().unwrap();
+    // Anahtar paketi açılışta yayınlanır; paketsiz cihaz gruba eklenemez.
+    for client in [&ayse, &burak, &cem] {
+        client.start().unwrap();
+    }
     let has = |c: &Client, group: &str| {
         c.refresh_conversations().unwrap();
         c.conversations().unwrap().iter().any(|v| v.id == group)
@@ -607,9 +665,20 @@ fn grup_yonetimi() {
     // Parola değişince bu cihaz yeniden parola sormadan çalışmayı sürdürür
     let old = env("MIMIR_TEST_PASSWORD");
     assert!(cem.change_password("yanlis-parola", "yeni-parola-1").is_err());
-    cem.change_password(&old, "yeni-parola-1").unwrap();
+    // Parola değişimi yeniden giriş yapar; giriş sınırı dolmuşsa beklenir.
+    let change = |from: &str, to: &str| {
+        let refused = |r: &mimir_client::Result<()>| matches!(r, Err(Error::Refused(429, _)));
+        let mut outcome = cem.change_password(from, to);
+        for _ in 0..7 {
+            if !refused(&outcome) { break }
+            std::thread::sleep(Duration::from_secs(10));
+            outcome = cem.change_password(from, to);
+        }
+        outcome.unwrap();
+    };
+    change(&old, "yeni-parola-1");
     cem.refresh_conversations().unwrap();
-    cem.change_password("yeni-parola-1", &old).unwrap();
+    change("yeni-parola-1", &old);
     cem.refresh_conversations().unwrap();
 }
 
@@ -642,4 +711,127 @@ fn profil_fotografi() {
     assert!(ayse.set_avatar("AAAA").is_err());
     ayse.remove_avatar().unwrap();
     assert!(seen(true).is_none() && seen(false).is_none());
+}
+
+#[test]
+#[ignore = "çalışan bir sunucu ister"]
+fn pomodoro_panosu() {
+    let ayse = shared("ayse");
+    let burak = shared("burak");
+    let room = ayse.create_group("Pano", &[id(&burak)], true).unwrap();
+    let card = |board: &Value, title: &str| {
+        board["cards"].as_array().unwrap().iter().find(|c| c["title"] == title).unwrap_or_else(|| panic!("{title} panoda yok")).clone()
+    };
+
+    let board = ayse
+        .room(&room, "addCard", json!({ "title": "Türev", "state": "Todo", "priority": 1, "assigneeId": id(&ayse), "dueOn": "2020-01-01" }))
+        .unwrap();
+    let turev = card(&board, "Türev")["id"].clone();
+    assert_eq!(card(&burak.room(&room, "board", Value::Null).unwrap(), "Türev")["dueOn"], "2020-01-01", "kartı grup görür");
+    assert_eq!(ayse.room(&room, "state", Value::Null).unwrap()["dueCards"], 1);
+
+    ayse.room(&room, "join", Value::Null).unwrap();
+    assert_eq!(ayse.room(&room, "start", Value::Null).unwrap()["askGoal"], true);
+    let chosen = ayse.room(&room, "goal", json!({ "cardId": turev })).unwrap();
+    assert_eq!((&chosen["askGoal"], &chosen["goalCardId"]), (&json!(false), &turev));
+    assert_eq!(card(&burak.room(&room, "board", Value::Null).unwrap(), "Türev")["state"], "Doing");
+
+    let board = burak.room(&room, "editCard", json!({ "cardId": turev, "title": "Türev 20 soru", "state": "Doing", "priority": 2 })).unwrap();
+    assert!(card(&board, "Türev 20 soru")["dueOn"].is_null(), "tarih kaldırılabilir");
+    let board = burak.room(&room, "moveCard", json!({ "cardId": turev, "state": "Done" })).unwrap();
+    assert_eq!(card(&board, "Türev 20 soru")["state"], "Done");
+
+    let book = burak.room(&room, "logbook", Value::Null).unwrap();
+    let people = book["sessions"][0]["people"].as_array().unwrap();
+    assert_eq!((people.len(), &people[0]["username"]), (1, &json!("ayse")), "defterde yalnızca odada kalan yazar");
+
+    assert!(burak.room(&room, "deleteCard", json!({ "cardId": turev })).is_err(), "başkasının kartı silinmez");
+    assert!(ayse.room(&room, "deleteCard", json!({ "cardId": turev })).unwrap()["cards"].as_array().unwrap().is_empty());
+}
+
+#[test]
+#[ignore = "çalışan bir sunucu ister"]
+fn arkadaslik_kodu_ve_anahtari() {
+    use mimir_client::background::{run, Update};
+    let sema = shared("sema");
+    let sinan = shared("sinan");
+    let friends = |a: &Client, b: &Client| a.friends().unwrap().iter().any(|f| f.user_id == id(b));
+    sema.remove_friend(&id(&sinan)).unwrap();
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let (tx, rx) = std::sync::mpsc::channel();
+    let worker = {
+        let (sema, stop) = (sema.clone(), stop.clone());
+        std::thread::spawn(move || run(&sema, &stop, move |u| drop(tx.send(u))))
+    };
+    let wait = |want: Update| while rx.recv_timeout(Duration::from_secs(20)).expect("beklenen haber gelmedi") != want {};
+    wait(Update::Online);
+
+    // Bağlantı istek bırakır, QR hemen arkadaş yapar; ikisi de tek kullanımlıktır.
+    let link = sema.create_friend_code(false).unwrap();
+    assert!(link.qr.is_empty() && link.expires_at_ms > 0);
+    sinan.add_friend(&link.url).unwrap();
+    wait(Update::FriendCode { username: "sinan".into(), friends: false });
+    let outgoing = sinan.friend_requests().unwrap();
+    assert!(outgoing.iter().any(|r| r.other_username == "sema" && r.direction == "Outgoing"));
+    let qr = sema.create_friend_code(true).unwrap();
+    assert!(qr.qr.len() >= 21 && qr.qr.iter().all(|row| row.len() == qr.qr.len()));
+    sinan.add_friend(&qr.url).unwrap();
+    wait(Update::FriendCode { username: "sinan".into(), friends: true });
+    assert!(friends(&sema, &sinan) && friends(&sinan, &sema));
+    assert!(sinan.add_friend(&qr.url).is_err());
+
+    // Yazıyor haberi açık bağlantıdan gider; yalnızca son hâl kalır.
+    let chat = sema.open_direct(&id(&sinan)).unwrap();
+    let heard = {
+        let (base, token) = (sinan.base().to_owned(), sinan.access_token().unwrap());
+        let (tx, heard) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            listen(&base, &token, |event| match event {
+                Event::Connected => tx.send(Value::Null).is_ok(),
+                Event::Server(name, value) if name == "Typing" => tx.send(value).is_ok() && false,
+                _ => true,
+            })
+        });
+        heard
+    };
+    heard.recv_timeout(Duration::from_secs(20)).unwrap();
+    sema.typing(&chat, true);
+    let event = heard.recv_timeout(Duration::from_secs(5)).expect("yazıyor haberi gelmedi");
+    assert_eq!((&event["conversationId"], &event["isTyping"]), (&json!(chat), &json!(true)));
+    stop.store(true, Ordering::Relaxed);
+    worker.join().unwrap();
+
+    let old = sema.me().unwrap().friend_key;
+    let key = sema.regenerate_friend_key().unwrap();
+    assert!(old.as_ref() != Some(&key));
+    assert_eq!(sema.account().unwrap().friend_key.as_ref(), Some(&key), "yeni anahtar saklanmadı");
+    assert_eq!(sema.profile().unwrap().friend_key, Some(key));
+}
+
+#[test]
+#[ignore = "çalışan bir sunucu ister"]
+fn son_gorulme_paylasilir_ya_da_gizlenir() {
+    let sema = shared("sema");
+    let sinan = shared("sinan");
+    let seen = || sinan.friends().unwrap().into_iter().find(|f| f.user_id == id(&sema)).unwrap();
+    let visit = || {
+        let mut connected = false;
+        listen(sema.base(), &sema.access_token().unwrap(), |event| {
+            connected |= event == Event::Connected;
+            !connected
+        })
+        .unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+    };
+    sema.set_privacy(Some(true), None).unwrap();
+    visit();
+    assert!(seen().last_seen_at_ms.is_some_and(|ms| ms > 0));
+
+    sema.set_privacy(Some(false), None).unwrap();
+    let profile = sema.profile().unwrap();
+    assert!(!profile.share_last_seen && profile.share_read_receipts, "yalnızca verilen ayar değişmeli");
+    visit();
+    assert_eq!(seen().last_seen_at_ms, None);
+    sema.set_privacy(Some(true), None).unwrap();
 }

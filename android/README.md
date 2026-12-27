@@ -35,7 +35,7 @@ graph TB
     VM --> Apis[Apis factory<br/>Mimir/Admin/Friends/Messaging/Push/Call]
     Apis --> Ktor[Ktor HTTP client<br/>OkHttp + JWT bearer]
     UI --> Realtime[RealtimeClient<br/>SignalR Java client]
-    UI --> Call[CallManager + CallSession<br/>WebRTC peer + signaling adapter]
+    UI --> Call[GroupCalls + CallRing<br/>birebir ve grup araması]
     Call --> WebRTC[org.webrtc<br/>PeerConnectionFactory]
     Realtime -.->|hub/dm| Backend[mimir-api]
     Ktor -.->|/api/*| Backend

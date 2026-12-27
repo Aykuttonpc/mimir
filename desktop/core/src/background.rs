@@ -6,7 +6,7 @@ use std::time::Duration;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::realtime::{listen, Event};
+use crate::realtime::{talk, Event};
 use crate::{Client, Error};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -24,6 +24,11 @@ pub enum Update {
     /// Yerel kayıt değişti; arayüz listeyi yeniden okur.
     Changed { received: u32, blocked: Vec<String> },
     Friends,
+    /// Biri açık sohbette yazıyor ya da durdu.
+    #[serde(rename_all = "camelCase")]
+    Typing { conversation_id: String, user_id: String, typing: bool },
+    /// Ürettiğin QR ya da bağlantı kullanıldı. `friends`: arkadaş oldunuz; değilse istek onayını bekliyor.
+    FriendCode { username: String, friends: bool },
     /// Pomodoro odası değişti; açık ekran durumu yeniden okur.
     #[serde(rename_all = "camelCase")]
     Room { conversation_id: String },
@@ -33,6 +38,11 @@ pub enum Update {
     Cheer { cheer: Value },
     /// Aramadakilerin güncel listesi.
     Call { state: Value },
+    /// Bu hesabı şu anda çaldıran birebir aramaların tamamı; boşsa zil susar.
+    Ringing { calls: Vec<Value> },
+    /// Birebir arama yanıtlandı ya da kapandı. `reason`: answered, declined, missed, cancelled, ended.
+    #[serde(rename_all = "camelCase")]
+    Settled { conversation_id: String, reason: String },
     /// Çözülmüş bağlantı bilgisi.
     Signal { signal: Value },
 }
@@ -104,7 +114,7 @@ fn session(client: &Client, stop: &AtomicBool, on_update: &impl Fn(Update), conn
     let token = client.access_token()?;
     let user = client.me().map(|m| m.id);
     let mut failure = None;
-    let outcome = listen(client.base(), &token, |event| {
+    let outcome = talk(client.base(), &token, || client.outgoing(), |event| {
         // Bu arada çıkıp başka hesapla girilmişse bağlantı eskisine aittir.
         if stop.load(Ordering::Relaxed) || !client.signed_in() || client.me().map(|m| m.id) != user {
             return false;
@@ -113,7 +123,13 @@ fn session(client: &Client, stop: &AtomicBool, on_update: &impl Fn(Update), conn
             // Bağlanmadan önce gelenler için de bir kez çekilir; arada boşluk kalmaz.
             Event::Connected => {
                 *connected = true;
+                // Kopukken yazılanın haberi bayattır.
+                client.outgoing();
                 on_update(Update::Online);
+                // Kopukken başlayan arama çalsın, biten sussun.
+                if let Ok(calls) = client.ringing_calls() {
+                    on_update(Update::Ringing { calls });
+                }
                 devices(client, on_update)
             }
             Event::Idle => Ok(()),
@@ -124,6 +140,19 @@ fn session(client: &Client, stop: &AtomicBool, on_update: &impl Fn(Update), conn
                 }
                 "DevicesChanged" => devices(client, on_update),
                 "PresenceChanged" => {
+                    on_update(Update::Friends);
+                    Ok(())
+                }
+                "Typing" => {
+                    on_update(Update::Typing {
+                        conversation_id: text(&value, "conversationId"),
+                        user_id: text(&value, "fromUserId"),
+                        typing: value["isTyping"] == true,
+                    });
+                    Ok(())
+                }
+                "FriendCodeRedeemed" => {
+                    on_update(Update::FriendCode { username: text(&value, "username"), friends: value["status"] == "Friends" });
                     on_update(Update::Friends);
                     Ok(())
                 }
@@ -141,6 +170,15 @@ fn session(client: &Client, stop: &AtomicBool, on_update: &impl Fn(Update), conn
                 }
                 "GroupCallChanged" => {
                     on_update(Update::Call { state: value });
+                    Ok(())
+                }
+                "CallRinging" => {
+                    let calls = client.ringing_calls().unwrap_or_else(|_| vec![value]);
+                    on_update(Update::Ringing { calls });
+                    Ok(())
+                }
+                "CallSettled" => {
+                    on_update(Update::Settled { conversation_id: text(&value, "conversationId"), reason: text(&value, "reason") });
                     Ok(())
                 }
                 "GroupCallSignal" => {
@@ -177,7 +215,7 @@ fn notice(client: &Client, value: &Value) -> Update {
             let _ = client.room(&conversation_id, "state", Value::Null);
             0
         }
-        "plan" | "call" => 0,
+        "plan" | "call" | "due" => 0,
         _ => client.take_held(&conversation_id),
     };
     Update::Notice { conversation_id, kind, title: text(value, "title"), text: text(value, "text"), held }

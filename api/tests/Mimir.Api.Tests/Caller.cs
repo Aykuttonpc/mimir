@@ -177,6 +177,9 @@ public sealed class Caller : IDisposable
 
     public Task<Reply> JoinAsync() => SendAsync(HttpMethod.Post, Call(Session));
     public Task<Reply> LeaveAsync(Guid? session = null) => SendAsync(HttpMethod.Delete, Call(session ?? Session));
+    public Task<Reply> DeclineAsync() => SendAsync(HttpMethod.Post, $"api/groups/{Group}/call/decline");
+    public Task<Reply> UnfriendAsync(Guid friend) => SendAsync(HttpMethod.Delete, $"api/friends/{friend}");
+    public async Task<JsonArray> RingingAsync() => (await SendAsync(HttpMethod.Get, "api/call/ringing")).Body!.AsArray();
     public Task<Reply> StateAsync() => SendAsync(HttpMethod.Get, $"api/groups/{Group}/call");
     public Task<Reply> BeatAsync(bool muted = false, bool camera = false, bool screen = false) =>
         SendAsync(HttpMethod.Put, Call(Session), new { muted, camera, screen });

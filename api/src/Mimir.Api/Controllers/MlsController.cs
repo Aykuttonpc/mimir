@@ -166,7 +166,13 @@ public class MlsController : ControllerBase
                 _db.MlsMembers.Any(m => m.ConversationId == g.ConversationId && m.DeviceId == device.Id && !m.Rejoining),
                 _db.MlsMembers.Any(m => m.ConversationId == g.ConversationId && (m.DeviceId == null ||
                     !_db.ConversationMembers.Any(c =>
-                        c.ConversationId == g.ConversationId && c.UserId == m.UserId && c.LeftAt == null)))))
+                        c.ConversationId == g.ConversationId && c.UserId == m.UserId && c.LeftAt == null))),
+                _db.CryptoDevices.Any(d => d.Signature != null &&
+                    _db.ConversationMembers.Any(c =>
+                        c.ConversationId == g.ConversationId && c.UserId == d.UserId && c.LeftAt == null) &&
+                    _db.MlsKeyPackages.Any(p => p.DeviceId == d.Id) &&
+                    !_db.MlsMembers.Any(m =>
+                        m.ConversationId == g.ConversationId && m.DeviceId == d.Id && !m.Rejoining))))
             .ToListAsync(ct));
     }
 

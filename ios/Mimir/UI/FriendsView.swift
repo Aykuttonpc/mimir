@@ -2,12 +2,17 @@ import SwiftUI
 
 struct FriendsView: View {
     @EnvironmentObject private var session: Session
-    @State private var friends: [Friend] = []
     @State private var requests: [FriendRequest] = []
     @State private var friendKey = ""
     @State private var error: String?
     @State private var openChat: OpenChat?
     @State private var leaving: Friend?
+    @State private var makesCode = false
+    @State private var asksNewKey = false
+    /// Yenilenmiş anahtar; oturumdaki eskisinin yerini tutar.
+    @State private var freshKey: String?
+
+    private var friends: [Friend] { session.friends }
 
     private struct OpenChat: Hashable {
         let conversationId: String
@@ -28,10 +33,12 @@ struct FriendsView: View {
                         Button("Gönder") { Task { await sendRequest() } }
                             .disabled(friendKey.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
-                    if let mine = session.me?.friendKey {
+                    Button("QR ya da bağlantı oluştur", systemImage: "qrcode") { makesCode = true }
+                    if let mine = freshKey ?? session.me?.friendKey {
                         LabeledContent("Benim anahtarım") {
                             Text(mine).font(.body.monospaced()).textSelection(.enabled)
                         }
+                        Button("Anahtarı yenile") { asksNewKey = true }
                     }
                 }
 
@@ -51,6 +58,13 @@ struct FriendsView: View {
                     }
                 }
 
+                let outgoing = requests.filter { !$0.isIncoming }
+                if !outgoing.isEmpty {
+                    Section("Gönderdiğin istekler") {
+                        ForEach(outgoing) { LabeledContent($0.otherUsername, value: "Onayını bekliyor") }
+                    }
+                }
+
                 Section("Arkadaşlar") {
                     if friends.isEmpty {
                         Text("Henüz arkadaş yok").foregroundStyle(.secondary)
@@ -66,7 +80,12 @@ struct FriendsView: View {
                                             .fill(friend.isOnline ? Color.green : Color.gray)
                                             .frame(width: 11, height: 11)
                                     }
-                                Text(friend.username).foregroundStyle(.primary)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(friend.username).foregroundStyle(.primary)
+                                    if let presence = friend.presence {
+                                        Text(presence).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
                             }
                         }
                         .swipeActions {
@@ -87,6 +106,11 @@ struct FriendsView: View {
             } message: { friend in
                 Text("\(friend.username) listenden çıkar. Var olan sohbetiniz durur.")
             }
+            .sheet(isPresented: $makesCode, onDismiss: { Task { await load() } }) { FriendCodeView() }
+            .confirmationDialog("Eski anahtarı bilen kimse artık seni ekleyemez. Arkadaşların ve bekleyen istekler değişmez.",
+                                isPresented: $asksNewKey, titleVisibility: .visible) {
+                Button("Yenile", role: .destructive) { Task { await renewKey() } }
+            }
             .refreshable { await load() }
             .task(id: session.revision) { await load() }
         }
@@ -94,10 +118,20 @@ struct FriendsView: View {
 
     private func load() async {
         do {
-            friends = try await session.core.call("friends")
+            try await session.loadFriends()
             requests = try await session.core.call("friendRequests")
+            let profile: Profile = try await session.core.call("profile")
+            freshKey = profile.friendKey
             error = nil
         } catch is CancellationError {
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func renewKey() async {
+        do {
+            freshKey = try await session.core.call("regenerateFriendKey")
         } catch {
             self.error = error.localizedDescription
         }

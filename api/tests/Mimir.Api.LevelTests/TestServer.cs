@@ -106,6 +106,9 @@ public sealed class TestServer : IObserver<DiagnosticListener>, IObserver<KeyVal
     public Task<HttpResponseMessage> PostAsync(string path, object body) => _http.PostAsJsonAsync(path, body);
     public Task<HttpResponseMessage> GetAsync(string path) => _http.GetAsync(path);
 
+    /// <summary> Kişiye giden postalarda metnin kaç kez geçtiği. </summary>
+    public int Mails(string username, string text) => Regex.Count(_log.Text, $@"Merhaba {username},(?:(?!Merhaba ).)*?{Regex.Escape(text)}", RegexOptions.Singleline);
+
     /// <summary> Kişiye giden son şifre yenileme kodu. </summary>
     public string? LastCode(string username)
     {

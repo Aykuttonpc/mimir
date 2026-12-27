@@ -2,13 +2,8 @@ package com.aykutcincik.mimir.push
 
 import android.util.Log
 import com.aykutcincik.mimir.Apis
-import com.aykutcincik.mimir.call.CallCrypto
-import com.aykutcincik.mimir.call.CallManager
-import com.aykutcincik.mimir.call.webrtc.session.CallSession
-import com.aykutcincik.mimir.crypto.E2ee
-import com.aykutcincik.mimir.crypto.E2eeException
+import com.aykutcincik.mimir.call.CallRing
 import com.aykutcincik.mimir.crypto.MessageBox
-import com.aykutcincik.mimir.crypto.NeedsApprovalException
 import com.aykutcincik.mimir.data.ApiResult
 import com.aykutcincik.mimir.data.TokenKeeper
 import com.google.firebase.messaging.FirebaseMessagingService
@@ -40,32 +35,11 @@ class MimirFcmService : FirebaseMessagingService() {
         }
     }
 
-    // Push kimin aradığını söylemez; şifreli teklif sunucudan alınıp cihazda açılır.
+    // Push kimin aradığını söylemez; çalan aramalar sunucudan sorulur.
     private suspend fun receiveCall() {
         val ctx = applicationContext
         val saved = (TokenKeeper.current(ctx) as? ApiResult.Success)?.value ?: return
-        if (!E2ee.attach(ctx, saved.accessToken, saved.userId)) return
-        val offer = (Apis.call(saved.accessToken).pendingOffer() as? ApiResult.Success)?.value ?: return
-        val sdp = try {
-            CallCrypto.openOffer(offer.callerId, offer.sdpOffer)
-        } catch (e: NeedsApprovalException) {
-            Notifications.showNewMessage(
-                ctx, "", offer.callerUsername, "Seni aradı; güvenlik kodu değiştiği için arama engellendi.",
-            )
-            return
-        } catch (e: E2eeException) {
-            Log.w(TAG, "arama teklifi açılamadı: ${e.message}")
-            return
-        }
-        if (sdp != null) CallManager.injectIncomingOffer(offer.callerId, offer.callerUsername, sdp)
-
-        // Teklifi açık bağlantı bizden önce açmış olabilir; o zaman oturum zaten çalıyordur.
-        val state = CallManager.state.value
-        val ringing = (state as? CallSession.State.Incoming)?.peerId == offer.callerId
-        val idle = state is CallSession.State.Idle || state is CallSession.State.Ended
-        if (!MessageBox.foreground.value && (ringing || (sdp != null && idle))) {
-            Notifications.showIncomingCall(ctx, offer.callerId, offer.callerUsername)
-        }
+        CallRing.wake(ctx, saved)
     }
 
     private suspend fun receiveNotice() {

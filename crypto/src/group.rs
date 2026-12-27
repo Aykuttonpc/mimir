@@ -325,6 +325,8 @@ struct Inner {
     creating: BTreeMap<String, Group>,
     revision: u64,
     dirty: BTreeMap<String, u64>,
+    /// Son daveti gönderen, rehberde bulunamadıysa; akış onu sunucudan sorup aynı doğrulamayı yineler.
+    unknown_inviter: Option<String>,
 }
 
 #[derive(uniffi::Object)]
@@ -795,7 +797,10 @@ impl GroupMachine {
         match status(&identity, &sender) {
             LeafStatus::Trusted => {}
             LeafStatus::Waiting => return Err(GroupError::UntrustedDevice),
-            LeafStatus::Gone | LeafStatus::Unknown => return Err(GroupError::UnknownDevice),
+            LeafStatus::Gone | LeafStatus::Unknown => {
+                inner.unknown_inviter = Some(sender.device.user_id);
+                return Err(GroupError::UnknownDevice);
+            }
         }
         // Var olan grubu ancak o grubun bir üyesi baştan kurabilir.
         if current.as_ref().is_some_and(|g| !g.head.users.contains(&sender.device.user_id)) {
@@ -862,6 +867,10 @@ impl GroupMachine {
             group.head.rejoining = true;
             inner.touch(false, &id);
         }
+    }
+
+    pub fn is_rejoining(&self, conversation_id: String) -> bool {
+        self.lock().groups.get(&normalize(&conversation_id)).is_some_and(|g| g.head.rejoining)
     }
 
     /// Sohbet kapandı ya da kullanıcı ayrıldı; anahtarlar silinir, şifreli olduğu unutulmaz.
@@ -1068,6 +1077,10 @@ impl GroupMachine {
         inner.creating.insert(id.clone(), group);
         inner.touch(true, &id);
         Ok(out)
+    }
+
+    pub(crate) fn take_unknown_inviter(&self) -> Option<String> {
+        self.lock().unknown_inviter.take()
     }
 
     pub(crate) fn invited(&self, conversation: &str) -> BTreeSet<String> {

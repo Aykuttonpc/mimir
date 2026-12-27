@@ -63,7 +63,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -83,10 +84,12 @@ import com.aykutcincik.mimir.realtime.RealtimeClient
 import com.aykutcincik.mimir.ui.components.MimirAvatar
 import com.aykutcincik.mimir.ui.components.SecurityBanner
 import com.aykutcincik.mimir.ui.components.mimirFieldColors
+import com.aykutcincik.mimir.util.PresenceFormat
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+private const val PAGE = 500
 private const val TYPING_PAUSE_MS = 2500L  // 2.5sn input pause → typing=false
 
 /**
@@ -105,9 +108,9 @@ fun ChatScreen(
     realtime: RealtimeClient,
     onBack: () -> Unit,
     onOpenGroupDetail: (() -> Unit)? = null,
-    onStartCall: ((peerUserId: String) -> Unit)? = null,
+    onStartCall: (() -> Unit)? = null,
     onOpenSecurity: ((peerUserId: String) -> Unit)? = null,
-    onOpenRoom: ((title: String, pomodoro: Boolean) -> Unit)? = null,
+    onOpenRoom: ((title: String, pomodoro: Boolean, plan: Boolean) -> Unit)? = null,
     onOpenGroupSecurity: ((title: String, encrypt: Boolean) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
@@ -145,10 +148,20 @@ fun ChatScreen(
         encrypted = E2ee.isGroupEncrypted(conversationId)
     }
 
+    var shown by remember { mutableStateOf(PAGE) }
+    var hasOlder by remember { mutableStateOf(false) }
+
+    /** Cihazdaki son mesajlar; fazladan istenen satır yalnızca daha eskisi olduğunu söyler. */
+    suspend fun readLocal(): List<MessageDto>? {
+        val rows = MessageBox.page(currentUserId, conversationId, shown + 1) ?: return null
+        hasOlder = rows.size > shown
+        return rows.takeLast(shown)
+    }
+
     /** Bekleyenleri indirir ve sohbeti cihazdaki kayıttan yükler; bağlantı yoksa eldeki gösterilir. */
     suspend fun refreshLocal() {
         MessageBox.sync(appContext, accessToken, currentUserId)
-        val local = MessageBox.page(currentUserId, conversationId)
+        val local = readLocal()
         errorText = if (local == null) "Bu cihazda şifreleme hazır değil. Uygulamayı yeniden aç." else null
         messages.clear()
         messages.addAll(local.orEmpty())
@@ -189,6 +202,7 @@ fun ChatScreen(
     var typingResetJob by remember { mutableStateOf<Job?>(null) }
     var lastTypingSent by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
+    val clipboard = LocalClipboardManager.current
 
     var actionFor by remember { mutableStateOf<MessageDto?>(null) }
     var editingMessage by remember { mutableStateOf<MessageDto?>(null) }
@@ -237,7 +251,7 @@ fun ChatScreen(
         }
 
         // Kayıtlı mesajlar ağ beklenmeden görünür.
-        MessageBox.page(currentUserId, conversationId)?.takeIf { it.isNotEmpty() }?.let {
+        readLocal()?.takeIf { it.isNotEmpty() }?.let {
             messages.addAll(it)
             initialLoading = false
         }
@@ -300,16 +314,11 @@ fun ChatScreen(
                         if (ev.event.userId != currentUserId) checkGroup()
                     }
                 }
+                is RealtimeClient.RealtimeEvent.FriendCodeRedeemed,
                 is RealtimeClient.RealtimeEvent.Renamed,
                 is RealtimeClient.RealtimeEvent.ConversationRead -> {}
                 is RealtimeClient.RealtimeEvent.Error -> {}
-                is RealtimeClient.RealtimeEvent.IncomingCall,
-                is RealtimeClient.RealtimeEvent.CallAnswered,
-                is RealtimeClient.RealtimeEvent.IceCandidate,
-                is RealtimeClient.RealtimeEvent.CallRejected,
-                is RealtimeClient.RealtimeEvent.CallEnded,
-                is RealtimeClient.RealtimeEvent.Room,
-                is RealtimeClient.RealtimeEvent.CallHandled -> {}
+                is RealtimeClient.RealtimeEvent.Room -> {}
             }
         }
     }
@@ -327,8 +336,20 @@ fun ChatScreen(
         }
     }
 
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size - 1)
+    // Eski mesajlar başa eklenince sona kaydırılmaz.
+    LaunchedEffect(messages.lastOrNull()?.id) {
+        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size - if (hasOlder) 0 else 1)
+    }
+
+    fun showOlder() {
+        scope.launch {
+            shown += PAGE
+            val before = messages.size
+            val rows = readLocal() ?: return@launch
+            messages.clear()
+            messages.addAll(rows)
+            listState.scrollToItem((rows.size - before).coerceAtLeast(0))
+        }
     }
 
     fun handleInputChange(newValue: String) {
@@ -420,7 +441,7 @@ fun ChatScreen(
                                     else "${security.text} · ${memberUsernames.size} üye"
                                 peerOnline -> "çevrimiçi"
                                 !presenceKnown -> ""
-                                else -> "son görülme: ${com.aykutcincik.mimir.util.PresenceFormat.lastSeenLabel(peerLastSeen)}"
+                                else -> "son görülme: ${PresenceFormat.lastSeenLabel(peerLastSeen)}"
                             }
                             Text(
                                 text = statusLine,
@@ -431,10 +452,9 @@ fun ChatScreen(
                         }
                     }
                     val isRoom = pomodoro
-                    if (isGroup && isRoom != null && onOpenRoom != null) {
-                        IconButton(onClick = { onOpenRoom(groupName, isRoom) }) {
-                            if (isRoom) WellIcon("Pomodoro odası")
-                            else Icon(Icons.Filled.Call, contentDescription = "Grup araması", tint = MaterialTheme.colorScheme.primary)
+                    if (isGroup && isRoom == false && onOpenRoom != null) {
+                        IconButton(onClick = { onOpenRoom(groupName, false, false) }) {
+                            Icon(Icons.Filled.Call, contentDescription = "Grup araması", tint = MaterialTheme.colorScheme.primary)
                         }
                     }
                     if (isGroup && onOpenGroupDetail != null) {
@@ -442,12 +462,11 @@ fun ChatScreen(
                             Icon(Icons.Filled.Info, contentDescription = "Grup bilgisi", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                    val pid = peerUserId
-                    if (!isGroup && pid != null && onStartCall != null) {
-                        IconButton(onClick = { onStartCall(pid) }) {
+                    if (!isGroup && peerUserId != null && onStartCall != null) {
+                        IconButton(onClick = onStartCall) {
                             Icon(
                                 Icons.Filled.Call,
-                                contentDescription = "Sesli ara",
+                                contentDescription = "Ara",
                                 tint = MaterialTheme.colorScheme.primary,
                             )
                         }
@@ -457,6 +476,9 @@ fun ChatScreen(
         },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+            if (pomodoro == true && onOpenRoom != null) {
+                RoomTabs(onRoom = { onOpenRoom(groupName, true, false) }, onPlan = { onOpenRoom(groupName, true, true) })
+            }
             security.banner?.takeIf { isGroup }?.let { text ->
                 val encrypts = security.offersEncryption
                 SecurityBanner(
@@ -494,6 +516,11 @@ fun ChatScreen(
                     contentPadding = PaddingValues(vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
+                    if (hasOlder) {
+                        item(key = "older") {
+                            TextButton(onClick = ::showOlder, modifier = Modifier.fillMaxWidth()) { Text("Daha eski mesajlar") }
+                        }
+                    }
                     items(messages, key = { it.id }) { m ->
                         if (m.id.startsWith("notice:")) {
                             GroupNoticeRow(m.content)
@@ -508,9 +535,14 @@ fun ChatScreen(
                             senderUsername = memberUsernames[m.senderId],
                             menuOpen = actionFor?.id == m.id,
                             onLongPress = {
-                                if (m.senderId == currentUserId && m.content != E2ee.UNREADABLE) actionFor = m
+                                val copyable = bodyKind(m.content) is BodyKind.Text
+                                if (m.content != E2ee.UNREADABLE && (m.senderId == currentUserId || copyable)) actionFor = m
                             },
                             onDismissMenu = { actionFor = null },
+                            onCopy = {
+                                clipboard.setText(AnnotatedString(bodyPreview(m.content)))
+                                actionFor = null
+                            },
                             onEdit = {
                                 editingMessage = m
                                 editText = m.content
@@ -569,7 +601,7 @@ fun ChatScreen(
                                 attempt = null
                                 input = ""
                                 messages.clear()
-                                messages.addAll(MessageBox.page(currentUserId, conversationId).orEmpty())
+                                messages.addAll(readLocal().orEmpty())
                                 if (lastTypingSent) {
                                     realtime.sendTyping(conversationId, false)
                                     lastTypingSent = false
@@ -611,7 +643,7 @@ fun ChatScreen(
                     throw e
                 }
                 messages.clear()
-                messages.addAll(MessageBox.page(currentUserId, conversationId).orEmpty())
+                messages.addAll(readLocal().orEmpty())
             },
             onClose = { pickedPhoto = null },
         )
@@ -649,7 +681,7 @@ fun ChatScreen(
                                     if (isGroup) null else resolvePeer(), isGroup, content,
                                 )
                                 messages.clear()
-                                messages.addAll(MessageBox.page(currentUserId, conversationId).orEmpty())
+                                messages.addAll(readLocal().orEmpty())
                                 editingMessage = null
                             } catch (e: E2eeException) {
                                 sendError = e.message
@@ -727,6 +759,7 @@ private fun MessageBubble(
     menuOpen: Boolean,
     onLongPress: () -> Unit,
     onDismissMenu: () -> Unit,
+    onCopy: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -769,20 +802,20 @@ private fun MessageBubble(
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
-                    if (m.editedAt != null) {
-                        Text(
-                            text = "düzenlendi",
-                            style = MaterialTheme.typography.labelSmall.copy(fontStyle = FontStyle.Italic),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    Text(
+                        text = remember(m.createdAt, m.editedAt) {
+                            PresenceFormat.messageTime(m.createdAt) + if (m.editedAt != null) " · düzenlendi" else ""
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isMine) fg else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.align(Alignment.End),
+                    )
                 }
             }
-            if (isMine) {
-                DropdownMenu(expanded = menuOpen, onDismissRequest = onDismissMenu) {
-                    if (kind is BodyKind.Text) DropdownMenuItem(text = { Text("Düzenle") }, onClick = onEdit)
-                    DropdownMenuItem(text = { Text("Sil") }, onClick = onDelete)
-                }
+            DropdownMenu(expanded = menuOpen, onDismissRequest = onDismissMenu) {
+                if (kind is BodyKind.Text) DropdownMenuItem(text = { Text("Kopyala") }, onClick = onCopy)
+                if (isMine && kind is BodyKind.Text) DropdownMenuItem(text = { Text("Düzenle") }, onClick = onEdit)
+                if (isMine) DropdownMenuItem(text = { Text("Sil") }, onClick = onDelete)
             }
         }
     }

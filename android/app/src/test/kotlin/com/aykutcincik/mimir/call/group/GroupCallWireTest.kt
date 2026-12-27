@@ -16,7 +16,7 @@ class GroupCallWireTest {
         .put("fromSessionId", "S-ALI").put("toSessionId", "S-BEN")
 
     private fun body(from: String = "s-ali", to: String = "s-ben", type: String = "offer") =
-        GroupCallWire.wrap(from, to, """{"type":"$type","v":2}""")
+        GroupCallWire.wrap(from, to, """{"type":"$type","v":3}""")
 
     private fun unwrap(kind: ItemKind = ItemKind.CALL_OFFER, conversation: String = "sohbet", body: String = body()) =
         GroupCallWire.unwrap(event, kind, conversation, body)
@@ -60,8 +60,9 @@ class GroupCallWireTest {
     }
 
     @Test
-    fun `yalniz yeri alinan oturum geri donmez`() {
+    fun `yeri alinan ya da biten oturum geri donmez`() {
         assertEquals(BeatReply.Refused("replaced"), beatReply(ApiResult.Error(404, "replaced")))
+        assertEquals(BeatReply.Refused("ended"), beatReply(ApiResult.Error(404, "ended")))
         assertEquals(BeatReply.Gone, beatReply(ApiResult.Error(404)))
         assertEquals(BeatReply.Gone, beatReply(ApiResult.Error(404, "baska")))
         assertEquals(BeatReply.Refused("camera_full"), beatReply(ApiResult.Error(409, "camera_full")))

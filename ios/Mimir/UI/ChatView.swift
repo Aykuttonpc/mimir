@@ -26,6 +26,11 @@ struct ChatView: View {
     @State private var nowEncrypted: Bool?
     @State private var picked: PhotosPickerItem?
     @State private var showsDraft = false
+    @State private var deleting: Message?
+    @State private var typing = TypingSender()
+    @State private var names: [String: String] = [:]
+    /// Üye listesi sorulmuş göndericiler; gruptan çıkmış olan her haberde yeniden sorulmasın.
+    @State private var asked: Set<String> = []
 
     private static let pageSize = 60
 
@@ -36,11 +41,12 @@ struct ChatView: View {
                     if hasOlder {
                         Button("Daha eski mesajlar") { Task { await loadOlder() } }.font(.footnote)
                     }
+                    let named = namedMessages
                     ForEach(messages) { message in
                         if message.status == "notice" {
                             NoticeLine(text: message.body).id(message.id)
                         } else {
-                            MessageBubble(message: message)
+                            MessageBubble(message: message, sender: named.contains(message.id) ? name(of: message.sender) : nil)
                                 .id(message.id)
                                 .contextMenu { actions(for: message) }
                         }
@@ -53,12 +59,20 @@ struct ChatView: View {
                 if let last { proxy.scrollTo(last, anchor: .bottom) }
             }
         }
-        .safeAreaInset(edge: .top) { if let warning { banner(warning) } }
+        .safeAreaInset(edge: .top) {
+            VStack(spacing: 0) {
+                if pomodoro { tabs }
+                if let warning { banner(warning) }
+            }
+        }
         .safeAreaInset(edge: .bottom) { composer }
         .navigationTitle(renamed ?? title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .principal) { heading } }
         .toolbar {
             if direct {
+                Button { GroupCalls.shared.dial(conversationId, title: title) } label: { Image(systemName: "phone") }
+                    .accessibilityLabel("\(title) kişisini ara")
                 Button { showsSecurity = true } label: {
                     Image(systemName: trust == "changed" || trust == "none" ? "lock.trianglebadge.exclamationmark" : "lock.fill")
                 }
@@ -66,10 +80,6 @@ struct ChatView: View {
             } else {
                 Button { GroupCalls.shared.open(conversationId, title: title) } label: { Image(systemName: "phone") }
                     .accessibilityLabel("Grup araması")
-                if pomodoro {
-                    NavigationLink(value: RoomTarget(id: conversationId, title: title)) { Image("Kuyu") }
-                        .accessibilityLabel("Pomodoro odası")
-                }
                 Button { showsSecurity = true } label: {
                     Image(systemName: groupLock)
                 }
@@ -90,8 +100,55 @@ struct ChatView: View {
         .sheet(isPresented: $showsDraft, onDismiss: { picked = nil }) {
             if let picked { PhotoDraft(item: picked, title: renamed ?? title, send: sendPhoto) }
         }
-        .task(id: session.revision) { await load(); await followGroup() }
+        .onChange(of: draft) { _, text in
+            if editing == nil, let core = try? session.core { typing.typed(text, in: conversationId, core: core) }
+        }
+        .confirmationDialog("Mesaj senden ve karşı taraftan silinir. Geri alınamaz.", isPresented: $deleting.isPresent(),
+                            titleVisibility: .visible, presenting: deleting) { message in
+            Button("Mesajı sil", role: .destructive) { perform("delete", ["id": message.id]) }
+        }
+        .onDisappear { typing.stop() }
+        .task(id: session.revision) { await load(); await loadNames(); await followGroup() }
         .task { await checkTrust() }
+    }
+
+    private var heading: some View {
+        TimelineView(.everyMinute) { _ in
+            VStack(spacing: 0) {
+                Text(renamed ?? title).font(.headline).lineLimit(1)
+                if let status { Text(status).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    /// Yazan varsa o, yoksa karşı tarafın son görülmesi.
+    private var status: String? {
+        let writers = (session.typing[conversationId] ?? [:]).keys.filter { $0 != session.me?.id }
+        guard let first = writers.first else {
+            return direct ? session.friends.first { $0.userId == peer }?.presence : nil
+        }
+        if direct { return "yazıyor…" }
+        return writers.count == 1 ? "\(knownName(first) ?? "biri") yazıyor…" : "\(writers.count) kişi yazıyor…"
+    }
+
+    private func knownName(_ user: String) -> String? {
+        names[user] ?? session.friends.first { $0.userId == user }?.username
+    }
+
+    private func name(of sender: String) -> String { knownName(sender) ?? "Grup üyesi" }
+
+    /// Grupta art arda gelenlerin ilkinde gönderenin adı yazar.
+    private var namedMessages: Set<String> {
+        guard !direct else { return [] }
+        var last: String?
+        var named: Set<String> = []
+        for message in messages {
+            if message.status == "notice" { last = nil; continue }
+            if !message.mine && message.sender != last { named.insert(message.id) }
+            last = message.sender
+        }
+        return named
     }
 
     private var needsApproval: Bool {
@@ -119,6 +176,28 @@ struct ChatView: View {
         return trust == "changed"
             ? "\(title) başka bir cihaza geçmiş. Güvenlik kodunu karşılaştırıp onaylamadan mesaj gönderilmez."
             : "\(title) onaylamadığın bir cihaz kullanıyor. O cihazdan gelenler onayını bekliyor."
+    }
+
+    /// Oda ve Planlama'da aynı sekmeleri ortak sayfa çizer.
+    private var tabs: some View {
+        HStack(spacing: 0) {
+            NavigationLink(value: RoomTarget(id: conversationId, title: title)) { tab("Oda") }
+            tab("Sohbet", selected: true)
+                .foregroundStyle(.primary)
+                .accessibilityAddTraits(.isSelected)
+            NavigationLink(value: RoomTarget(id: conversationId, title: title, plan: true)) { tab("Planlama") }
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .background(.bar)
+    }
+
+    private func tab(_ name: String, selected: Bool = false) -> some View {
+        Text(name)
+            .font(.subheadline.weight(selected ? .semibold : .regular))
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
+            .overlay(alignment: .bottom) { if selected { Rectangle().fill(.tint).frame(height: 2) } }
     }
 
     private func banner(_ text: String) -> some View {
@@ -179,13 +258,13 @@ struct ChatView: View {
         }
         if message.mine && message.status == "failed" {
             Button("Tekrar dene", systemImage: "arrow.clockwise") { perform("retry", ["id": message.id]) }
-            Button("Sil", systemImage: "trash", role: .destructive) { perform("delete", ["id": message.id]) }
+            Button("Sil", systemImage: "trash", role: .destructive) { deleting = message }
         }
         if message.mine && message.status == "sent" {
             if message.photo == nil {
                 Button("Düzenle", systemImage: "pencil") { editing = message; draft = message.body }
             }
-            Button("Sil", systemImage: "trash", role: .destructive) { perform("delete", ["id": message.id]) }
+            Button("Sil", systemImage: "trash", role: .destructive) { deleting = message }
         }
     }
 
@@ -251,6 +330,15 @@ struct ChatView: View {
         }
     }
 
+    private func loadNames() async {
+        guard !direct else { return }
+        let unknown = Set(messages.filter { !$0.mine && $0.status != "notice" }.map(\.sender)).subtracting(names.keys)
+        guard !unknown.isSubset(of: asked),
+              let group: GroupDetail = try? await session.core.call("group", ["conversationId": conversationId]) else { return }
+        asked.formUnion(unknown)
+        for member in group.members { names[member.userId] = member.username }
+    }
+
     /// Grup silindiyse ya da çıkarıldıysan sohbet kapanır; adı değiştiyse başlık yenilenir.
     private func followGroup() async {
         guard !direct, let all: [Conversation] = try? await session.core.call("conversations") else { return }
@@ -313,11 +401,18 @@ private struct NoticeLine: View {
 
 private struct MessageBubble: View {
     let message: Message
+    let sender: String?
 
     var body: some View {
         HStack {
             if message.mine { Spacer(minLength: 40) }
             VStack(alignment: message.mine ? .trailing : .leading, spacing: 2) {
+                if let sender {
+                    Text(sender)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(.leading, 12)
+                }
                 if let photo = message.photo {
                     PhotoBubble(message: message, photo: photo)
                 } else {

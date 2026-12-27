@@ -91,7 +91,7 @@ internal fun FlowException.toE2ee(): E2eeException = when (this) {
     is FlowException.NotReady ->
         E2eeException("Grup henüz şifrelenemiyor. Uygulamasını güncellemesi beklenenler: $names")
     is FlowException.NotJoined ->
-        E2eeException("Bu cihaz grubun anahtarını bekliyor. Gruptan biri mesaj yazınca eklenir.")
+        E2eeException("Bu cihaz grubun anahtarını bekliyor. Grup yöneticisi ya da öteki cihazın açılınca kendiliğinden gelir.")
     is FlowException.Refused -> E2eeException(refusal(status.toInt(), code))
     is FlowException.Group -> {
         Log.w("MimirE2ee", "grup çekirdeği reddetti: ${kind.javaClass.simpleName}")
@@ -108,7 +108,7 @@ private fun refusal(status: Int, code: String): String = when (code) {
     "owner_cannot_leave_or_be_removed" -> "Grubun sahibi gruptan çıkarılamaz."
     "device_list_changed", "group_not_ready" -> "Bu sırada bir üyenin cihazları değişti. Yeniden dene."
     "stale_epoch", "rekey_required" -> "Grubun anahtarı bu sırada değişti. Tekrar dene."
-    "not_in_group" -> "Bu cihaz grubun anahtarını bekliyor. Gruptan biri mesaj yazınca eklenir."
+    "not_in_group" -> "Bu cihaz grubun anahtarını bekliyor. Grup yöneticisi ya da öteki cihazın açılınca kendiliğinden gelir."
     else -> when (status) {
         403 -> "Bu işlem için yetkin yok."
         404 -> "Grup ya da kişi bulunamadı."

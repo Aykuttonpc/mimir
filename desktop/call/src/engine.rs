@@ -6,6 +6,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use libwebrtc::audio_source::native::NativeAudioSource;
+use libwebrtc::audio_source::AudioSourceOptions;
+use libwebrtc::audio_track::RtcAudioTrack;
+use libwebrtc::peer_connection_factory::native::PeerConnectionFactoryExt;
 use libwebrtc::peer_connection_factory::PeerConnectionFactory;
 use libwebrtc::stats::RtcStats;
 use mimir_client::background::Update;
@@ -22,7 +26,7 @@ use tokio::task::JoinHandle;
 use crate::fanout::{Fanout, Quality};
 use crate::hub::{Hub, Kind};
 use crate::link::{ice_servers, Link};
-use crate::media::{Audio, Devices, Guard, Sink};
+use crate::media::{Audio, Devices, Guard, Sink, SoundSink};
 use crate::route::Route;
 use crate::server::{participants, BeatReply, Server};
 
@@ -41,13 +45,17 @@ const REJOIN_TRIES: u32 = 40;
 /// Aygıtın kendisi değil kullanıcı vazgeçti.
 pub(crate) const CANCELLED: &str = "cancelled";
 
+/// Kendi mikrofonumuzun ölçümünden ayırt etmek için.
+const SOUND: &str = "ekran-sesi";
+
 type Notify = Arc<dyn Fn(Value) + Send + Sync>;
 
 enum Msg {
     Event(CallEvent),
     Camera { on: bool, device: Option<String> },
-    Screen { source: Option<String> },
-    Captured { source: Source, run: u64, result: std::result::Result<Guard, String> },
+    Screen { source: Option<String>, sound: bool },
+    /// `sound`: istenen ekran sesi açılabildi mi; istenmediyse boş.
+    Captured { source: Source, run: u64, result: std::result::Result<Guard, String>, sound: Option<bool> },
     CaptureEnded { source: Source, run: u64 },
     Report(tokio::sync::oneshot::Sender<Vec<LinkReport>>),
     Leave,
@@ -75,6 +83,8 @@ pub struct LinkReport {
     pub session: String,
     pub audio_level: f64,
     pub audio_energy: f64,
+    /// Paylaşılan ekranın sesi.
+    pub sound_energy: f64,
     pub camera_frames: u32,
     pub camera_width: u32,
     pub screen_frames: u32,
@@ -179,8 +189,9 @@ impl Engine {
         self.tell(Msg::Camera { on, device });
     }
 
-    pub fn share_screen(&self, source: Option<String>) {
-        self.tell(Msg::Screen { source });
+    /// `sound`: bilgisayarın sesi de gitsin mi.
+    pub fn share_screen(&self, source: Option<String>, sound: bool) {
+        self.tell(Msg::Screen { source, sound });
     }
 
     pub fn stop_screen(&self) {
@@ -198,7 +209,8 @@ impl Engine {
     /// Arka plandaki bağlantının haberleri; başka sohbetinkiler atlanır.
     pub fn on_update(&self, update: &Update) {
         let (conversation, event) = match update {
-            Update::Call { state } => (&state["conversationId"], CallEvent::Roster { participants: participants(state) }),
+            Update::Settled { conversation_id, reason } if reason != "answered" => (Some(conversation_id.as_str()), CallEvent::Settled),
+            Update::Call { state } => (state["conversationId"].as_str(), CallEvent::Roster { participants: participants(state) }),
             Update::Signal { signal } => {
                 let text = |name: &str| signal[name].as_str().unwrap_or_default().to_owned();
                 let event = CallEvent::Signal {
@@ -206,13 +218,13 @@ impl Engine {
                     from_session: text("fromSession"),
                     body: signal["signal"].to_string(),
                 };
-                (&signal["conversationId"], event)
+                (signal["conversationId"].as_str(), event)
             }
             _ => return,
         };
         let active = self.active.lock().unwrap();
         let Some(active) = &*active else { return };
-        if conversation.as_str().is_some_and(|c| c.eq_ignore_ascii_case(&active.conversation)) {
+        if conversation.is_some_and(|c| c.eq_ignore_ascii_case(&active.conversation)) {
             let _ = active.tx.send(Msg::Event(event));
         }
     }
@@ -270,6 +282,7 @@ struct Capture {
     run: u64,
     guard: Option<Guard>,
     live: Arc<AtomicBool>,
+    sound: bool,
 }
 
 impl Drop for Capture {
@@ -282,6 +295,7 @@ impl Drop for Capture {
 enum After {
     Rejoin { muted: bool },
     Replaced,
+    HungUp,
     End,
 }
 
@@ -300,6 +314,8 @@ struct Call {
     closing: [Option<JoinHandle<()>>; 2],
     camera: Option<String>,
     screen: Option<String>,
+    with_sound: bool,
+    sound: (NativeAudioSource, RtcAudioTrack),
     runs: u64,
     speaking: BTreeSet<String>,
     notice: Option<(u64, String)>,
@@ -331,6 +347,9 @@ impl Call {
         if let Ok(audio) = &audio {
             audio.track.set_enabled(!muted);
         }
+        let plain = AudioSourceOptions { echo_cancellation: false, noise_suppression: false, auto_gain_control: false };
+        let sound = NativeAudioSource::new(plain, 48_000, 2, 0);
+        let sound = (sound.clone(), factory.create_audio_track(SOUND, sound));
         let (beats, posts) = workers(&room, &session);
         let mut call = Self {
             core: CallCore::new(session.clone(), false, muted),
@@ -345,6 +364,8 @@ impl Call {
             closing: [None, None],
             camera: None,
             screen: None,
+            with_sound: false,
+            sound,
             runs: 0,
             speaking: BTreeSet::new(),
             notice: None,
@@ -378,7 +399,10 @@ impl Call {
                 tokio::spawn(async move {
                     match connection.accept(&sdp).await {
                         Ok(()) => connection.watch(hub),
-                        Err(_) => drop(tx.send(Msg::Event(CallEvent::Link { link, state: LinkState::Failed }))),
+                        Err(e) => {
+                            eprintln!("arama: bağlantı kurulamadı: {e}");
+                            drop(tx.send(Msg::Event(CallEvent::Link { link, state: LinkState::Failed })));
+                        }
                     }
                 });
             }
@@ -403,6 +427,9 @@ impl Call {
                 self.release(source);
                 for link in self.links.values() {
                     let _ = link.send(kind(source), None);
+                    if source == Source::Screen {
+                        let _ = link.send_sound(false);
+                    }
                 }
             }
             CallAction::Refused { code, source } => {
@@ -414,6 +441,7 @@ impl Call {
             }
             CallAction::Rejoin { muted } => self.after = Some(After::Rejoin { muted }),
             CallAction::Replaced => self.after = Some(After::Replaced),
+            CallAction::HungUp => self.after = Some(After::HungUp),
             CallAction::End => self.after = Some(After::End),
             CallAction::Changed => {
                 if let Ok(audio) = &self.audio {
@@ -430,9 +458,12 @@ impl Call {
         let Ok(audio) = &self.audio else { return failed(&tx) };
         let (states, mut changes) = unbounded_channel();
         let servers = ice_servers(&self.turn.lock().unwrap().0);
-        let link = match Link::new(&self.factory, servers, &audio.track, session, states) {
+        let link = match Link::new(&self.factory, servers, &audio.track, &self.sound.1, session, states) {
             Ok(link) => Arc::new(link),
-            Err(_) => return failed(&tx),
+            Err(e) => {
+                eprintln!("arama: bağlantı kurulamadı: {}", e.message);
+                return failed(&tx);
+            }
         };
         self.links.insert(id, link.clone());
         let events = tx.clone();
@@ -449,7 +480,10 @@ impl Call {
             };
             match sdp {
                 Ok(sdp) => drop(tx.send(Msg::Event(CallEvent::LocalSdp { link: id, sdp }))),
-                Err(_) => failed(&tx),
+                Err(e) => {
+                    eprintln!("arama: bağlantı kurulamadı: {e}");
+                    failed(&tx);
+                }
             }
         });
     }
@@ -475,10 +509,12 @@ impl Call {
         self.release(source);
         let before = self.closing[index(source)].take();
         let live = Arc::new(AtomicBool::new(true));
-        self.captures[index(source)] = Some(Capture { fanout: fanout.clone(), run, guard: None, live: live.clone() });
+        self.captures[index(source)] = Some(Capture { fanout: fanout.clone(), run, guard: None, live: live.clone(), sound: false });
         self.arrange();
         let (tx, devices) = (self.room.tx.clone(), self.room.devices.clone());
         let ended = tx.clone();
+        let sound = (source == Source::Screen && self.with_sound)
+            .then(|| SoundSink { source: self.sound.0.clone(), live: live.clone() });
         let sink = Sink { fanout, live, ended: Arc::new(move || drop(ended.send(Msg::CaptureEnded { source, run }))) };
         let chosen = match source {
             Source::Camera => self.camera.clone(),
@@ -494,8 +530,18 @@ impl Call {
                     Source::Camera => devices.start_camera(chosen, sink),
                     Source::Screen => devices.start_screen(chosen, sink),
                 };
+                let (result, sound) = match (result, sound) {
+                    (Ok(screen), Some(sink)) => match devices.start_sound(sink) {
+                        Ok(sound) => (Ok(Box::new((sound, screen)) as Guard), Some(true)),
+                        Err(e) => {
+                            eprintln!("arama: bilgisayarın sesi alınamadı: {e}");
+                            (Ok(screen), Some(false))
+                        }
+                    },
+                    (result, _) => (result, None),
+                };
                 // Alıcı kapandıysa tutamak burada düşer ve aygıt kapanır.
-                let _ = tx.send(Msg::Captured { source, run, result });
+                let _ = tx.send(Msg::Captured { source, run, result, sound });
             })
             .await;
         }));
@@ -552,6 +598,10 @@ impl Call {
                 }
             }
         }
+        let sound = self.sounding();
+        for (id, link) in &self.links {
+            let _ = link.send_sound(sound && self.up.contains(id));
+        }
         let view = self.core.view();
         let mut keys = HashSet::new();
         for peer in &view.peers {
@@ -569,6 +619,10 @@ impl Call {
         self.room.hub.show(keys);
     }
 
+    fn sounding(&self) -> bool {
+        self.captures[index(Source::Screen)].as_ref().is_some_and(|c| c.sound)
+    }
+
     // ───── Bildirme ─────
 
     fn warn(&mut self, code: &str) {
@@ -578,6 +632,7 @@ impl Call {
 
     fn publish(&self) {
         let mut state = describe(&self.room.conversation, &self.session, &self.core.view(), &self.speaking);
+        state["sound"] = json!(self.sounding());
         state["notice"] = match &self.notice {
             Some((id, code)) => json!({ "id": id, "code": code }),
             None => Value::Null,
@@ -684,6 +739,7 @@ fn report(session: String, stats: Vec<RtcStats>) -> (LinkReport, f64) {
     let mut candidates = HashMap::new();
     for entry in stats {
         match entry {
+            RtcStats::InboundRtp(s) if s.inbound.mid == "3" => out.sound_energy = s.inbound.total_audio_energy,
             RtcStats::InboundRtp(s) if s.stream.kind == "audio" => {
                 out.audio_level = s.inbound.audio_level;
                 out.audio_energy = s.inbound.total_audio_energy;
@@ -708,7 +764,7 @@ fn report(session: String, stats: Vec<RtcStats>) -> (LinkReport, f64) {
                 let kind = s.local_candidate.candidate_type.map(|k| format!("{k:?}").to_lowercase());
                 candidates.insert(s.rtc.id, kind.unwrap_or_default());
             }
-            RtcStats::MediaSource(s) if s.source.kind == "audio" => own = s.audio.audio_level,
+            RtcStats::MediaSource(s) if s.source.kind == "audio" && s.source.track_identifier != SOUND => own = s.audio.audio_level,
             RtcStats::CandidatePair(s) if s.candidate_pair.nominated => {
                 out.round_trip_ms = s.candidate_pair.current_round_trip_time * 1000.0;
                 out.route = s.candidate_pair.local_candidate_id;
@@ -772,6 +828,7 @@ async fn run(mut call: Call, mut rx: UnboundedReceiver<Msg>) {
                 call.warn("replaced");
                 break;
             }
+            Some(After::HungUp) => break,
             Some(After::End) => {
                 call.warn("ended");
                 break;
@@ -807,18 +864,25 @@ fn take(call: &mut Call, msg: Msg) {
             }
             call.feed(CallEvent::SetCamera { on });
         }
-        Msg::Screen { source } => {
-            call.screen = source;
+        Msg::Screen { source, sound } => {
+            (call.screen, call.with_sound) = (source, sound);
             if call.captures[1].is_some() {
                 call.capture(Source::Screen);
             }
             call.feed(CallEvent::SetScreen { on: true });
         }
-        Msg::Captured { source, run, result } => {
+        Msg::Captured { source, run, result, sound } => {
             // Bu arada kapatıldıysa tutamak düşer, aygıt kapanır.
             let current = call.captures[index(source)].as_mut().filter(|c| c.run == run);
             match (result, current) {
-                (Ok(guard), Some(capture)) => capture.guard = Some(guard),
+                (Ok(guard), Some(capture)) => {
+                    capture.guard = Some(guard);
+                    capture.sound = sound == Some(true);
+                    if sound == Some(false) {
+                        call.warn("sound_unavailable");
+                    }
+                    call.arrange();
+                }
                 (Ok(guard), None) => call.retire(source, guard),
                 (Err(code), Some(_)) => {
                     // Ayrıntı yalnızca kayda; pencere bilinen kodlara göre konuşur.

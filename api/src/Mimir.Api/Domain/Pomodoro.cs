@@ -39,6 +39,10 @@ public class PomodoroSeat
     public bool? GoalDone { get; set; }
     /// <summary> Hedef kişinin listesinden seçildiyse oradaki satır. </summary>
     public Guid? TaskId { get; set; }
+    /// <summary> Hedef ortak panodaysa oradaki kart. </summary>
+    public Guid? CardId { get; set; }
+    /// <summary> Bu tur için "hedefim yok" dedi; yeniden sorulmaz. </summary>
+    public bool NoGoal { get; set; }
     /// <summary> Süren odağın yazılacağı ders; yalnızca sahibine gösterilir. </summary>
     public Guid? LessonId { get; set; }
 }

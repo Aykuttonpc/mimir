@@ -105,15 +105,15 @@ fn grup_aramasi_uctan_uca() {
     until("beşinci kamera reddi", SOON, || people[4].notice("camera_full"));
     assert_eq!(people[4].devices.cameras.load(Ordering::Acquire), 0);
 
-    people[4].engine.share_screen(None);
+    people[4].engine.share_screen(None, true);
     for viewer in &people[..4] {
         until("ekran", SOON, || seen(&viewer.engine, &ids[4], Kind::Screen));
     }
-    people[0].engine.share_screen(None);
+    people[0].engine.share_screen(None, true);
     until("ikinci ekran reddi", SOON, || people[0].notice("screen_busy"));
     people[4].engine.stop_screen();
     until("ekran bitti", SOON, || seen(&people[0].engine, &ids[4], Kind::Screen).is_none().then_some(()));
-    people[0].engine.share_screen(None);
+    people[0].engine.share_screen(None, true);
     until("boşalan ekranı alan", SOON, || seen(&people[1].engine, &ids[0], Kind::Screen));
     for report in people[0].engine.report() {
         println!("{report:?}");

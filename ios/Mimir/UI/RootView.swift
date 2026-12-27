@@ -33,6 +33,7 @@ struct RootView: View {
             }
             .sheet(isPresented: $showsOwnDevices) { OwnDevicesView() }
             .overlay(alignment: .top) { Notice() }
+            .onAppear { RingWindow.shared.follow(calls.ring) }
             .fullScreenCover(item: $calls.shown) { CallScreen(target: $0) }
         }
     }

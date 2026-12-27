@@ -7,23 +7,36 @@ struct ConversationsView: View {
     @State private var loaded = false
     @State private var path = NavigationPath()
     @State private var createsGroup = false
+    @State private var query = ""
+    @ObservedObject private var calls = GroupCalls.shared
+
+    private var wanted: String { query.trimmingCharacters(in: .whitespaces) }
+    private var matching: [Conversation] {
+        guard !wanted.isEmpty else { return conversations }
+        return conversations.filter {
+            $0.title.localizedCaseInsensitiveContains(wanted) || $0.lastText?.localizedCaseInsensitiveContains(wanted) == true
+        }
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
             List {
                 ErrorText(message: error ?? session.offline)
-                ForEach(conversations) { conversation in
+                ForEach(matching) { conversation in
                     NavigationLink(value: conversation) {
-                        ConversationRow(conversation: conversation)
+                        ConversationRow(conversation: conversation, calling: calls.participants(conversation.id).count)
                     }
                 }
             }
             .overlay {
                 if loaded && conversations.isEmpty && error == nil {
                     Text("Henüz sohbet yok").foregroundStyle(.secondary)
+                } else if !conversations.isEmpty && matching.isEmpty {
+                    ContentUnavailableView.search(text: wanted)
                 }
             }
             .navigationTitle("Sohbetler")
+            .searchable(text: $query, prompt: "Sohbetlerde ara")
             .toolbar {
                 Button { createsGroup = true } label: { Image(systemName: "person.3") }
                     .accessibilityLabel("Yeni grup")
@@ -59,6 +72,8 @@ struct ConversationsView: View {
 
 private struct ConversationRow: View {
     let conversation: Conversation
+    /// Süren aramadaki kişi sayısı
+    let calling: Int
 
     var body: some View {
         HStack(spacing: 12) {
@@ -69,7 +84,11 @@ private struct ConversationRow: View {
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text(conversation.title).font(.headline)
-                if let last = conversation.lastText {
+                if calling > 0 {
+                    Label("\(calling) kişi aramada", systemImage: "phone.fill")
+                        .font(.subheadline)
+                        .foregroundStyle(.green)
+                } else if let last = conversation.lastText {
                     Text(last)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)

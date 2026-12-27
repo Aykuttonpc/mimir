@@ -34,10 +34,11 @@ impl Link {
         factory: &PeerConnectionFactory,
         servers: Vec<IceServer>,
         microphone: &RtcAudioTrack,
+        sound: &RtcAudioTrack,
         session: String,
         states: UnboundedSender<LinkState>,
     ) -> Result<Self, RtcError> {
-        let link = Arc::new(real::Link::new(factory, servers, microphone, session, states)?);
+        let link = Arc::new(real::Link::new(factory, servers, microphone, sound, session, states)?);
         let mut made = MADE.lock().unwrap();
         made.retain(|(_, link)| link.strong_count() > 0);
         made.push((crate::net::here(), Arc::downgrade(&link)));

@@ -6,7 +6,6 @@ import com.aykutcincik.mimir.call.webrtc.audio.AudioRoute.EARPIECE
 import com.aykutcincik.mimir.call.webrtc.audio.AudioRoute.SPEAKER
 import com.aykutcincik.mimir.call.webrtc.audio.AudioRoute.WIRED
 import com.aykutcincik.mimir.call.webrtc.audio.nextRoute
-import com.aykutcincik.mimir.call.webrtc.session.CallSession
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -54,7 +53,6 @@ class CallRulesTest {
 
     @Test
     fun `arama yokken bildirim yok`() {
-        assertNull(ongoing(CallSession.State.Idle, false, CallSession.Shown.NOTHING, null))
-        assertNull(ongoing(CallSession.State.Ended("bitti"), false, CallSession.Shown.NOTHING, null))
+        assertNull(ongoing(null))
     }
 }

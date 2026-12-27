@@ -35,6 +35,8 @@ public class PomodoroDay
     public int GoalMinutes { get; set; }
     public bool GoalMet { get; set; }
     public int Bonus { get; set; }
+    /// <summary> O gün puan getiren kart sayısı. </summary>
+    public int Cards { get; set; }
 }
 
 /// <summary> Grubun haftası: bonus, hafta içinde küçültülen hedefe değil buradaki hedefe bakar. </summary>
