@@ -739,4 +739,146 @@ const kuzgunlar = {
   },
 };
 
-export const LATER = { kokler, yolculuk, rehineler, bas, kuzgunlar };
+const ragnarok = {
+  models: ['hikaye-asgard', 'hikaye-heimdall', 'hikaye-boynuz', 'hikaye-odin', 'hikaye-bas', 'tur-agac', 'hikaye-yesil', 'hikaye-hoenir', 'hikaye-savasci'],
+  build(stage, parts) {
+    // Köprünün başı
+    stage.place([0, 1, 4]);
+    Object.assign(stage.view, { fov: 42, rise: 0.09, turn: 1.4 });
+    const { scene } = stage, dark = openNight(stage, { sea: null, fog: [10, 34], power: 1.3 });
+    shadows(stage, dark.light, 6, [-5, 7, 5]);
+    field(stage, parts.asgard, ['kapi']);
+    const torches = [-1, 1].map((side) => flame(scene, [side * 1.15, 2.55, -2.95], 1.3, 7));
+    const bridge = bifrost(V(-1.3, 0, 1.0), V(-19, 8, -7), { bend: [V(-5, 0.7, 1.6), V(7, 0.4, 5)], wide: 0.8, land: V(0, 0, 0) });
+    const watch = statue(parts.heimdall, { eyes: 0xffe08a, rim: 0xffe0a8 }), horn = drinkingHorn(parts.boynuz.boynuz, watch, 1, true), hold = V(-0.02, -0.26, 0.26), echo = ringing(GOLD, 6), mouth = V();
+    stand(stage, watch, 0.35, 0.9, [-0.3, 5]);
+    const snow = moteCloud(140, 7, 6, 0xdcecff), glint = lampAt(scene, 0xffe0b0, 4, 7, [1.6, 2.4, 3.2]), bow = lampAt(scene, 0xb090ff, 3, 6, [-1.8, 1.1, 1.8]), traveller = statue(parts.odin, ODIN);
+    snow.renderOrder = bridge.renderOrder = 2;
+    scene.add(bridge, echo.node, snow);
+    stand(stage, traveller, 0.2, -6.4, [0.2, 9]);
+    const own = body(traveller);
+    stage.solids.push(body(watch), own, { at: [-4.4, 0, -3.4], r: 1, tall: 2.6 }, { at: [4.4, 0, -3.4], r: 1, tall: 2.6 });
+
+    // Ürperen ağaç
+    stage.place([2]);
+    Object.assign(stage.view, { fov: 42, rise: 0.09 });
+    const storm = openNight(stage, { fog: [10, 30] }), whole = new THREE.Group(), fallen = [moteCloud(90, 2.6, 4.4, 0xffb84a), moteCloud(70, 5, 6, 0xdcecff)];
+    const { tree, leaves, clock } = worldTree(parts.agac), crown = lampAt(stage.scene, 0xffb650, 10, 9, [0, 3.1, 0.6]);
+    shadows(stage, storm.light, 5, [-3, 5, 5.5]);
+    tree.receiveShadow = tree.castShadow = true;
+    stage.grounds.push(tree);
+    whole.add(tree, leaves);
+    for (const cloud of fallen) cloud.renderOrder = 2;
+    stage.scene.add(whole, ...fallen);
+    stage.solids.push({ at: [0, 0, 0], r: 0.85, tall: 3 }, { at: [0, 3.9, 0], r: 1.8 });
+
+    // Danışma
+    stage.place([3]);
+    const yard = counsel(stage, parts), { odin } = yard, haste = [[3, 0, 1, [-3.2, 3.6], [0, 0]], [3, 0, 4.2, SIDE, [0, 0]]];
+    stand(stage, odin, -3.2, 3.6, [0, 0]);
+
+    // Yeniden yeşeren toprak
+    stage.place([5]);
+    Object.assign(stage.view, { fov: 40, rise: 0.09 });
+    const calm = openNight(stage, { sea: -0.5, fog: [14, 40], power: 1.2, moon: V(0.35, 0.16, -1), size: 0.09, tall: 5 }), sun = new THREE.DirectionalLight(0xffc88a, 2.6), isle = new THREE.Group(), after = stage.scene;
+    shadows(stage, calm.light, 5.5, [5, 5.5, 3]);
+    calm.light.color.set(0xffdcb0);
+    sun.position.set(3, 2.4, -6);
+    const earth = solid(parts.yesil.yer, rough([3, 3, 3], 60)), blades = mesh(parts.yesil.ot, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide })), pieces = solid(parts.yesil.altin, new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.35, roughness: 0.35, emissive: 0x6a4208 }));
+    blades.receiveShadow = true;
+    isle.add(earth, blades, pieces);
+    after.add(isle, sun);
+    stage.grounds.push(earth);
+    const heirs = [statue(parts.hoenir, { eyes: 0x9fd0ff }), statue(parts.savasci, { rim: 0xffe0a0, tone: 1.6 })];
+    for (const name of ['mizrak', 'migfer', 'kalkan']) heirs[1].find(name).visible = false;
+    [[-1.0, 0.7], [1.15, 0.35]].forEach(([x, z], i) => { stand(stage, heirs[i], x, z, [0.1, 1.1]); stage.solids.push(body(heirs[i], 0.42)); });
+    const found = [[[5, 0, 1, [-1.7, -3.7], [0, 0]], [5, 7.5, 6, [-1.0, 0.7], [0.1, 1.1]]], [[5, 0, 1, [0.6, -3.9], [0, 0]], [5, 8.2, 6, [1.15, 0.35], [0.1, 1.1]]]];
+    // Tepenin ardındaki şafak kızıllığı.
+    const blush = glow([[11, 3.4, -31]], 0xff9a50, 34);
+    const pollen = moteCloud(80, 4, 3, 0xffe6a0), shine = lampAt(after, 0xffd070, 2, 3, [0.1, 1.5, 1.2]);
+    pollen.renderOrder = 2;
+    after.add(pollen, blush);
+    const gate = [0, 1, 4];
+    return {
+      limits: { near: 1.3, far: 11, low: -0.03, high: 1.1 },
+      spots: {
+        boynuz: { at: [0.475, 0.165, 0], on: horn.node, far: 1.9, up: 0.1, steps: [0, 1] },
+        heimdall: { at: [0, 1.75, 0.1], on: watch.node, far: 2.4, up: 0.06, steps: gate },
+        bas: { at: [0, 1.25, 0], far: 1.5, up: 0.12, yaw: 0.35, steps: [3] },
+      },
+      shots: [
+        [[-1.6, 1.8, 0.4, 0.75, 0.12, 8.6], [-0.3, 1.5, 0.7, 0.95, 0.05, 4.2]],
+        [[0.25, 1.65, 1.0, 1.05, 0.03, 2.9], [-1.4, 2.2, 0, 0.8, 0.12, 9.4]],
+        [[0, 3.2, 0, -0.5, -0.02, 6.0], [0, 2.1, 0, 0.45, 0.1, 9.4]],
+        [[-0.9, 1.2, 0.6, 0.8, 0.16, 5.4], [-0.25, 1.35, 0.15, 0.35, 0.08, 2.6]],
+        [[0, 1.5, -3.0, -0.12, 0.06, 6.2], [-0.5, 1.5, 0.4, 0.75, 0.12, 6.0]],
+        [[0, 0.3, 0, -0.55, 0.12, 10.5], [0, 1.25, 0.6, 0.28, 0.2, 5.4]],
+      ],
+      pose(since, now, { step }) {
+        if (step === 2) {
+          const t = since(2), shake = 0.35 + 0.65 * ease(t, 0.5, 2.5) * (0.6 + 0.4 * Math.sin(now * 0.8));
+          clock.value = now * 2.2;
+          storm.pose(now, 0.2);
+          whole.rotation.set(0.006 * Math.sin(now * 13) * shake, 0, 0.008 * Math.sin(now * 11 + 1) * shake + 0.008 * Math.sin(now * 1.3));
+          crown.intensity = 10 + 5 * Math.sin(now * 2.3) * shake;
+          fallen.forEach((cloud, i) => { cloud.material.uniforms.time.value = 900 - now * (1.6 + i * 0.5); cloud.material.uniforms.power.value = 0.9; });
+          return;
+        }
+        if (step === 3) {
+          const near = ease(since(3), 3.6, 5.6);
+          yard.pose(now, { call: since(3) - 6 });
+          travel(stage, odin, haste, since, now);
+          odin.node.rotation.x = 0.13 * near;
+          odin.head.rotation.set(0.28 * near + 0.03 * Math.sin(now * 0.5), 0.08 * Math.sin(now * 0.33), 0.14 * near);
+          odin.left.rotation.set(-0.35 * near, 0, 0);
+          odin.breathe(now, 1, GIVEN);
+          yard.keep();
+          return;
+        }
+        if (step === 5) {
+          const rise = ease(since(5), 0.5, 8);
+          calm.pose(now, 0.5 * (1 - rise));
+          isle.position.y = mix(-2.6, 0, rise);
+          pieces.material.emissiveIntensity = 0.5 + 0.7 * ease(since(5), 8, 11) * (0.8 + 0.2 * Math.sin(now * 2));
+          shine.intensity = 3 * ease(since(5), 8, 11);
+          pollen.material.uniforms.time.value = now;
+          pollen.material.uniforms.power.value = rise * 0.8;
+          blush.material.uniforms.power.value = 0.45 * rise;
+          heirs.forEach((figure, i) => {
+            travel(stage, figure, found[i], since, now);
+            figure.node.visible = since(5) > 7.4;
+            figure.head.rotation.set(0.34 * ease(since(5), 12, 14.5), 0.12 * Math.sin(now * 0.4 + i * 2), 0);
+            figure.left.rotation.x = i ? -0.25 : 0;
+            figure.breathe(now, i);
+          });
+          return;
+        }
+        const call = since(1), lift = ease(call, 0.8, 2.6) * (1 - ease(since(4), -1, 0)), blow = ease(call, 2.6, 3.2) * (1 - ease(since(4), -1, 0));
+        dark.pose(now, 0.15);
+        torches.forEach((fire, i) => fire(now + i * 3));
+        bridge.material.uniforms.time.value = now;
+        bridge.material.uniforms.power.value = 0.5 + 0.35 * blow * (0.5 + 0.5 * Math.sin(now * 5));
+        bow.intensity = 2.5 + blow;
+        glint.intensity = 4;
+        snow.material.uniforms.time.value = 900 - now * 1.4;
+        watch.left.rotation.set(-1.25 * lift, 0.25 * lift, 0);
+        watch.right.rotation.x = 0.03 * Math.sin(now * 0.8);
+        watch.head.rotation.set(-0.16 * lift, 0.35 * Math.sin(now * 0.4) * (1 - lift), 0);
+        watch.breathe(now, 2);
+        horn.pose(watch.left, hold, -0.5, lift);
+        horn.node.localToWorld(mouth.set(0.475, 0.165, 0));
+        echo.pose(mouth, call - 2.8, 0.45 * blow, 8);
+        const leaving = since(4);
+        traveller.node.visible = leaving > -0.5;
+        if (leaving > -0.5) {
+          travel(stage, traveller, [[4, -1, 1, [0.1, -5.6], [0.1, 9]], [4, 0.3, 13, [-0.85, 1.35], [-6, 2.2]]], since, now);
+          traveller.head.rotation.set(0.04, 0, 0);
+          traveller.breathe(now, 1, GIVEN);
+          own.at = traveller.node.position.toArray();
+        } else own.at = [0, -9, 0];
+      },
+    };
+  },
+};
+
+export const LATER = { kokler, yolculuk, rehineler, bas, kuzgunlar, ragnarok };
