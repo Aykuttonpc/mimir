@@ -103,6 +103,12 @@ impl Client {
             "vote" => ("PUT", "/plan/vote"),
             "manager" => ("PUT", "/managers/"),
             "cheer" => ("POST", "/cheer"),
+            "board" => ("GET", "/board"),
+            "logbook" => ("GET", "/logbook"),
+            "addCard" => ("POST", "/cards"),
+            "editCard" => ("PUT", "/cards/"),
+            "moveCard" => ("PUT", "/cards/"),
+            "deleteCard" => ("DELETE", "/cards/"),
             other => return Err(Error::BadCommand(other.to_owned())),
         };
         let mut path = format!("api/pomodoro/{conversation}{path}");
@@ -110,13 +116,21 @@ impl Client {
             "manager" => Some("userId"),
             "renameLesson" | "deleteLesson" => Some("lessonId"),
             "tickTask" | "deleteTask" => Some("taskId"),
+            "editCard" | "moveCard" | "deleteCard" => Some("cardId"),
             _ => None,
         };
         if let Some(target) = target {
             path += value[target].as_str().ok_or_else(|| Error::BadCommand(target.into()))?;
         }
-        let state = self.api.send(method, &path, (method != "DELETE" && !value.is_null()).then_some(value))?;
-        if state.is_object() {
+        match (action, value["month"].as_str()) {
+            ("moveCard", _) => path += "/state",
+            ("logbook", Some(month)) if month.bytes().all(|b| b.is_ascii_digit() || b == b'-') => path += &format!("?month={month}"),
+            _ => {}
+        }
+        let body = matches!(method, "POST" | "PUT") && !value.is_null();
+        let state = self.api.send(method, &path, body.then_some(value))?;
+        // Pano ve defter yanıtı oda durumu değildir; sessizlik ona bakıp bozulmasın.
+        if state["phase"].is_string() {
             self.quiet.lock().unwrap().follow(conversation, &state);
         }
         Ok(state)
@@ -150,6 +164,16 @@ impl Client {
     pub fn join_call(&self, conversation: &str, session: &str) -> Result<Value> {
         *self.call_session.lock().unwrap() = Some(session.to_lowercase());
         self.api.call("POST", &format!("api/groups/{conversation}/call/{session}"), None)
+    }
+
+    /// Bu hesabı şu anda çaldıran birebir aramalar.
+    pub fn ringing_calls(&self) -> Result<Vec<Value>> {
+        let list = self.api.call("GET", "api/call/ringing", None)?;
+        Ok(serde_json::from_value(list).unwrap_or_default())
+    }
+
+    pub fn decline_call(&self, conversation: &str) -> Result<()> {
+        self.api.send("POST", &format!("api/groups/{conversation}/call/decline"), None).map(|_| ())
     }
 
     pub fn beat_call(&self, conversation: &str, session: &str, muted: bool, camera: bool, screen: bool) -> Result<Value> {

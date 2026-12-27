@@ -97,7 +97,7 @@ pub enum CallEvent {
     /// Her `Beat` eylemi bu dört sonuçtan biriyle kapanmalı; kapanmadan yenisi istenmez.
     BeatOk { ticket: i64, participants: Vec<Participant> },
     /// Kira yenilendi ama kamera ya da ekran yeri yok (409); ya da `replaced`: hesap aramaya
-    /// başka cihazdan girmiş (404 gövdesindeki `error`).
+    /// başka cihazdan girmiş, `ended`: birebir arama kapanmış (ikisi de 404 gövdesindeki `error`).
     BeatRefused { ticket: i64, code: String },
     BeatFailed { ticket: i64 },
     /// Sunucu bu oturumu artık tanımıyor (404).
@@ -107,6 +107,8 @@ pub enum CallEvent {
     SetScreen { on: bool },
     /// `pinned`: büyütülen kişinin oturumu.
     SetShowing { showing: Showing, pinned: Option<String> },
+    /// Sunucu birebir aramanın bittiğini bildirdi.
+    Settled,
     NetworkChanged,
     Tick,
 }
@@ -131,6 +133,8 @@ pub enum CallAction {
     Replaced,
     /// Sunucuya uzun süredir ulaşılamıyor ve kimseyle bağlantı yok.
     End,
+    /// Birebir arama kapandı. Yeniden katılmak karşıdakini baştan çaldırır.
+    HungUp,
     /// Görünüm ya da gönderim planı değişti.
     Changed,
 }
@@ -404,6 +408,9 @@ impl Core {
                 if code == "replaced" {
                     return self.finish(CallAction::Replaced);
                 }
+                if code == "ended" {
+                    return self.finish(CallAction::HungUp);
+                }
                 self.last_contact = now;
                 let changed = match code.as_str() {
                     "camera_full" => self.refuse(Source::Camera, &code),
@@ -447,6 +454,8 @@ impl Core {
                 self.showing = showing;
                 self.pinned = pinned.map(|p| norm(&p));
             }
+            // Geç gelen haber yeni aramayı kapatmasın: kararı yenilemenin yanıtı verir.
+            CallEvent::Settled => self.beat_again = true,
             CallEvent::NetworkChanged => {
                 for peer in self.peers.values_mut() {
                     if let Some(link) = &mut peer.link {

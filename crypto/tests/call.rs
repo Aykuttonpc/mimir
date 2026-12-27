@@ -402,6 +402,21 @@ fn another_device_of_ours_takes_over_for_good() {
 }
 
 #[test]
+fn a_hung_up_direct_call_is_not_rejoined() {
+    let (core, link) = connected();
+    let (ticket, ..) = beat(&core.handle(CallEvent::Settled, 1_000)).expect("hemen sorulur");
+    let out = core.handle(CallEvent::BeatRefused { ticket, code: "ended".into() }, 1_100);
+    assert!(out.contains(&CallAction::CloseLink { link }));
+    assert_eq!(out.last(), Some(&CallAction::HungUp));
+
+    // Önceki aramanın geç gelen haberi yenisini kapatmaz.
+    let (core, _) = connected();
+    let (ticket, ..) = beat(&core.handle(CallEvent::Settled, 1_000)).unwrap();
+    let out = core.handle(CallEvent::BeatOk { ticket, participants: people(&[A, B]) }, 1_100);
+    assert!(!out.contains(&CallAction::HungUp));
+}
+
+#[test]
 fn unreachable_server_ends_only_a_lonely_call() {
     let run = |core: CallCore| {
         let mut now = 1_000;

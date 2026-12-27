@@ -500,6 +500,51 @@ fn grup_aramasi() {
 
 #[test]
 #[ignore = "çalışan bir sunucu ister"]
+fn birebir_arama_calar_ve_biter() {
+    use mimir_client::background::{run, Update};
+    let ayse = shared("ayse");
+    let burak = shared("burak");
+    let chat = ayse.open_direct(&id(&burak)).unwrap();
+    let (first, second) = ("33333333-3333-4333-8333-333333333333", "44444444-4444-4444-8444-444444444444");
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let (tx, rx) = std::sync::mpsc::channel();
+    let worker = {
+        let (burak, stop) = (burak.clone(), stop.clone());
+        std::thread::spawn(move || run(&burak, &stop, move |u| drop(tx.send(u))))
+    };
+    let wait = |want: &dyn Fn(&Update) -> bool| loop {
+        let update = rx.recv_timeout(Duration::from_secs(20)).expect("beklenen haber gelmedi");
+        if want(&update) {
+            return;
+        }
+    };
+    let rings = |u: &Update| matches!(u, Update::Ringing { calls } if calls[0]["conversationId"] == chat.as_str());
+    let settled = |u: &Update, why: &str| {
+        matches!(u, Update::Settled { conversation_id, reason } if *conversation_id == chat && reason == why)
+    };
+    wait(&|u| *u == Update::Online);
+
+    ayse.join_call(&chat, first).unwrap();
+    wait(&|u| matches!(u, Update::Ringing { calls } if !calls.is_empty()) && rings(u));
+    burak.decline_call(&chat).unwrap();
+    wait(&|u| settled(u, "declined"));
+    assert!(burak.ringing_calls().unwrap().is_empty());
+    let refused = ayse.beat_call(&chat, first, false, false, false);
+    assert!(matches!(&refused, Err(Error::Refused(404, code)) if code == "ended"), "{refused:?}");
+
+    ayse.join_call(&chat, second).unwrap();
+    wait(&|u| matches!(u, Update::Ringing { calls } if !calls.is_empty()) && rings(u));
+    burak.join_call(&chat, first.replace('3', "5").as_str()).unwrap();
+    wait(&|u| settled(u, "answered"));
+    ayse.leave_call(&chat, second).unwrap();
+    wait(&|u| settled(u, "ended"));
+    stop.store(true, Ordering::Relaxed);
+    worker.join().unwrap();
+}
+
+#[test]
+#[ignore = "çalışan bir sunucu ister"]
 fn duz_grup_calismayi_surdurur() {
     let ayse = shared("ayse");
     let burak = shared("burak");
@@ -642,4 +687,40 @@ fn profil_fotografi() {
     assert!(ayse.set_avatar("AAAA").is_err());
     ayse.remove_avatar().unwrap();
     assert!(seen(true).is_none() && seen(false).is_none());
+}
+
+#[test]
+#[ignore = "çalışan bir sunucu ister"]
+fn pomodoro_panosu() {
+    let ayse = shared("ayse");
+    let burak = shared("burak");
+    let room = ayse.create_group("Pano", &[id(&burak)], true).unwrap();
+    let card = |board: &Value, title: &str| {
+        board["cards"].as_array().unwrap().iter().find(|c| c["title"] == title).unwrap_or_else(|| panic!("{title} panoda yok")).clone()
+    };
+
+    let board = ayse
+        .room(&room, "addCard", json!({ "title": "Türev", "state": "Todo", "priority": 1, "assigneeId": id(&ayse), "dueOn": "2020-01-01" }))
+        .unwrap();
+    let turev = card(&board, "Türev")["id"].clone();
+    assert_eq!(card(&burak.room(&room, "board", Value::Null).unwrap(), "Türev")["dueOn"], "2020-01-01", "kartı grup görür");
+    assert_eq!(ayse.room(&room, "state", Value::Null).unwrap()["dueCards"], 1);
+
+    ayse.room(&room, "join", Value::Null).unwrap();
+    assert_eq!(ayse.room(&room, "start", Value::Null).unwrap()["askGoal"], true);
+    let chosen = ayse.room(&room, "goal", json!({ "cardId": turev })).unwrap();
+    assert_eq!((&chosen["askGoal"], &chosen["goalCardId"]), (&json!(false), &turev));
+    assert_eq!(card(&burak.room(&room, "board", Value::Null).unwrap(), "Türev")["state"], "Doing");
+
+    let board = burak.room(&room, "editCard", json!({ "cardId": turev, "title": "Türev 20 soru", "state": "Doing", "priority": 2 })).unwrap();
+    assert!(card(&board, "Türev 20 soru")["dueOn"].is_null(), "tarih kaldırılabilir");
+    let board = burak.room(&room, "moveCard", json!({ "cardId": turev, "state": "Done" })).unwrap();
+    assert_eq!(card(&board, "Türev 20 soru")["state"], "Done");
+
+    let book = burak.room(&room, "logbook", Value::Null).unwrap();
+    let people = book["sessions"][0]["people"].as_array().unwrap();
+    assert_eq!((people.len(), &people[0]["username"]), (1, &json!("ayse")), "defterde yalnızca odada kalan yazar");
+
+    assert!(burak.room(&room, "deleteCard", json!({ "cardId": turev })).is_err(), "başkasının kartı silinmez");
+    assert!(ayse.room(&room, "deleteCard", json!({ "cardId": turev })).unwrap()["cards"].as_array().unwrap().is_empty());
 }

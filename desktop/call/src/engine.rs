@@ -209,7 +209,8 @@ impl Engine {
     /// Arka plandaki bağlantının haberleri; başka sohbetinkiler atlanır.
     pub fn on_update(&self, update: &Update) {
         let (conversation, event) = match update {
-            Update::Call { state } => (&state["conversationId"], CallEvent::Roster { participants: participants(state) }),
+            Update::Settled { conversation_id, reason } if reason != "answered" => (Some(conversation_id.as_str()), CallEvent::Settled),
+            Update::Call { state } => (state["conversationId"].as_str(), CallEvent::Roster { participants: participants(state) }),
             Update::Signal { signal } => {
                 let text = |name: &str| signal[name].as_str().unwrap_or_default().to_owned();
                 let event = CallEvent::Signal {
@@ -217,13 +218,13 @@ impl Engine {
                     from_session: text("fromSession"),
                     body: signal["signal"].to_string(),
                 };
-                (&signal["conversationId"], event)
+                (signal["conversationId"].as_str(), event)
             }
             _ => return,
         };
         let active = self.active.lock().unwrap();
         let Some(active) = &*active else { return };
-        if conversation.as_str().is_some_and(|c| c.eq_ignore_ascii_case(&active.conversation)) {
+        if conversation.is_some_and(|c| c.eq_ignore_ascii_case(&active.conversation)) {
             let _ = active.tx.send(Msg::Event(event));
         }
     }
@@ -294,6 +295,7 @@ impl Drop for Capture {
 enum After {
     Rejoin { muted: bool },
     Replaced,
+    HungUp,
     End,
 }
 
@@ -439,6 +441,7 @@ impl Call {
             }
             CallAction::Rejoin { muted } => self.after = Some(After::Rejoin { muted }),
             CallAction::Replaced => self.after = Some(After::Replaced),
+            CallAction::HungUp => self.after = Some(After::HungUp),
             CallAction::End => self.after = Some(After::End),
             CallAction::Changed => {
                 if let Ok(audio) = &self.audio {
@@ -825,6 +828,7 @@ async fn run(mut call: Call, mut rx: UnboundedReceiver<Msg>) {
                 call.warn("replaced");
                 break;
             }
+            Some(After::HungUp) => break,
             Some(After::End) => {
                 call.warn("ended");
                 break;

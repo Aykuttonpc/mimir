@@ -66,3 +66,9 @@ select { width: 100%; min-height: 40px; font: inherit; color: inherit; backgroun
 .callstage:not(.full):has(~ #room:not([hidden])) .strip .tile { max-width: calc(26vh * 16 / 9); }
 .callstage.staged:not(.full):has(~ #room:not([hidden])) { height: 44vh; }
 .callstage:not(.full):has(~ #room:not([hidden])):not([data-count="1"], [data-count="2"]) .strip .tile { max-width: calc(17vh * 16 / 9); }
+dialog.ring { width: min(360px, 92vw); text-align: center; }
+.ring .glyph { width: 44px; height: 44px; color: var(--ok); animation: ring 1.2s ease-in-out infinite; }
+.ring .actions { justify-content: center; }
+.ring .actions button { flex: 1; min-height: 48px; }
+@keyframes ring { 50% { transform: scale(1.14); } }
+@media (prefers-reduced-motion: reduce) { .ring .glyph { animation: none; } }

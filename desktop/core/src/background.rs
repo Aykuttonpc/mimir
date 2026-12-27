@@ -33,6 +33,11 @@ pub enum Update {
     Cheer { cheer: Value },
     /// Aramadakilerin güncel listesi.
     Call { state: Value },
+    /// Bu hesabı şu anda çaldıran birebir aramaların tamamı; boşsa zil susar.
+    Ringing { calls: Vec<Value> },
+    /// Birebir arama yanıtlandı ya da kapandı. `reason`: answered, declined, missed, cancelled, ended.
+    #[serde(rename_all = "camelCase")]
+    Settled { conversation_id: String, reason: String },
     /// Çözülmüş bağlantı bilgisi.
     Signal { signal: Value },
 }
@@ -114,6 +119,10 @@ fn session(client: &Client, stop: &AtomicBool, on_update: &impl Fn(Update), conn
             Event::Connected => {
                 *connected = true;
                 on_update(Update::Online);
+                // Kopukken başlayan arama çalsın, biten sussun.
+                if let Ok(calls) = client.ringing_calls() {
+                    on_update(Update::Ringing { calls });
+                }
                 devices(client, on_update)
             }
             Event::Idle => Ok(()),
@@ -141,6 +150,15 @@ fn session(client: &Client, stop: &AtomicBool, on_update: &impl Fn(Update), conn
                 }
                 "GroupCallChanged" => {
                     on_update(Update::Call { state: value });
+                    Ok(())
+                }
+                "CallRinging" => {
+                    let calls = client.ringing_calls().unwrap_or_else(|_| vec![value]);
+                    on_update(Update::Ringing { calls });
+                    Ok(())
+                }
+                "CallSettled" => {
+                    on_update(Update::Settled { conversation_id: text(&value, "conversationId"), reason: text(&value, "reason") });
                     Ok(())
                 }
                 "GroupCallSignal" => {
@@ -177,7 +195,7 @@ fn notice(client: &Client, value: &Value) -> Update {
             let _ = client.room(&conversation_id, "state", Value::Null);
             0
         }
-        "plan" | "call" => 0,
+        "plan" | "call" | "due" => 0,
         _ => client.take_held(&conversation_id),
     };
     Update::Notice { conversation_id, kind, title: text(value, "title"), text: text(value, "text"), held }

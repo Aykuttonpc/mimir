@@ -1,5 +1,11 @@
 'use strict';
 
+/** Zamanı gelmiş iş sayısı Planlama sekmesinde yazar. */
+function dueBadge(tab, count) {
+  tab.querySelector('.count')?.remove();
+  if (count) tab.append(el('b', { className: 'count', textContent: count, title: `${count} işin zamanı geldi` }));
+}
+
 // Bütün metin textContent ile yazılır; karşı taraftan gelen hiçbir şey HTML olarak yorumlanmaz.
 function el(tag, props = {}, ...children) {
   const { on, ...rest } = props;
@@ -61,3 +67,23 @@ function mount(slot, node) {
 }
 
 const message = (e) => e?.message ?? String(e);
+
+/** Üç nota, iki kez: odak sesi yükselir, mola sesi alçalır. */
+async function chimes(host, focus) {
+  // Linux paketindeki pencere motoru ses çalamaz; orada sesi uygulamanın kendisi çalar.
+  if (await host.chime?.(focus).catch(() => false)) return;
+  try {
+    const audio = chimes.audio ??= new AudioContext();
+    audio.resume();
+    const notes = focus ? [523, 659, 784] : [784, 659, 523];
+    [...notes, ...notes].forEach((hz, i) => {
+      const tone = audio.createOscillator(), gain = audio.createGain(), at = audio.currentTime + i * 0.2 + (i > 2 ? 0.4 : 0);
+      tone.frequency.value = hz;
+      gain.gain.setValueAtTime(0.25, at);
+      gain.gain.exponentialRampToValueAtTime(0.001, at + 0.5);
+      tone.connect(gain).connect(audio.destination);
+      tone.start(at);
+      tone.stop(at + 0.5);
+    });
+  } catch { /* Ses çalınamazsa ekran ve bildirim yeter. */ }
+}

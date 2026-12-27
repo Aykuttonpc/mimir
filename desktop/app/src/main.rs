@@ -13,7 +13,7 @@ use mimir_client::background::{self, Update};
 use mimir_client::{commands, Client};
 use serde_json::{json, Value};
 use tauri::ipc::Response;
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, UserAttentionType, WebviewWindow};
 use tauri_plugin_notification::NotificationExt;
 
 const SERVER: &str = "https://aykutonpc.com/mimir/";
@@ -152,6 +152,12 @@ fn on_update(app: &AppHandle, update: Update) {
         // Pencere öndeyken sayaç ve ses zaten haber verir; masaüstü bildirimi ekranı kapatmasın.
         if !focused {
             let _ = app.notification().builder().title(title).body(body).show();
+        }
+    }
+    if matches!(&update, Update::Ringing { calls } if !calls.is_empty()) && !focused {
+        let _ = app.notification().builder().title("Mimir").body("Seni arıyorlar").show();
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.request_user_attention(Some(UserAttentionType::Critical));
         }
     }
     let _ = app.emit("update", update);
