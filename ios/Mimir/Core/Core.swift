@@ -22,6 +22,10 @@ enum CoreUpdate {
     case room(String)
     /// Bir sohbetin aramasındakiler değişti ya da aramadaki birinden sinyal geldi.
     case call(String)
+    /// Bu hesabı şu anda çaldıran aramaların tamamı; boşsa zil susar.
+    case ringing([RingingCall])
+    /// Birebir arama yanıtlandı ya da kapandı.
+    case settled(conversationId: String, reason: String)
 }
 
 /// PC sürümüyle ortak Rust çekirdeği: ağ, şifreleme ve cihazdaki şifreli kayıt.
@@ -155,6 +159,8 @@ final class Core: @unchecked Sendable {
             let typing: Bool?
             let username: String?
             let friends: Bool?
+            let calls: [RingingCall]?
+            let reason: String?
         }
         guard let raw = try? JSONDecoder().decode(Raw.self, from: data) else { return }
         switch raw.type {
@@ -172,6 +178,9 @@ final class Core: @unchecked Sendable {
         case "changed": onUpdate(.changed(blocked: raw.blocked ?? []))
         case "room", "cheer", "notice": onUpdate(.room(String(decoding: data, as: UTF8.self)))
         case "call", "signal": onUpdate(.call(String(decoding: data, as: UTF8.self)))
+        case "ringing": onUpdate(.ringing(raw.calls ?? []))
+        case "settled":
+            if let id = raw.conversationId { onUpdate(.settled(conversationId: id, reason: raw.reason ?? "")) }
         default: break
         }
     }

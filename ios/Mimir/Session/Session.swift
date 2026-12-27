@@ -161,6 +161,9 @@ final class Session: ObservableObject {
         case .typing(let conversation, let user, let now): heard(user, in: conversation, typing: now)
         case .friendCode(let username, let friends):
             friendNews = friends ? "\(username) artık arkadaşın." : "\(username) sana istek gönderdi. Arkadaşlar sekmesinden yanıtlayabilirsin."
+            GroupCalls.shared.offline()
+        case .ringing(let calls): GroupCalls.shared.ringing(calls)
+        case .settled(let id, let reason): GroupCalls.shared.settled(id, reason)
         case .devices: Task { await checkOwnDevices() }
         case .signedOut, .deviceRemoved:
             if case .deviceRemoved = update { isRemoved = true }
