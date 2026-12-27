@@ -560,6 +560,79 @@ function counsel(stage, parts) {
   };
 }
 
+const bas = {
+  models: ['hikaye-asgard', 'hikaye-odin', 'hikaye-bas', 'tur-kuyu', 'hikaye-mimir'],
+  build(stage, parts) {
+    // Akşamüstü kapı
+    stage.place([0]);
+    Object.assign(stage.view, { fov: 40, rise: 0.09, turn: 1.1 });
+    const dusk = openNight(stage, { sea: null, fog: [10, 32], power: 0.9, moon: V(0.55, 0.12, -1), back: 0.8 });
+    shadows(stage, dusk.light, 5, [6, 3.6, 4]);
+    dusk.light.color.set(0xffa870);
+    dusk.light.intensity = 3.4;
+    field(stage, parts.asgard, ['kapi']);
+    const gate = [-1, 1].map((side) => flame(stage.scene, [side * 1.15, 2.55, -2.95], 1.3, 6)), waits = statue(parts.odin, ODIN);
+    lampAt(stage.scene, 0xffc8a0, 4, 6, [-1.3, 1.5, 0.8]);
+    stand(stage, waits, 0, -1.7, [0, 9]);
+    stage.solids.push(body(waits), { at: [-4.4, 0, -3.4], r: 1, tall: 2.6 }, { at: [4.4, 0, -3.4], r: 1, tall: 2.6 });
+
+    // Dikili taşların arası
+    stage.place([1, 2, 3, 4]);
+    const yard = counsel(stage, parts), { odin } = yard;
+    stand(stage, odin, -2.7, 3.4, [0, 0]);
+    const way = [[1, 0, 1, [-2.7, 3.4], [0, 0]], [1, 0.3, 6, SIDE, [0, 0]]], again = [[4, 0, 1, [-3.4, 2.9], [0, 0]], [4, 0.2, 6, SIDE, [0, 0]]];
+
+    // Öteki anlatı: kuyunun başı
+    stage.place([5]);
+    const well = atWell(stage, parts, WATER, WATER), old = statue(parts.mimir);
+    stand(stage, old, -1.42, -0.8, [0.5, 0.25]);
+    stage.solids.push(body(old, 0.45));
+    const nights = [1, 2, 3, 4];
+    return {
+      limits: { near: 1.0, far: 7.5, low: -0.03, high: 1.2 },
+      spots: {
+        bas: { at: [0, 1.25, 0], far: 1.5, up: 0.12, yaw: 0.35, steps: nights },
+        ot: { at: [0.18, 1.06, 0.18], far: 1.4, up: 0.5, yaw: 0.5, steps: nights },
+        run: { at: polar(2.55, 2.15, 0.9), far: 2.3, up: 0.1, yaw: -0.55, steps: nights },
+      },
+      shots: [
+        [[0, 1.8, -2.6, -0.5, 0.06, 7.2], [0, 1.55, -1.7, 0.12, 0.03, 3.4]],
+        [[-0.7, 1.2, 0.6, 0.75, 0.16, 5.2], [-0.25, 1.3, 0.15, 0.35, 0.10, 2.7]],
+        [[-0.15, 1.2, 0, 1.0, 0.24, 2.3], [-0.1, 1.15, -0.2, -0.05, 0.36, 4.0]],
+        [[0, 1.28, 0, 0.55, 0.08, 1.35], [-0.3, 1.35, 0.15, 0.85, 0.08, 2.4]],
+        [[-0.6, 1.2, 0.3, -0.75, 0.2, 5.0], [-0.3, 1.35, 0.2, 0.3, 0.10, 2.8]],
+        [[-0.6, 1.05, -0.4, -0.1, 0.2, 6.0], [-0.8, 1.2, -0.5, 0.5, 0.12, 4.6]],
+      ],
+      pose(since, now, { step }) {
+        if (step === 0) {
+          dusk.pose(now, 0.05);
+          gate.forEach((fire, i) => fire(now + i * 3));
+          const bow = ease(since(0), 7, 11);
+          waits.head.rotation.set(0.05 + 0.4 * bow, 0.08 * Math.sin(now * 0.4) * (1 - bow), 0);
+          waits.node.rotation.x = 0.05 * bow;
+          waits.breathe(now, 1, GIVEN);
+          return;
+        }
+        if (step === 5) {
+          well.pose(now, { hit: now % 6.5 - 0.4, glow: 0.55, runes: ease(since(5), 0, 4), motes: 0.6, open: 0, gaze: 0 });
+          old.head.rotation.set(0.34, 0.09 * Math.sin(now * 0.31), 0);
+          old.breathe(now);
+          return;
+        }
+        const work = since(2), wake = since(3), later = since(4), morning = ease(wake, -1, 6) * (1 - ease(later, -1, 0)), awake = ease(wake, 2, 5);
+        yard.pose(now, { herb: ease(work, 1, 5), runes: ease(work, 3, 15), morning, awake, call: wake - 2.5, soft: later > 0 ? 0.7 : 1 });
+        travel(stage, odin, later > 0 ? again : way, since, now);
+        const near = later > 0 ? ease(later, 5, 7) : ease(since(1), 5, 7.5), tend = ease(work, 1, 3) * (1 - ease(wake, 0, 1.5));
+        odin.node.rotation.x = 0.10 * near + 0.06 * tend;
+        odin.head.rotation.set(0.32 * near - 0.10 * awake + 0.04 * Math.sin(now * 0.5), 0.10 * Math.sin(now * 0.33), 0.12 * awake * near);
+        odin.left.rotation.set((-0.42 - 0.12 * Math.sin(now * 1.3)) * tend - 0.25 * near * (1 - tend), -0.25 * tend, 0);
+        odin.breathe(now, 1, GIVEN);
+        yard.keep();
+      },
+    };
+  },
+};
+
 
 /** Tahtın başındaki kuş: tünekte bekler, yol boyunca uçar, döner. away ve home saniyedir; negatifse daha olmamıştır. */
 function flier(scene, part, at, out, back) {
@@ -588,4 +661,4 @@ function flier(scene, part, at, out, back) {
   };
 }
 
-export const LATER = { kokler, yolculuk, rehineler };
+export const LATER = { kokler, yolculuk, rehineler, bas };
