@@ -23,7 +23,7 @@ async function checkGroup(chat = state.open) {
 function groupUnsettled(chat, blocked) {
   const view = state.guard;
   return !view || view.encrypted !== chat.encrypted || (view.encrypted && !view.joined)
-    || view.members.some((m) => m.needsApproval || m.left) || blocked.length > 0;
+    || view.members.some((m) => m.needsApproval || m.left || m.waiting) || blocked.length > 0;
 }
 
 function groupTrust(chat) {
@@ -31,12 +31,16 @@ function groupTrust(chat) {
   if (!chat.encrypted) {
     return {
       text: 'Uçtan uca şifreli değil', tone: 'plain',
-      banner: view?.canEncrypt ? 'Bütün üyeler hazır. Bu grubun şifrelemesini açabilirsin.' : null,
+      banner: view?.canEncrypt ? 'Bu grup uçtan uca şifreli değil. Bütün üyeler hazır.' : null,
+      action: 'Şifrelemeyi aç',
     };
   }
   if (view && !view.joined) return { text: 'Anahtar bekleniyor', tone: 'warn', banner: view.text };
   const waiting = view?.members.filter((m) => m.needsApproval) ?? [];
-  if (!waiting.length) return { text: 'Mesajlar uçtan uca şifreli', tone: 'ok', banner: null };
+  if (!waiting.length) {
+    const late = view?.members.filter((m) => m.waiting).map((m) => m.username).join(', ');
+    return { text: 'Mesajlar uçtan uca şifreli', tone: 'ok', banner: late ? `Uygulamasını güncelleyince katılacak: ${late}.` : null };
+  }
   const names = waiting.map((m) => m.userId === state.me.id ? 'kendi cihazın' : m.username).join(', ');
   return {
     text: 'Onay bekleyen cihaz var', tone: 'warn',
@@ -52,7 +56,15 @@ function groupMemberNote(view, m) {
     if (!blocker) return 'Hazır';
     return blocker.label ? `${blocker.label}: uygulama güncellenmeli` : 'Henüz hiçbir cihazda oturumu yok';
   }
+  if (m.waiting) return 'Uygulamasını güncelleyince katılacak';
   return m.devices ? `Mesajları ${m.devices} cihazda okuyabilir` : 'Mesajları henüz okuyamıyor';
+}
+
+/** Uyarı şeridindeki düğme: şifreleme açılabiliyorsa doğrudan onayına gider. */
+function groupBannerAction(chat = state.open) {
+  const view = state.guard;
+  if (!chat.encrypted && view?.canEncrypt && !view.members.some((m) => m.needsApproval)) return confirmEncrypt(chat, view);
+  groupSecuritySheet(chat);
 }
 
 async function groupSecuritySheet(chat = state.open) {

@@ -4,6 +4,8 @@ import SwiftUI
 struct GroupSecurityView: View {
     let conversationId: String
     let title: String
+    /// Sohbetteki çağrıdan gelindiyse onay penceresi hemen açılır.
+    var startsEncrypting = false
 
     @EnvironmentObject private var session: Session
     @Environment(\.dismiss) private var dismiss
@@ -38,7 +40,10 @@ struct GroupSecurityView: View {
             .navigationTitle("Grubun güvenliği")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Kapat") { dismiss() } }
-            .task { await load() }
+            .task {
+                await load()
+                if startsEncrypting, let view, view.canEncrypt, view.waiting.isEmpty { asksEncrypt = true }
+            }
             .sheet(item: $approving, onDismiss: { Task { await load() } }) { member in
                 SecurityView(peer: member.userId, title: member.username)
             }
@@ -64,6 +69,7 @@ struct GroupSecurityView: View {
         if member.needsApproval {
             return member.userId == session.me?.id ? "Yeni cihazını Ayarlar'dan onayla" : "Cihazı onayını bekliyor"
         }
+        if member.waiting { return "Uygulamasını güncelleyince katılacak" }
         if view.encrypted {
             return member.devices > 0 ? "Mesajları \(member.devices) cihazda okuyabilir" : "Mesajları henüz okuyamıyor"
         }
@@ -142,9 +148,12 @@ extension GroupSecurity {
 
     /// Sohbetin üstündeki uyarı; her şey yolundaysa nil.
     func warning(me: String?) -> String? {
-        if !encrypted { return canEncrypt ? "Bütün üyeler hazır. Bu grubun şifrelemesini açabilirsin." : nil }
+        if !encrypted { return canEncrypt ? "Bu grup uçtan uca şifreli değil. Bütün üyeler hazır." : nil }
         if !joined { return text }
-        guard !waiting.isEmpty else { return nil }
+        guard !waiting.isEmpty else {
+            let late = members.filter(\.waiting).map(\.username).joined(separator: ", ")
+            return late.isEmpty ? nil : "Uygulamasını güncelleyince katılacak: \(late)."
+        }
         let names = waiting.map { $0.userId == me ? "kendi cihazın" : $0.username }.joined(separator: ", ")
         return "Onayını bekleyen cihaz var: \(names). Onaylayana kadar bu gruba yazamayabilirsin, o cihazdan gelenler de bekler."
     }

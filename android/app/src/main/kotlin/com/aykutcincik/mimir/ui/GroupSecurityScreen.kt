@@ -40,19 +40,26 @@ private const val SERVER_SEES =
         "sunucuya görünür."
 
 /** Grup sohbetinin başlığında ve uyarı şeridinde yazan. [locked] yalnızca her şey yolundaysa doğrudur. */
-internal class GroupTrust(val text: String, val locked: Boolean, val banner: String? = null)
+internal class GroupTrust(val text: String, val locked: Boolean, val banner: String? = null, val offersEncryption: Boolean = false)
 
 internal fun groupTrust(encrypted: Boolean, view: GroupSecurityView?, myId: String): GroupTrust {
     if (!encrypted) {
         val ready = view?.canEncrypt == true
         return GroupTrust(
             "uçtan uca şifreli değil", locked = false,
-            banner = if (ready) "Bütün üyeler hazır. Bu grubun şifrelemesini açabilirsin." else null,
+            banner = if (ready) "Bu grup uçtan uca şifreli değil. Bütün üyeler hazır." else null,
+            offersEncryption = ready,
         )
     }
     if (view != null && !view.joined) return GroupTrust("anahtar bekleniyor", locked = false, banner = view.text)
     val waiting = view?.members?.filter { it.needsApproval }.orEmpty()
-    if (waiting.isEmpty()) return GroupTrust("uçtan uca şifreli", locked = true)
+    if (waiting.isEmpty()) {
+        val late = view?.members?.filter { it.waiting }.orEmpty().joinToString { it.username }
+        return GroupTrust(
+            "uçtan uca şifreli", locked = true,
+            banner = if (late.isEmpty()) null else "Uygulamasını güncelleyince katılacak: $late.",
+        )
+    }
     val names = waiting.joinToString { if (it.userId == myId) "kendi cihazın" else it.username }
     return GroupTrust(
         "onay bekleyen cihaz var", locked = false,
@@ -64,11 +71,12 @@ internal fun groupTrust(encrypted: Boolean, view: GroupSecurityView?, myId: Stri
 /** Durum kesin değilse her haberde yeniden sorulur. */
 internal fun groupUnsettled(encrypted: Boolean, view: GroupSecurityView?): Boolean =
     view == null || view.encrypted != encrypted || (view.encrypted && !view.joined) ||
-        view.members.any { it.needsApproval || it.left }
+        view.members.any { it.needsApproval || it.left || it.waiting }
 
 private fun memberNote(view: GroupSecurityView, m: GroupMember): String {
     if (m.left) return "Gruptan ayrıldı. Sıradaki mesajdan önce anahtar yenilenir."
     if (m.needsApproval) return "Cihazı onayını bekliyor"
+    if (m.waiting) return "Uygulamasını güncelleyince katılacak"
     if (!view.encrypted) {
         val blocker = view.blockers.firstOrNull { it.username == m.username } ?: return "Hazır"
         return blocker.label?.let { "$it: uygulama güncellenmeli" } ?: "Henüz hiçbir cihazda oturumu yok"
@@ -86,6 +94,7 @@ fun GroupSecurityScreen(
     title: String,
     onBack: () -> Unit,
     onReview: (userId: String, username: String?) -> Unit,
+    startsEncrypting: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     var view by remember { mutableStateOf<GroupSecurityView?>(null) }
@@ -93,7 +102,7 @@ fun GroupSecurityScreen(
     var busy by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf<Decision?>(null) }
 
-    fun run(work: (GroupEngine) -> Unit) {
+    fun run(then: () -> Unit = {}, work: (GroupEngine) -> Unit) {
         if (busy) return
         busy = true
         error = null
@@ -110,10 +119,17 @@ fun GroupSecurityScreen(
                 error = error ?: e.message
             }
             busy = false
+            then()
         }
     }
 
-    LaunchedEffect(conversationId) { run {} }
+    LaunchedEffect(conversationId) {
+        // Sohbetteki çağrıdan gelindiyse onay penceresi hemen açılır.
+        run(then = {
+            val ready = view?.let { it.canEncrypt && it.members.none { m -> m.needsApproval } } == true
+            if (startsEncrypting && ready) asking = Decision.Encrypt
+        }) {}
+    }
 
     fun names(members: List<GroupMember>) =
         members.joinToString { if (it.userId == currentUserId) "sen" else it.username }

@@ -99,7 +99,10 @@ sealed interface AuthDetail {
     data class GroupDetail(val conversationId: String) : AuthDetail
     /** [peerUsername] boşsa kendi cihazlarımız. */
     data class Security(val peerUserId: String, val peerUsername: String?, val back: AuthDetail) : AuthDetail
-    data class GroupSecurity(val conversationId: String, val title: String, val back: AuthDetail) : AuthDetail
+    /** [encrypt]: sohbetteki çağrıdan gelindi, şifrelemeyi açma onayı hemen sorulur. */
+    data class GroupSecurity(
+        val conversationId: String, val title: String, val back: AuthDetail, val encrypt: Boolean = false,
+    ) : AuthDetail
     data object Devices : AuthDetail
 }
 
@@ -392,9 +395,11 @@ private fun AuthedScaffold(
                             onOpenSecurity = { peerId ->
                                 onUpdate(state.copy(detail = AuthDetail.Security(peerId, detail.displayName, detail)))
                             },
-                            onOpenGroupSecurity = { title ->
+                            onOpenGroupSecurity = { title, encrypt ->
                                 onUpdate(
-                                    state.copy(detail = AuthDetail.GroupSecurity(detail.conversationId, title, detail))
+                                    state.copy(
+                                        detail = AuthDetail.GroupSecurity(detail.conversationId, title, detail, encrypt),
+                                    )
                                 )
                             },
                         )
@@ -410,8 +415,9 @@ private fun AuthedScaffold(
                         title = detail.title,
                         onBack = { onUpdate(state.copy(detail = detail.back)) },
                         onReview = { id, name ->
-                            onUpdate(state.copy(detail = AuthDetail.Security(id, name, detail)))
+                            onUpdate(state.copy(detail = AuthDetail.Security(id, name, detail.copy(encrypt = false))))
                         },
+                        startsEncrypting = detail.encrypt,
                     )
                     AuthDetail.Devices -> SecurityScreen(
                         userId = state.userId,

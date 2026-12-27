@@ -40,7 +40,7 @@ struct NewGroupView: View {
                 } header: {
                     Text("Üyeler")
                 } footer: {
-                    Text("Grup uçtan uca şifreli başlamaz. Bütün üyeler hazır olunca şifrelemeyi sen açarsın.")
+                    Text("Grup baştan uçtan uca şifreli açılır. Uygulaması eski olan üye, güncelleyince kendiliğinden katılır.")
                 }
             }
             .navigationTitle("Yeni grup")
@@ -67,9 +67,9 @@ struct NewGroupView: View {
             session.changed()
             dismiss()
             onCreated(Conversation(id: id, title: trimmed, direct: false, pomodoro: pomodoro,
-                                   peer: nil, encrypted: false, lastText: nil, lastAtMs: nil, unread: 0))
+                                   peer: nil, encrypted: true, lastText: nil, lastAtMs: nil, unread: 0))
         } catch {
-            self.error = error.localizedDescription
+            self.error = GroupProblem.text(error)
         }
     }
 }

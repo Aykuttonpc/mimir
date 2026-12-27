@@ -22,6 +22,7 @@ struct ChatView: View {
     @State private var showsSecurity = false
     /// Grubun durumu; ağ yokken nil kalır.
     @State private var guardView: GroupSecurity?
+    @State private var startsEncrypting = false
     @State private var nowEncrypted: Bool?
     @State private var picked: PhotosPickerItem?
     @State private var showsDraft = false
@@ -78,11 +79,11 @@ struct ChatView: View {
             }
         }
         .sheet(isPresented: $showsGroup) { GroupView(conversationId: conversationId, title: renamed ?? title) }
-        .sheet(isPresented: $showsSecurity, onDismiss: { Task { await checkTrust() } }) {
+        .sheet(isPresented: $showsSecurity, onDismiss: { startsEncrypting = false; Task { await checkTrust() } }) {
             if direct {
                 if let peer { SecurityView(peer: peer, title: title) }
             } else {
-                GroupSecurityView(conversationId: conversationId, title: renamed ?? title)
+                GroupSecurityView(conversationId: conversationId, title: renamed ?? title, startsEncrypting: startsEncrypting)
             }
         }
         .onChange(of: picked) { _, item in if item != nil { showsDraft = true } }
@@ -99,6 +100,7 @@ struct ChatView: View {
     }
 
     private var encrypted: Bool { nowEncrypted ?? startsEncrypted }
+    private var offersEncryption: Bool { !direct && !encrypted && guardView?.canEncrypt == true }
     private var keyless: Bool { guardView?.joined == false }
 
     private var groupState: String {
@@ -124,7 +126,10 @@ struct ChatView: View {
             Text(text)
                 .font(.footnote)
             Spacer()
-            Button("İncele") { showsSecurity = true }
+            Button(offersEncryption ? "Şifrelemeyi aç" : "İncele") {
+                startsEncrypting = offersEncryption
+                showsSecurity = true
+            }
         }
         .padding()
         .background(.bar)
@@ -273,7 +278,7 @@ struct ChatView: View {
     /// Yolunda giden grup yalnızca açılışta sorulur; onay ya da anahtar beklenirken her haberde.
     private func checkGroup() async {
         if let known = guardView, known.encrypted == encrypted, session.blocked.isEmpty,
-           !encrypted || (known.joined && !known.members.contains { $0.needsApproval || $0.left }) { return }
+           !encrypted || (known.joined && !known.members.contains { $0.needsApproval || $0.left || $0.waiting }) { return }
         await askGroup()
     }
 

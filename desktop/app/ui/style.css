@@ -121,8 +121,9 @@ aside header { display: flex; align-items: center; gap: 10px; padding-left: 8px;
 /* Grupta şifre olmaması bir arıza değil, kalıcı bir bilgi: okunur kalır ama bağırmaz. */
 .lock.plain { border-color: transparent; background: var(--panel); color: var(--quiet); }
 .safe { color: var(--ok); }
-.banner { display: flex; align-items: center; gap: 16px; padding: 10px 24px; background: var(--warn-bg); color: var(--warn-text); font-size: 13px; }
-.banner span { flex: 1; }
+.banner { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 10px 24px; background: var(--warn-bg); color: var(--warn-text); font-size: 13px; }
+.banner.calm { background: var(--panel); color: var(--text); }
+.banner span { flex: 1 1 140px; }
 .banner button { border-color: currentColor; }
 .banner button:hover { background: transparent; text-decoration: underline; }
 #messages { flex: 1; overflow-y: auto; padding: 16px 24px; display: flex; flex-direction: column; gap: 3px; }

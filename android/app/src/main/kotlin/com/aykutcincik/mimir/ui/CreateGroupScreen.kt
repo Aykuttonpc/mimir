@@ -52,6 +52,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aykutcincik.mimir.Apis
+import com.aykutcincik.mimir.crypto.E2eeException
+import com.aykutcincik.mimir.crypto.MessageBox
 import com.aykutcincik.mimir.data.ApiResult
 import com.aykutcincik.mimir.data.FriendDto
 import com.aykutcincik.mimir.ui.components.MimirAvatar
@@ -72,7 +74,6 @@ fun CreateGroupScreen(
 ) {
     val scope = rememberCoroutineScope()
     val friendsApi = remember(accessToken) { Apis.friends(accessToken) }
-    val messagingApi = remember(accessToken) { Apis.messaging(accessToken) }
 
     var step by remember { mutableStateOf(Step.SelectFriends) }
     val friends = remember { mutableStateListOf<FriendDto>() }
@@ -139,10 +140,11 @@ fun CreateGroupScreen(
                             errorText = null
                             scope.launch {
                                 val trimmed = name.trim()
-                                when (val r = messagingApi.createGroup(trimmed, selectedIds.toList(), pomodoro)) {
-                                    is ApiResult.Success -> onCreated(r.value.id, trimmed, pomodoro)
-                                    is ApiResult.Error -> errorText = "Oluşturulamadı (HTTP ${r.code}) ${r.errorKey ?: ""}"
-                                    is ApiResult.Failure -> errorText = "Bağlantı hatası: ${r.cause.message}"
+                                val members = selectedIds.toList()
+                                try {
+                                    onCreated(MessageBox.withGroups { it.create(trimmed, members, pomodoro) }, trimmed, pomodoro)
+                                } catch (e: E2eeException) {
+                                    errorText = e.message
                                 }
                                 creating = false
                             }
@@ -201,8 +203,8 @@ fun CreateGroupScreen(
                         modifier = Modifier.padding(horizontal = 16.dp),
                     )
                     Text(
-                        text = "Grup uçtan uca şifreli açılmaz. Bütün üyelerin uygulaması güncelse şifrelemeyi " +
-                            "grup bilgisinden açabilirsin.",
+                        text = "Grup baştan uçtan uca şifreli açılır. Uygulaması eski olan üye, güncelleyince " +
+                            "kendiliğinden katılır.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),

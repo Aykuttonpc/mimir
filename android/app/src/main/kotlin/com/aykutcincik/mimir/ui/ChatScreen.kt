@@ -108,7 +108,7 @@ fun ChatScreen(
     onStartCall: ((peerUserId: String) -> Unit)? = null,
     onOpenSecurity: ((peerUserId: String) -> Unit)? = null,
     onOpenRoom: ((title: String, pomodoro: Boolean) -> Unit)? = null,
-    onOpenGroupSecurity: ((title: String) -> Unit)? = null,
+    onOpenGroupSecurity: ((title: String, encrypt: Boolean) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
@@ -391,7 +391,7 @@ fun ChatScreen(
                                         contentDescription = "Uçtan uca şifreli, ayrıntıyı göster",
                                         tint = MaterialTheme.colorScheme.tertiary,
                                         modifier = Modifier
-                                            .clickable { onOpenGroupSecurity?.invoke(groupName) }
+                                            .clickable { onOpenGroupSecurity?.invoke(groupName, false) }
                                             .padding(4.dp)
                                             .size(16.dp),
                                     )
@@ -456,7 +456,12 @@ fun ChatScreen(
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             security.banner?.takeIf { isGroup }?.let { text ->
-                SecurityBanner(text, action = "İncele", onClick = { onOpenGroupSecurity?.invoke(groupName) })
+                val encrypts = security.offersEncryption
+                SecurityBanner(
+                    text,
+                    action = if (encrypts) "Şifrelemeyi aç" else "İncele",
+                    onClick = { onOpenGroupSecurity?.invoke(groupName, encrypts) },
+                )
             }
             val peer = peerUserId
             if (peer != null && (peer in blocked || trust == PeerTrust.IDENTITY_CHANGED)) {

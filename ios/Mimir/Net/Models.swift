@@ -78,6 +78,8 @@ struct SecuredMember: Decodable, Identifiable {
     let devices: Int
     let needsApproval: Bool
     let left: Bool
+    /// Uygulamasını güncelleyince kendiliğinden katılacak
+    let waiting: Bool
     var id: String { userId }
 }
 

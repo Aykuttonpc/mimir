@@ -576,11 +576,13 @@ function renderTrust() {
   const chat = state.open;
   const lock = $('chat-lock');
   if (!chat.direct) {
-    const { text, tone, banner } = groupTrust(chat);
+    const { text, tone, banner, action } = groupTrust(chat);
     lock.textContent = text;
     lock.className = `lock ${tone}`;
     $('banner').hidden = !banner;
+    $('banner').className = tone === 'ok' ? 'banner calm' : 'banner';
     $('banner-text').textContent = banner ?? '';
+    $('banner-go').textContent = action ?? 'İncele';
     return;
   }
   const text = {
@@ -591,6 +593,8 @@ function renderTrust() {
   lock.className = `lock ${state.trust === 'changed' || state.trust === 'none' ? 'warn' : 'ok'}`;
   const waiting = state.trust === 'changed' || state.trust === 'newDevice' || state.blocked.has(chat.peer);
   $('banner').hidden = !waiting;
+  $('banner').className = 'banner';
+  $('banner-go').textContent = 'İncele';
   $('banner-text').textContent = state.trust === 'changed'
     ? `${chat.title} başka bir cihaza geçmiş. Güvenlik kodunu karşılaştırıp onaylamadan mesaj gönderilmez.`
     : `${chat.title} onaylamadığın bir cihaz kullanıyor. O cihazdan gelenler onayını bekliyor.`;
@@ -598,7 +602,7 @@ function renderTrust() {
 
 const openSecurity = () => state.open.direct ? securitySheet() : groupSecuritySheet();
 $('chat-lock').addEventListener('click', openSecurity);
-$('banner-go').addEventListener('click', openSecurity);
+$('banner-go').addEventListener('click', () => state.open.direct ? securitySheet() : groupBannerAction());
 
 /** `done` verilirse onaydan sonra sohbet yerine o sürer: grup üyesi onaylanıyordur. */
 async function securitySheet({ peer, title, done } = state.open) {
@@ -845,18 +849,20 @@ $('add-group').addEventListener('click', () => {
         event.preventDefault();
         const members = people.filter((p) => p.box.checked).map((p) => p.id);
         if (!members.length) { error.textContent = 'En az bir kişi seç.'; return; }
+        error.textContent = '';
+        go.disabled = true;
         try {
           const id = await call('createGroup', { name: name.value.trim(), members, pomodoro: pomodoro.checked });
           state.conversations = await call('conversations');
           $('sheet').close();
           await openChat(id);
-        } catch (e) { error.textContent = message(e); }
+        } catch (e) { error.textContent = groupMessage(e); } finally { go.disabled = false; }
       },
     },
   }, name, el('label', { className: 'pick' }, pomodoro, el('span', {}, icon('kuyu'), 'Pomodoro grubu',
     el('small', { textContent: 'Ortak sayaç, hep açık çalışma odası ve haftalık yarış' }))),
   el('div', { className: 'picks' }, ...people.map((p) => el('label', { className: 'pick' }, p.box, p.name))),
-  el('p', { className: 'quiet', textContent: 'Grup uçtan uca şifreli başlamaz. Bütün üyeler hazır olunca şifrelemeyi sen açarsın.' }), error);
+  el('p', { className: 'quiet', textContent: 'Grup baştan uçtan uca şifreli açılır. Uygulaması eski olan üye, güncelleyince kendiliğinden katılır.' }), error);
   const go = el('button', { className: 'primary', textContent: 'Kur' });
   go.setAttribute('form', 'group-form');
   sheet('Yeni grup', form, actions(go));

@@ -103,7 +103,8 @@ internal fun FlowException.toE2ee(): E2eeException = when (this) {
 private fun refusal(status: Int, code: String): String = when (code) {
     "not_friends" -> "Gruba yalnızca arkadaşlarını ekleyebilirsin."
     "already_member" -> "Bu kişi zaten grupta."
-    "group_full" -> "Grup dolu. En fazla 50 kişi olabilir."
+    "encrypted_groups_unsupported" -> "Sunucu henüz şifreli grup açamıyor. Grup kurulmadı."
+    "group_too_large", "group_full" -> "Grup dolu. En fazla 50 kişi olabilir."
     "owner_cannot_leave_or_be_removed" -> "Grubun sahibi gruptan çıkarılamaz."
     "device_list_changed", "group_not_ready" -> "Bu sırada bir üyenin cihazları değişti. Yeniden dene."
     "stale_epoch", "rekey_required" -> "Grubun anahtarı bu sırada değişti. Tekrar dene."
