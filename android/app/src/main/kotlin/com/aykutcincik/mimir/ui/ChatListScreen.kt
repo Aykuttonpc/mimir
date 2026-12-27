@@ -32,6 +32,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -45,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.aykutcincik.mimir.call.group.GroupCalls
 import com.aykutcincik.mimir.data.ApiResult
 import com.aykutcincik.mimir.data.ConversationDto
 import com.aykutcincik.mimir.ui.components.AnimatedListItem
@@ -67,6 +69,7 @@ fun ChatListScreen(
     val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val api = remember(accessToken) { com.aykutcincik.mimir.Apis.messaging(accessToken) }
     val mounted = rememberMountedState()
+    val rosters by GroupCalls.rosters.collectAsState()
 
     val items = remember { mutableStateListOf<ConversationDto>() }
     var loading by remember { mutableStateOf(false) }
@@ -215,6 +218,7 @@ fun ChatListScreen(
                     AnimatedListItem(visible = mounted.value, delayMillis = (idx * 30).coerceAtMost(300)) {
                         ConversationCard(
                             c = c,
+                            calling = rosters[c.id]?.size ?: 0,
                             onClick = { onOpenChat(c.id, c.displayName, c.isGroup) },
                         )
                     }
@@ -225,7 +229,7 @@ fun ChatListScreen(
 }
 
 @Composable
-private fun ConversationCard(c: ConversationDto, onClick: () -> Unit) {
+private fun ConversationCard(c: ConversationDto, calling: Int, onClick: () -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
@@ -252,9 +256,13 @@ private fun ConversationCard(c: ConversationDto, onClick: () -> Unit) {
                 )
                 val preview = c.lastMessageContent ?: "(mesaj yok)"
                 Text(
-                    text = if (c.lastMessageFromMe) "Sen: $preview" else preview,
+                    text = when {
+                        calling > 0 -> "$calling kişi aramada"
+                        c.lastMessageFromMe -> "Sen: $preview"
+                        else -> preview
+                    },
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (calling > 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

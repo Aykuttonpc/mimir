@@ -16,10 +16,14 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GroupAdd
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -28,6 +32,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -70,6 +75,7 @@ fun FriendsScreen(
     var errorText by remember { mutableStateOf<String?>(null) }
     var searchQuery by remember { mutableStateOf("") }
     var searchOpen by remember { mutableStateOf(false) }
+    var leaving by remember { mutableStateOf<FriendDto?>(null) }
 
     suspend fun reload() {
         loading = true
@@ -184,16 +190,38 @@ fun FriendsScreen(
             ) {
                 itemsIndexed(filtered, key = { _, it -> it.userId }) { idx, f ->
                     AnimatedListItem(visible = mounted.value, delayMillis = (idx * 30).coerceAtMost(300)) {
-                        FriendCard(f = f, onClick = { onOpenChat(f.userId, f.username) })
+                        FriendCard(f = f, onClick = { onOpenChat(f.userId, f.username) }, onRemove = { leaving = f })
                     }
                 }
             }
         }
     }
+
+    leaving?.let { friend ->
+        AlertDialog(
+            onDismissRequest = { leaving = null },
+            title = { Text("Arkadaşlıktan çıkar") },
+            text = { Text("@${friend.username} listenden çıkar. Var olan sohbetiniz durur; yeni grup kurarken onu ekleyemezsin.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    leaving = null
+                    scope.launch {
+                        when (val r = api.unfriend(friend.userId)) {
+                            is ApiResult.Success -> items.removeAll { it.userId == friend.userId }
+                            is ApiResult.Error -> errorText = "Çıkarılamadı (HTTP ${r.code})"
+                            is ApiResult.Failure -> errorText = "Bağlantı hatası: ${r.cause.message}"
+                        }
+                    }
+                }) { Text("Çıkar", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { leaving = null }) { Text("Vazgeç") } },
+        )
+    }
 }
 
 @Composable
-private fun FriendCard(f: FriendDto, onClick: () -> Unit) {
+private fun FriendCard(f: FriendDto, onClick: () -> Unit, onRemove: () -> Unit) {
+    var menuOpen by remember { mutableStateOf(false) }
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
@@ -214,6 +242,14 @@ private fun FriendCard(f: FriendDto, onClick: () -> Unit) {
                     color = if (f.isOnline) MaterialTheme.colorScheme.tertiary
                     else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+            Box {
+                IconButton(onClick = { menuOpen = true }) {
+                    Icon(Icons.Default.MoreVert, contentDescription = "@${f.username} için seçenekler", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(text = { Text("Arkadaşlıktan çıkar") }, onClick = { menuOpen = false; onRemove() })
+                }
             }
         }
     }

@@ -26,6 +26,13 @@ final class Session: ObservableObject {
     /// Hesapta bu iPhone'un onaylamadığı bir cihaz var.
     @Published private(set) var ownDeviceWaiting = false
 
+    /// Son bilinen arkadaşlar; bağlantı ya da çevrimiçi durumu değişince yenilenir.
+    @Published private(set) var friends: [Friend] = []
+    /// Sohbetlerde şu anda yazanlar ve haberin geldiği an.
+    @Published private(set) var typing: [String: [String: Date]] = [:]
+    /// Arkadaşlık kodun kullanıldığında bir kez gösterilir.
+    @Published var friendNews: String?
+
     private var opened: Core?
 
     var core: Core {
@@ -66,6 +73,26 @@ final class Session: ObservableObject {
         isOutdated = version.required
     }
 
+    func loadFriends() async throws {
+        friends = try await core.call("friends")
+    }
+
+    // Karşı taraf koparsa "durdu" haberi hiç gelmez.
+    private func heard(_ user: String, in conversation: String, typing now: Bool) {
+        let at = Date.now
+        typing[conversation, default: [:]][user] = now ? at : nil
+        guard now else { return }
+        Task {
+            try? await Task.sleep(for: .seconds(30))
+            if typing[conversation]?[user] == at { typing[conversation]?[user] = nil }
+        }
+    }
+
+    private func forgetPeople() {
+        friends = []
+        typing = [:]
+    }
+
     func eraseAndRestart() async {
         do {
             try Core.erase()
@@ -104,6 +131,7 @@ final class Session: ObservableObject {
         Avatars.shared.forget()
         try await core.run("logout")
         me = nil
+        forgetPeople()
         blocked = []
         ownDeviceWaiting = false
     }
@@ -122,15 +150,22 @@ final class Session: ObservableObject {
             offline = nil
             isOutdated = false
             RoomHost.shared.online()
+            Task { try? await loadFriends() }
             Push.shared.send()
             Task { await Avatars.shared.load() }
             GroupCalls.shared.online()
         case .upgradeRequired: isOutdated = true
-        case .offline(let message): offline = message
+        case .offline(let message):
+            offline = message
+            typing = [:]
+        case .typing(let conversation, let user, let now): heard(user, in: conversation, typing: now)
+        case .friendCode(let username, let friends):
+            friendNews = friends ? "\(username) artık arkadaşın." : "\(username) sana istek gönderdi. Arkadaşlar sekmesinden yanıtlayabilirsin."
         case .devices: Task { await checkOwnDevices() }
         case .signedOut, .deviceRemoved:
             if case .deviceRemoved = update { isRemoved = true }
             me = nil
+            forgetPeople()
             ownDeviceWaiting = false
             RoomHost.shared.signOut()
             Push.shared.forget()
@@ -142,6 +177,7 @@ final class Session: ObservableObject {
             RoomHost.shared.receive(event)
         case .friends:
             revision += 1
+            Task { try? await loadFriends() }
             Task { await Avatars.shared.load() }
         case .changed(let waiting):
             blocked.formUnion(waiting)

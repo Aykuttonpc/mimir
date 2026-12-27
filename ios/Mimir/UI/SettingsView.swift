@@ -7,6 +7,8 @@ struct SettingsView: View {
     @State private var asksLogout = false
     @State private var reviews = false
     @State private var removing: Device?
+    @State private var profile: Profile?
+    @AppStorage(Appearance.key) private var appearance = Appearance.system
 
     var body: some View {
         NavigationStack {
@@ -31,6 +33,13 @@ struct SettingsView: View {
                         }
                     }
                 }
+                Section("Görünüm") {
+                    Picker("Tema", selection: $appearance) {
+                        ForEach(Appearance.allCases) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                }
+                privacy
                 Section("Cihazların") {
                     if let devices {
                         ForEach(devices) { device in row(device) }
@@ -62,6 +71,38 @@ struct SettingsView: View {
                 }
             }
         }
+    }
+
+    private var privacy: some View {
+        Section {
+            if profile != nil {
+                Toggle("Son görülme ve çevrimiçi", isOn: shares(\.shareLastSeen, "shareLastSeen"))
+                Toggle("Okundu bilgisi", isOn: shares(\.shareReadReceipts, "shareReadReceipts"))
+            } else {
+                Text("Bağlantı yok, ayarlar gösterilemiyor.").foregroundStyle(.secondary)
+            }
+        } header: {
+            Text("Gizlilik")
+        } footer: {
+            Text("Son görülme kapalıyken arkadaşların ne zaman çevrimiçi olduğunu görmez; sunucu da saklamaz. Okundu bilgisi kapalıyken mesajları okuduğun karşı tarafa bildirilmez.")
+        }
+    }
+
+    private func shares(_ field: WritableKeyPath<Profile, Bool>, _ name: String) -> Binding<Bool> {
+        Binding(get: { profile?[keyPath: field] ?? false }, set: { on in
+            profile?[keyPath: field] = on
+            Task {
+                do {
+                    var args: [String: Any] = ["shareLastSeen": NSNull(), "shareReadReceipts": NSNull()]
+                    args[name] = on
+                    try await session.core.run("setPrivacy", args)
+                    error = nil
+                } catch {
+                    profile?[keyPath: field] = !on
+                    self.error = error.localizedDescription
+                }
+            }
+        })
     }
 
     private func row(_ device: Device) -> some View {
@@ -100,5 +141,6 @@ struct SettingsView: View {
         guard let id = session.me?.id else { return }
         let view: Security? = try? await session.core.call("security", ["userId": id])
         devices = view?.devices
+        profile = try? await session.core.call("profile")
     }
 }

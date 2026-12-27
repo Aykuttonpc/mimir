@@ -26,6 +26,10 @@ struct ChatView: View {
     @State private var nowEncrypted: Bool?
     @State private var picked: PhotosPickerItem?
     @State private var showsDraft = false
+    @State private var typing = TypingSender()
+    @State private var names: [String: String] = [:]
+    /// Üye listesi sorulmuş göndericiler; gruptan çıkmış olan her haberde yeniden sorulmasın.
+    @State private var asked: Set<String> = []
 
     private static let pageSize = 60
 
@@ -36,11 +40,12 @@ struct ChatView: View {
                     if hasOlder {
                         Button("Daha eski mesajlar") { Task { await loadOlder() } }.font(.footnote)
                     }
+                    let named = namedMessages
                     ForEach(messages) { message in
                         if message.status == "notice" {
                             NoticeLine(text: message.body).id(message.id)
                         } else {
-                            MessageBubble(message: message)
+                            MessageBubble(message: message, sender: named.contains(message.id) ? name(of: message.sender) : nil)
                                 .id(message.id)
                                 .contextMenu { actions(for: message) }
                         }
@@ -62,6 +67,7 @@ struct ChatView: View {
         .safeAreaInset(edge: .bottom) { composer }
         .navigationTitle(renamed ?? title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .principal) { heading } }
         .toolbar {
             if direct {
                 Button { showsSecurity = true } label: {
@@ -91,8 +97,51 @@ struct ChatView: View {
         .sheet(isPresented: $showsDraft, onDismiss: { picked = nil }) {
             if let picked { PhotoDraft(item: picked, title: renamed ?? title, send: sendPhoto) }
         }
-        .task(id: session.revision) { await load(); await followGroup() }
+        .onChange(of: draft) { _, text in
+            if editing == nil, let core = try? session.core { typing.typed(text, in: conversationId, core: core) }
+        }
+        .onDisappear { typing.stop() }
+        .task(id: session.revision) { await load(); await loadNames(); await followGroup() }
         .task { await checkTrust() }
+    }
+
+    private var heading: some View {
+        TimelineView(.everyMinute) { _ in
+            VStack(spacing: 0) {
+                Text(renamed ?? title).font(.headline).lineLimit(1)
+                if let status { Text(status).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    /// Yazan varsa o, yoksa karşı tarafın son görülmesi.
+    private var status: String? {
+        let writers = (session.typing[conversationId] ?? [:]).keys.filter { $0 != session.me?.id }
+        guard let first = writers.first else {
+            return direct ? session.friends.first { $0.userId == peer }?.presence : nil
+        }
+        if direct { return "yazıyor…" }
+        return writers.count == 1 ? "\(knownName(first) ?? "biri") yazıyor…" : "\(writers.count) kişi yazıyor…"
+    }
+
+    private func knownName(_ user: String) -> String? {
+        names[user] ?? session.friends.first { $0.userId == user }?.username
+    }
+
+    private func name(of sender: String) -> String { knownName(sender) ?? "Grup üyesi" }
+
+    /// Grupta art arda gelenlerin ilkinde gönderenin adı yazar.
+    private var namedMessages: Set<String> {
+        guard !direct else { return [] }
+        var last: String?
+        var named: Set<String> = []
+        for message in messages {
+            if message.status == "notice" { last = nil; continue }
+            if !message.mine && message.sender != last { named.insert(message.id) }
+            last = message.sender
+        }
+        return named
     }
 
     private var needsApproval: Bool {
@@ -274,6 +323,15 @@ struct ChatView: View {
         }
     }
 
+    private func loadNames() async {
+        guard !direct else { return }
+        let unknown = Set(messages.filter { !$0.mine && $0.status != "notice" }.map(\.sender)).subtracting(names.keys)
+        guard !unknown.isSubset(of: asked),
+              let group: GroupDetail = try? await session.core.call("group", ["conversationId": conversationId]) else { return }
+        asked.formUnion(unknown)
+        for member in group.members { names[member.userId] = member.username }
+    }
+
     /// Grup silindiyse ya da çıkarıldıysan sohbet kapanır; adı değiştiyse başlık yenilenir.
     private func followGroup() async {
         guard !direct, let all: [Conversation] = try? await session.core.call("conversations") else { return }
@@ -336,11 +394,18 @@ private struct NoticeLine: View {
 
 private struct MessageBubble: View {
     let message: Message
+    let sender: String?
 
     var body: some View {
         HStack {
             if message.mine { Spacer(minLength: 40) }
             VStack(alignment: message.mine ? .trailing : .leading, spacing: 2) {
+                if let sender {
+                    Text(sender)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(.leading, 12)
+                }
                 if let photo = message.photo {
                     PhotoBubble(message: message, photo: photo)
                 } else {

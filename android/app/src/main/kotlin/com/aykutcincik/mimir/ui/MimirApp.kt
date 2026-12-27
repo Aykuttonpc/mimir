@@ -322,6 +322,12 @@ private fun AuthedScaffold(
                 // Açık sohbet kendisi eşitler; kapalıyken de anahtar geride kalmasın.
                 is RealtimeClient.RealtimeEvent.GroupKeysChanged ->
                     launch { MessageBox.sync(ctx.applicationContext, state.accessToken, state.userId) }
+                is RealtimeClient.RealtimeEvent.FriendCodeRedeemed -> {
+                    val friends = ev.event.status == "Friends"
+                    if (!friends) pendingCount++
+                    val text = if (friends) "@${ev.event.username} artık arkadaşın." else "@${ev.event.username} sana arkadaşlık isteği gönderdi."
+                    Toast.makeText(ctx, text, Toast.LENGTH_LONG).show()
+                }
                 is RealtimeClient.RealtimeEvent.DevicesChanged -> launch {
                     try {
                         E2ee.refreshOwnDevices()

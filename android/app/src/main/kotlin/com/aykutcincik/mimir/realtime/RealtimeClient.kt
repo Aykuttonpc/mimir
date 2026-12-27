@@ -10,6 +10,7 @@ import com.aykutcincik.mimir.data.ConversationMemberAddedEvent
 import com.aykutcincik.mimir.data.ConversationMemberRemovedEvent
 import com.aykutcincik.mimir.data.ConversationReadEvent
 import com.aykutcincik.mimir.data.ConversationRenamedEvent
+import com.aykutcincik.mimir.data.FriendCodeRedeemedEvent
 import com.aykutcincik.mimir.data.GroupKeysChangedEvent
 import com.aykutcincik.mimir.data.IceCandidateEvent
 import com.aykutcincik.mimir.data.IncomingCallEvent
@@ -62,6 +63,7 @@ class RealtimeClient(
         data class GroupKeysChanged(val event: GroupKeysChangedEvent) : RealtimeEvent
         /** Hesabın cihazları değişti. */
         data object DevicesChanged : RealtimeEvent
+        data class FriendCodeRedeemed(val event: FriendCodeRedeemedEvent) : RealtimeEvent
         // Sprint #12 voice call signaling
         data class IncomingCall(val event: IncomingCallEvent) : RealtimeEvent
         data class CallAnswered(val event: CallAnsweredEvent) : RealtimeEvent
@@ -141,6 +143,10 @@ class RealtimeClient(
         }, GroupKeysChangedEvent::class.java)
 
         conn.on("DevicesChanged") { _events.tryEmit(RealtimeEvent.DevicesChanged) }
+
+        conn.on("FriendCodeRedeemed", { ev ->
+            _events.tryEmit(RealtimeEvent.FriendCodeRedeemed(ev))
+        }, FriendCodeRedeemedEvent::class.java)
 
         conn.on("ConversationRenamed", { ev ->
             _events.tryEmit(RealtimeEvent.Renamed(ev))
