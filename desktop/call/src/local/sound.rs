@@ -122,6 +122,8 @@ mod system {
         runtime: tokio::runtime::Runtime,
         /// Açılamayanlar da durur ki her bakışta yeniden denenmesin.
         streams: BTreeMap<(u32, u32), Option<RecordStream>>,
+        /// Ses sunucusunun modülleri; değer, programların bağlandığı kapı olup olmadığı.
+        doors: BTreeMap<u32, bool>,
     }
 
     impl Server {
@@ -141,6 +143,7 @@ mod system {
                 client,
                 runtime: tokio::runtime::Builder::new_current_thread().enable_time().build()?,
                 streams: BTreeMap::new(),
+                doors: BTreeMap::new(),
             };
             let auth = protocol::AuthParams { version: server.version, supports_shm: false, supports_memfd: false, cookie };
             let reply: protocol::AuthReply = server.ask(protocol::Command::Auth(auth))?;
@@ -157,13 +160,24 @@ mod system {
             Ok(protocol::read_reply_message(&mut self.socket, self.version)?.1)
         }
 
+        /// PulseAudio programların akışını da bir modüle, bağlandıkları kapıya yazar; PipeWire yazmaz.
+        fn door(&mut self, module: u32) -> bool {
+            if let Some(door) = self.doors.get(&module) {
+                return *door;
+            }
+            let info = self.ask::<protocol::ModuleInfo>(protocol::Command::GetModuleInfo(module));
+            let door = info.is_ok_and(|info| info.name.to_string_lossy().contains("-protocol-"));
+            self.doors.insert(module, door);
+            door
+        }
+
         /// Yeni başlayan programları kaydetmeye başlar, bitenleri bırakır.
         fn follow(&mut self, queues: &Arc<Queues>) -> Result<(), Failure> {
             let playing: protocol::SinkInputInfoList = self.ask(protocol::Command::GetSinkInputInfoList)?;
             let playing: BTreeSet<_> = playing
                 .iter()
                 // Ses sunucusunun kendi ara akışları zaten kaydedilen bir sesi ikinci kez verir.
-                .filter(|input| input.owner_module_index.is_none() && !input.muted)
+                .filter(|input| !input.muted && input.owner_module_index.is_none_or(|module| self.door(module)))
                 .filter(|input| !process(&input.props).is_some_and(ours))
                 .map(|input| (input.index, input.sink_index))
                 .collect();
