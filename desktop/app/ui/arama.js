@@ -79,6 +79,8 @@ class VoiceCall {
     this.stage = el('section', { className: 'callstage', ariaLabel: 'Aramadaki görüntüler' }, this.big, this.strip,
       el('div', { className: 'stagebar' }, this.caption, this.mic[2], this.wide));
     this.stage.hidden = true;
+    this.stage.addEventListener('mousemove', () => this.#wake());
+    this.big.addEventListener('dblclick', () => this.fullscreen(!this.full));
     this.said = el('p', { className: 'unseen', role: 'status' });
 
     document.addEventListener('visibilitychange', () => this.look());
@@ -299,10 +301,18 @@ class VoiceCall {
     return { picture, node, name };
   }
 
+  /** Tam ekranda düğmeler fare durunca çekilir. */
+  #wake() {
+    clearTimeout(this.idle);
+    this.stage.classList.remove('idle');
+    if (this.full) this.idle = setTimeout(() => this.stage.classList.add('idle'), 2500);
+  }
+
   async fullscreen(on) {
     if (Boolean(this.full) === on) return;
     this.full = on;
     this.stage.classList.toggle('full', on);
+    this.#wake();
     // Klavye, örtünün altında kalan düğmelere geçmesin.
     for (let node = this.stage; node !== document.body; node = node.parentElement)
       for (const other of node.parentElement.children) if (other !== node && !other.classList.contains('unseen')) other.inert = on;
