@@ -73,8 +73,11 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     });
 builder.Services.AddAuthorization(opts =>
 {
-    opts.AddPolicy("Admin", p => p.RequireClaim("admin", "true"));
+    opts.AddPolicy("Admin", p => p.RequireClaim("admin", "true").AddRequirements(new AdminNetworkRequirement()));
 });
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton<AdminNetwork>();
+builder.Services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationHandler>(s => s.GetRequiredService<AdminNetwork>());
 
 // ─────────────────────────── App Services ──────────────────────
 builder.Services.AddSingleton<TokenGenerator>();
