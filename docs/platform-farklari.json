@@ -1,0 +1,370 @@
+{
+  "farklar": [
+    {
+      "ad": "Birebir arama ve çalma ekranı",
+      "yok": [
+        "iphone",
+        "bilgisayar"
+      ],
+      "tur": "eksik",
+      "neden": "Yalnızca Android'de yazıldı; grup araması altyapısıyla öteki ikisine gelecek.",
+      "neler": [
+        "uc:api/call/pending",
+        "olay:IncomingCall",
+        "olay:CallAnswered",
+        "olay:CallRejected",
+        "olay:CallEnded",
+        "olay:CallHandled",
+        "olay:IceCandidate"
+      ]
+    },
+    {
+      "ad": "Yazıyor bilgisi",
+      "yok": [
+        "iphone",
+        "bilgisayar"
+      ],
+      "tur": "eksik",
+      "neden": "Ortak çekirdekte yok.",
+      "neler": [
+        "olay:Typing",
+        "ekran:Yazıyor bilgisi"
+      ]
+    },
+    {
+      "ad": "Gizlilik ayarları",
+      "yok": [
+        "iphone",
+        "bilgisayar"
+      ],
+      "tur": "eksik",
+      "neden": "Ortak çekirdekte yok.",
+      "neler": [
+        "uc:api/me/privacy",
+        "ekran:Gizlilik ayarları"
+      ]
+    },
+    {
+      "ad": "Arkadaşlık bağlantısı ve QR oluşturma",
+      "yok": [
+        "iphone",
+        "bilgisayar"
+      ],
+      "tur": "eksik",
+      "neden": "Ortak çekirdekte yok; şimdilik gelen bağlantı yapıştırılabiliyor.",
+      "neler": [
+        "uc:api/friends/codes",
+        "ekran:Arkadaşlık QR'ı"
+      ]
+    },
+    {
+      "ad": "Arkadaş anahtarını yenileme",
+      "yok": [
+        "iphone",
+        "bilgisayar"
+      ],
+      "tur": "eksik",
+      "neden": "Ortak çekirdekte yok.",
+      "neler": [
+        "uc:api/me/regenerate-friend-key"
+      ]
+    },
+    {
+      "ad": "Sohbet başlığında çevrimiçi ve son görülme",
+      "yok": [
+        "iphone",
+        "bilgisayar"
+      ],
+      "tur": "eksik",
+      "neden": "Arkadaş kaydı ortak çekirdeğe son görülmeyi taşımıyor.",
+      "neler": [
+        "ekran:Son görülme"
+      ]
+    },
+    {
+      "ad": "Tema seçimi",
+      "yok": [
+        "iphone",
+        "bilgisayar"
+      ],
+      "tur": "eksik",
+      "neden": "İkisi de sistemin temasını kullanıyor.",
+      "neler": [
+        "ekran:Tema seçimi"
+      ]
+    },
+    {
+      "ad": "Giden arkadaşlık istekleri",
+      "yok": [
+        "iphone",
+        "bilgisayar"
+      ],
+      "tur": "eksik",
+      "neden": "Çekirdek veriyor, ekranlar yalnızca gelenleri gösteriyor.",
+      "neler": [
+        "ekran:Giden arkadaşlık istekleri"
+      ]
+    },
+    {
+      "ad": "Grup mesajında gönderenin adı",
+      "yok": [
+        "iphone"
+      ],
+      "tur": "eksik",
+      "neden": "Balonda ad yok; grupta kimin yazdığı anlaşılmıyor.",
+      "neler": [
+        "ekran:Grup mesajında gönderenin adı"
+      ]
+    },
+    {
+      "ad": "Sohbetlerde arama",
+      "yok": [
+        "iphone"
+      ],
+      "tur": "eksik",
+      "neden": "Listede arama kutusu yok.",
+      "neler": [
+        "ekran:Sohbetlerde arama"
+      ]
+    },
+    {
+      "ad": "Üye çıkarmadan önce onay",
+      "yok": [
+        "iphone"
+      ],
+      "tur": "eksik",
+      "neden": "Menüden tek dokunuşla çıkarıyor.",
+      "neler": [
+        "ekran:Üye çıkarmadan önce onay"
+      ]
+    },
+    {
+      "ad": "Arkadaşı çıkarma",
+      "yok": [
+        "android"
+      ],
+      "tur": "eksik",
+      "neden": "İstek kodda var, düğmesi yok.",
+      "neler": [
+        "ekran:Arkadaşı çıkarma"
+      ]
+    },
+    {
+      "ad": "Mesaj saati",
+      "yok": [
+        "android"
+      ],
+      "tur": "eksik",
+      "neden": "Balonda saat gösterilmiyor.",
+      "neler": [
+        "ekran:Mesaj saati"
+      ]
+    },
+    {
+      "ad": "Mesajı kopyalama",
+      "yok": [
+        "android"
+      ],
+      "tur": "eksik",
+      "neden": "Mesaj menüsünde yok.",
+      "neler": [
+        "ekran:Mesajı kopyalama"
+      ]
+    },
+    {
+      "ad": "Daha eski mesajlar",
+      "yok": [
+        "android"
+      ],
+      "tur": "eksik",
+      "neden": "Yalnızca son 500 mesaj açılıyor.",
+      "neler": [
+        "ekran:Daha eski mesajlar"
+      ]
+    },
+    {
+      "ad": "Listede süren arama",
+      "yok": [
+        "android",
+        "iphone"
+      ],
+      "tur": "eksik",
+      "neden": "Kaç kişinin aramada olduğu sohbet listesinde görünmüyor.",
+      "neler": [
+        "ekran:Listede süren arama"
+      ]
+    },
+    {
+      "ad": "Arkadaşlık kodu kullanıldı bilgisi",
+      "yok": [
+        "android",
+        "iphone",
+        "bilgisayar"
+      ],
+      "tur": "eksik",
+      "neden": "Sunucu gönderiyor, hiçbir uygulama dinlemiyor.",
+      "neler": [
+        "olay:FriendCodeRedeemed"
+      ]
+    },
+    {
+      "ad": "Kapalıyken bildirim",
+      "yok": [
+        "bilgisayar"
+      ],
+      "tur": "istisna",
+      "neden": "Bilgisayarda bildirim servisi yok; uygulama açıkken kendisi bildirir.",
+      "neler": [
+        "komut:registerPush",
+        "komut:unregisterPush"
+      ]
+    },
+    {
+      "ad": "Arka planda oda bildirimi",
+      "yok": [
+        "iphone",
+        "bilgisayar"
+      ],
+      "tur": "istisna",
+      "neden": "Android uyandırılınca sorar; iPhone alarmı kendisi kurar, bilgisayar canlı bağlantıdan alır.",
+      "neler": [
+        "uc:api/pomodoro/notice"
+      ]
+    },
+    {
+      "ad": "Arama kuralları komutları",
+      "yok": [
+        "bilgisayar"
+      ],
+      "tur": "istisna",
+      "neden": "Bilgisayar aynı kuralları komut olmadan doğrudan çağırır.",
+      "neler": [
+        "komut:callStart",
+        "komut:callEvent"
+      ]
+    },
+    {
+      "ad": "Kayıt ve hesap komutları",
+      "yok": [
+        "iphone"
+      ],
+      "tur": "istisna",
+      "neden": "iPhone kaydı aynı sunucu ucuna kendi isteğiyle yapar; hesabı oturumundan okur.",
+      "neler": [
+        "komut:register",
+        "komut:account"
+      ]
+    },
+    {
+      "ad": "Listeyi zorla yenileme",
+      "yok": [
+        "bilgisayar"
+      ],
+      "tur": "istisna",
+      "neden": "Bilgisayarda bağlantı hep açık; liste kendiliğinden yenilenir.",
+      "neler": [
+        "komut:refreshConversations"
+      ]
+    },
+    {
+      "ad": "Tek üye ekleme komutu",
+      "yok": [
+        "iphone",
+        "bilgisayar"
+      ],
+      "tur": "istisna",
+      "neden": "İkisi de çoklu eklemeyi kullanır.",
+      "neler": [
+        "komut:addMember"
+      ]
+    },
+    {
+      "ad": "E-posta doğrulama",
+      "yok": [
+        "iphone",
+        "bilgisayar"
+      ],
+      "tur": "istisna",
+      "neden": "Postadaki bağlantı sunucunun sayfasını açar.",
+      "neler": [
+        "uc:api/auth/verify-email"
+      ]
+    },
+    {
+      "ad": "Tek arkadaşın durumu",
+      "yok": [
+        "android",
+        "iphone",
+        "bilgisayar"
+      ],
+      "tur": "istisna",
+      "neden": "Durum arkadaş listesiyle ve canlı olayla gelir.",
+      "neler": [
+        "uc:api/friends/*/presence"
+      ]
+    },
+    {
+      "ad": "Etkin kullanıcılar",
+      "yok": [
+        "iphone",
+        "bilgisayar"
+      ],
+      "tur": "istisna",
+      "neden": "Hiçbir ekranda kullanılmıyor.",
+      "neler": [
+        "uc:api/users/active"
+      ]
+    }
+  ],
+  "ekranlar": {
+    "Yazıyor bilgisi": {
+      "android": "android/app/src/main/kotlin/com/aykutcincik/mimir/ui/ChatScreen.kt::yazıyor"
+    },
+    "Gizlilik ayarları": {
+      "android": "android/app/src/main/kotlin/com/aykutcincik/mimir/ui/ProfileTab.kt::Son görülme ve çevrimiçi"
+    },
+    "Arkadaşlık QR'ı": {
+      "android": "android/app/src/main/kotlin/com/aykutcincik/mimir/ui/AddFriendScreen.kt::QR göster"
+    },
+    "Son görülme": {
+      "android": "android/app/src/main/kotlin/com/aykutcincik/mimir/ui/ChatScreen.kt::son görülme"
+    },
+    "Tema seçimi": {
+      "android": "android/app/src/main/kotlin/com/aykutcincik/mimir/ui/ProfileTab.kt::ThemeChip"
+    },
+    "Giden arkadaşlık istekleri": {
+      "android": "android/app/src/main/kotlin/com/aykutcincik/mimir/ui/FriendRequestsScreen.kt::İstek bekliyor (sen gönderdin)"
+    },
+    "Grup mesajında gönderenin adı": {
+      "android": "android/app/src/main/kotlin/com/aykutcincik/mimir/ui/ChatScreen.kt::senderUsername",
+      "bilgisayar": "desktop/app/ui/app.js::className: 'who'"
+    },
+    "Sohbetlerde arama": {
+      "android": "android/app/src/main/kotlin/com/aykutcincik/mimir/ui/ChatListScreen.kt::Mesajlarda ara",
+      "bilgisayar": "desktop/app/ui/app.js::$('search').value"
+    },
+    "Üye çıkarmadan önce onay": {
+      "android": "android/app/src/main/kotlin/com/aykutcincik/mimir/ui/GroupDetailScreen.kt::bu gruptan çıkarılsın mı?",
+      "bilgisayar": "desktop/app/ui/app.js::confirmSheet('Üyeyi çıkar'"
+    },
+    "Arkadaşı çıkarma": {
+      "iphone": "ios/Mimir/UI/FriendsView.swift::removeFriend",
+      "bilgisayar": "desktop/app/ui/app.js::'removeFriend'"
+    },
+    "Mesaj saati": {
+      "iphone": "ios/Mimir/UI/ChatView.swift::Timestamp.short(message.createdAtMs)",
+      "bilgisayar": "desktop/app/ui/app.js::toLocaleTimeString"
+    },
+    "Mesajı kopyalama": {
+      "iphone": "ios/Mimir/UI/ChatView.swift::UIPasteboard.general.string = message.body",
+      "bilgisayar": "desktop/app/ui/style.css::overflow-wrap: anywhere; user-select: text"
+    },
+    "Daha eski mesajlar": {
+      "iphone": "ios/Mimir/UI/ChatView.swift::loadOlder",
+      "bilgisayar": "desktop/app/ui/app.js::before: state.messages[0]"
+    },
+    "Listede süren arama": {
+      "bilgisayar": "desktop/app/ui/app.js::kişi aramada"
+    }
+  }
+}
