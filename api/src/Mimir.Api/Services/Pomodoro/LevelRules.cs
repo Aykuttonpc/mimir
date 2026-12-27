@@ -14,6 +14,11 @@ public static class LevelRules
     /// <summary> Grup bonusu için o hafta odada en az bu kadar çalışılır. </summary>
     public const int WeekShareSeconds = 25 * 60;
 
+    /// <summary> Panodan biten kart; boş kart açıp kapatmak kazandırmasın diye üzerinde çalışılmış olması gerekir. </summary>
+    public const int CardBonus = 10;
+    public const int CardSeconds = 10 * 60;
+    public const int CardsPerDay = 5;
+
     public static readonly List<PomodoroTierDto> Ladder =
     [
         new("Yolcu", "gemi", 0),

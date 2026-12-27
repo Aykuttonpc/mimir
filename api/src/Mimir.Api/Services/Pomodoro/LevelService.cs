@@ -84,6 +84,24 @@ public class LevelService(MimirDbContext db, RoomPulse pulse, LessonService less
         if (room is not null) await WeekAsync(room, now, ct);
     }
 
+    /// <summary> Biten kartın puanı. Günlük sınır dolduysa kart puansız kapanır, ertesi güne sarkmaz. </summary>
+    public async Task CardsAsync(List<PomodoroCard> cards, DateTime now, CancellationToken ct)
+    {
+        foreach (var card in cards.Where(c => c is { State: CardState.Done, Rewarded: false, AssigneeId: not null, FocusSeconds: >= LevelRules.CardSeconds }))
+        {
+            card.Rewarded = true;
+            var level = await LevelAsync(card.AssigneeId!.Value, ct);
+            var day = await DayAsync(level, Today(now), ct);
+            if (day.Cards >= LevelRules.CardsPerDay) continue;
+            var before = LevelRules.LevelOf(level.Points);
+            day.Cards++;
+            day.Bonus += LevelRules.CardBonus;
+            level.Points += LevelRules.CardBonus;
+            await CheerAsync(level, before, card.ConversationId, ct);
+        }
+        await db.SaveChangesAsync(ct);
+    }
+
     private static bool Meets(PomodoroDay d) => d.GoalMinutes > 0 && d.Seconds >= d.GoalMinutes * 60;
 
     private void Credit(PomodoroLevel level, Dictionary<DateOnly, PomodoroDay> days, Dictionary<(Guid, DateOnly), int> byLesson, PomodoroFocus row)

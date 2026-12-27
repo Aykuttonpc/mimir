@@ -27,7 +27,10 @@ public record PomodoroStateDto(
     List<PomodoroFeedDto> Feed,
     List<PomodoroMemberDto> Members,
     PomodoroLevelsDto Levels,
-    PomodoroLessonsDto Lessons
+    PomodoroLessonsDto Lessons,
+    bool AskGoal,                       // Tur başladı, bana hedefim sorulmalı
+    Guid? GoalCardId,                   // Bu turun hedefi ortak panodaysa
+    int DueCards                        // Üstümdeki, günü gelmiş ama bitmemiş kartlar
 );
 
 public record PomodoroSeatDto(Guid UserId, string Username, string? Goal, bool? GoalDone, bool InCall, int TodaySeconds);
@@ -83,6 +86,41 @@ public record PomodoroTaskDoneRequest(bool Done);
 public record PomodoroClearTasksRequest(Guid? LessonId = null);
 public record PomodoroPickLessonRequest(Guid? LessonId = null);
 
+/// <summary> Grubun ortak panosu; kartları bütün üyeler görür. </summary>
+public record PomodoroBoardDto(
+    List<PomodoroCardDto> Cards,        // Açıklar önceliğe göre, sonra son bitenler
+    int DoneCount,
+    int CardBonus,
+    int CardMinutes,                    // Puan için kartta geçmesi gereken odak
+    int CardsPerDay
+);
+public record PomodoroCardDto(
+    Guid Id,
+    string Title,
+    string? Note,
+    string State,                       // "Backlog" | "Todo" | "Doing" | "Done"
+    int Priority,
+    Guid? AssigneeId,
+    string? Assignee,
+    int FocusSeconds,
+    bool CanDelete,
+    DateOnly? DueOn                     // Bitirme günü
+);
+public record PomodoroCardRequest(
+    [Required, StringLength(120)] string Title,
+    [StringLength(1000)] string? Note = null,
+    [Required] string State = "Todo",
+    [Range(1, 3)] int Priority = 2,
+    Guid? AssigneeId = null,
+    DateOnly? DueOn = null
+);
+public record PomodoroCardMoveRequest([Required] string State);
+
+public record PomodoroLogbookDto(string Month, bool Earlier, bool Later, List<PomodoroLogSessionDto> Sessions);
+public record PomodoroLogSessionDto(long StartMs, long EndMs, bool Live, List<PomodoroLogPersonDto> People);
+/// <summary> Done: o oturumda panodan bitirdiği kartlar. </summary>
+public record PomodoroLogPersonDto(Guid UserId, string Username, int StaySeconds, int FocusSeconds, int Rounds, List<string> Done);
+
 public record PomodoroSettingsRequest(
     [Range(1, 180)] int FocusMinutes,
     [Range(1, 60)] int ShortBreakMinutes,
@@ -91,7 +129,13 @@ public record PomodoroSettingsRequest(
     [Range(0, 100_000)] int WeeklyGoalMinutes
 );
 /// <summary> Listeden seçilen hedefte metin sunucudaki satırdan alınır. </summary>
-public record PomodoroGoalRequest([StringLength(120)] string? Goal, Guid? TaskId = null);
+public record PomodoroGoalRequest(
+    [StringLength(120)] string? Goal,
+    Guid? TaskId = null,
+    Guid? CardId = null,
+    bool AddCard = false,               // Yazılan hedef ortak panoya da kart olur
+    bool None = false                   // "Hedefim yok"
+);
 public record PomodoroGoalResultRequest(bool Done);
 public record PomodoroPlanRequest(long AtMs, [Range(1, 24)] int Rounds);
 public record PomodoroVoteRequest(bool Joining);
