@@ -459,9 +459,9 @@ async function loadMessages(toEnd = false) {
   if (state.open?.id !== id) return;
   const box = $('messages');
   const atEnd = toEnd || box.scrollHeight - box.scrollTop - box.clientHeight < 80;
-  // Kaydırıp yüklenmiş eski sayfalar yenilemede kaybolmasın.
-  const oldest = rows[0]?.createdAtMs ?? Infinity;
-  const kept = toEnd ? [] : state.messages.filter((m) => m.createdAtMs < oldest);
+  // Kaydırıp yüklenmiş eski sayfalar kalsın. Dolmayan sayfa sohbetin tamamıdır; saati sunucuda değişen mesaj ikinci kez görünmesin.
+  const oldest = rows[0]?.createdAtMs, ids = new Set(rows.map((m) => m.id));
+  const kept = toEnd || rows.length < 60 ? [] : state.messages.filter((m) => m.createdAtMs < oldest && !ids.has(m.id));
   state.messages = [...kept, ...rows];
   renderMessages();
   if (atEnd) box.scrollTop = box.scrollHeight;
