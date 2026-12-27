@@ -100,8 +100,9 @@ final class RoomHost: NSObject {
 
     private func show(_ target: RoomTarget) {
         if target == .story { return run("Phone.story(\(Self.json(["id": userId])))") }
-        run("Phone.open(\(Self.json(["me": ["id": userId], "id": target.id, "title": target.title,
-                                      "view": target.plan ? "plan" : "room"])))")
+        let options = Self.json(["me": ["id": userId], "id": target.id, "title": target.title,
+                                 "view": target.plan ? "plan" : "room"])
+        run("Phone.open(\(options))")
     }
 
     private func run(_ script: String) {
