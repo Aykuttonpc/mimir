@@ -1,44 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Mimir launcher foreground — stilize Mannaz rune (M) — bilgelik runesi -->
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-
-    <!-- Mannaz rune: iki dikey + ortada X (Norse "Mannaz" — insanı/bilgeliği temsil eder) -->
-    <!-- Stroke-based, modern geometric, parchment cream color -->
-
-    <!-- Sol dikey -->
-    <path
-        android:pathData="M36,30 L36,80"
-        android:strokeColor="#FAF7F0"
-        android:strokeWidth="7"
-        android:strokeLineCap="round" />
-
-    <!-- Sağ dikey -->
-    <path
-        android:pathData="M72,30 L72,80"
-        android:strokeColor="#FAF7F0"
-        android:strokeWidth="7"
-        android:strokeLineCap="round" />
-
-    <!-- Sol çapraz (yukarıdan ortaya) -->
-    <path
-        android:pathData="M36,30 L54,55"
-        android:strokeColor="#E5C589"
-        android:strokeWidth="7"
-        android:strokeLineCap="round" />
-
-    <!-- Sağ çapraz (yukarıdan ortaya) -->
-    <path
-        android:pathData="M72,30 L54,55"
-        android:strokeColor="#E5C589"
-        android:strokeWidth="7"
-        android:strokeLineCap="round" />
-
-    <!-- Ufak amber dot — Mimir's well drop -->
-    <path
-        android:pathData="M54,72 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0"
-        android:fillColor="#E5C589" />
+<!-- M kuyusu. araclar/simge/ciz.py üretir. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:scaleX="0.073" android:scaleY="0.073" android:translateX="16.6" android:translateY="14.9">
+        <path android:pathData="M262,650V200L512,396L762,200V650" android:strokeWidth="76" android:strokeLineCap="round" android:strokeLineJoin="round"><aapt:attr name="android:strokeColor"><gradient android:type="linear" android:startX="0" android:startY="162" android:endX="0" android:endY="650" android:startColor="#f8dfa2" android:endColor="#cf9540" /></aapt:attr></path>
+        <path android:pathData="M186,694L204,826a308,84 0 0,0 616,0L838,694Z" android:fillType="evenOdd"><aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="0" android:startY="694" android:endX="0" android:endY="910" android:startColor="#aab6c4" android:endColor="#5d6c81" /></aapt:attr></path>
+        <group><clip-path android:pathData="M186,694L204,826a308,84 0 0,0 616,0L838,694Z" /><path android:pathData="M196,768a316,84 0 0,0 632,0M346,764v68M512,784v68M678,764v68M264,820v60M428,850v60M596,850v60M760,820v60" android:strokeColor="#46546a" android:strokeWidth="12" android:strokeLineCap="round" android:strokeLineJoin="round"></path></group>
+        <path android:pathData="M186,694a326,88 0 1,0 652,0a326,88 0 1,0 -652,0Z" android:fillColor="#dbe2ea" android:fillType="evenOdd"></path>
+        <path android:pathData="M256,694a256,57 0 1,0 512,0a256,57 0 1,0 -512,0Z" android:fillColor="#2f8fcb" android:fillType="evenOdd"></path>
+        <path android:pathData="M390,698a122,24 0 1,0 244,0a122,24 0 1,0 -244,0Z" android:strokeColor="#c8f0ff" android:strokeWidth="14" android:strokeLineCap="round" android:strokeLineJoin="round"></path>
+        <path android:pathData="M512,466c26,38 44,62 44,86a44,44 0 0,1 -88,0c0,-24 18,-48 44,-86Z" android:fillColor="#8fe0ff" android:fillType="evenOdd"></path>
+    </group>
 </vector>
