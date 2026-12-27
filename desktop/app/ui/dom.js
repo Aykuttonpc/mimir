@@ -61,6 +61,17 @@ function micMark(muted) {
   return svg;
 }
 
+/** Uygulamada seçilen tema sisteminkinden farklı olabilir; `null` sisteme uyar. */
+function paintTheme(dark) {
+  const root = document.documentElement;
+  root.style.colorScheme = dark === null ? '' : dark ? 'dark' : 'light';
+  for (const sheet of document.styleSheets)
+    for (const rule of sheet.cssRules)
+      if (rule instanceof CSSMediaRule && (rule.themed ??= rule.conditionText.includes('prefers-color-scheme') && rule.conditionText))
+        rule.media.mediaText = dark === null ? rule.themed : dark ? 'all' : 'not all';
+  root.dispatchEvent(new Event('themechange'));
+}
+
 /** Aynı düğüm yerinde kalır; yeniden eklenseydi klavye odağı kaybolurdu. */
 function mount(slot, node) {
   if (slot.firstChild !== node || slot.childNodes.length > 1) slot.replaceChildren(node);

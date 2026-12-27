@@ -724,3 +724,90 @@ fn pomodoro_panosu() {
     assert!(burak.room(&room, "deleteCard", json!({ "cardId": turev })).is_err(), "başkasının kartı silinmez");
     assert!(ayse.room(&room, "deleteCard", json!({ "cardId": turev })).unwrap()["cards"].as_array().unwrap().is_empty());
 }
+
+#[test]
+#[ignore = "çalışan bir sunucu ister"]
+fn arkadaslik_kodu_ve_anahtari() {
+    use mimir_client::background::{run, Update};
+    let yeliz = shared("yeliz");
+    let ziya = shared("ziya");
+    let friends = |a: &Client, b: &Client| a.friends().unwrap().iter().any(|f| f.user_id == id(b));
+    yeliz.remove_friend(&id(&ziya)).unwrap();
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let (tx, rx) = std::sync::mpsc::channel();
+    let worker = {
+        let (yeliz, stop) = (yeliz.clone(), stop.clone());
+        std::thread::spawn(move || run(&yeliz, &stop, move |u| drop(tx.send(u))))
+    };
+    let wait = |want: Update| while rx.recv_timeout(Duration::from_secs(20)).expect("beklenen haber gelmedi") != want {};
+    wait(Update::Online);
+
+    // Bağlantı istek bırakır, QR hemen arkadaş yapar; ikisi de tek kullanımlıktır.
+    let link = yeliz.create_friend_code(false).unwrap();
+    assert!(link.qr.is_empty() && link.expires_at_ms > 0);
+    ziya.add_friend(&link.url).unwrap();
+    wait(Update::FriendCode { username: "ziya".into(), friends: false });
+    let outgoing = ziya.friend_requests().unwrap();
+    assert!(outgoing.iter().any(|r| r.other_username == "yeliz" && r.direction == "Outgoing"));
+    let qr = yeliz.create_friend_code(true).unwrap();
+    assert!(qr.qr.len() >= 21 && qr.qr.iter().all(|row| row.len() == qr.qr.len()));
+    ziya.add_friend(&qr.url).unwrap();
+    wait(Update::FriendCode { username: "ziya".into(), friends: true });
+    assert!(friends(&yeliz, &ziya) && friends(&ziya, &yeliz));
+    assert!(ziya.add_friend(&qr.url).is_err());
+
+    // Yazıyor haberi açık bağlantıdan gider; yalnızca son hâl kalır.
+    let chat = yeliz.open_direct(&id(&ziya)).unwrap();
+    let heard = {
+        let (base, token) = (ziya.base().to_owned(), ziya.access_token().unwrap());
+        let (tx, heard) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            listen(&base, &token, |event| match event {
+                Event::Connected => tx.send(Value::Null).is_ok(),
+                Event::Server(name, value) if name == "Typing" => tx.send(value).is_ok() && false,
+                _ => true,
+            })
+        });
+        heard
+    };
+    heard.recv_timeout(Duration::from_secs(20)).unwrap();
+    yeliz.typing(&chat, true);
+    let event = heard.recv_timeout(Duration::from_secs(5)).expect("yazıyor haberi gelmedi");
+    assert_eq!((&event["conversationId"], &event["isTyping"]), (&json!(chat), &json!(true)));
+    stop.store(true, Ordering::Relaxed);
+    worker.join().unwrap();
+
+    let old = yeliz.me().unwrap().friend_key;
+    let key = yeliz.regenerate_friend_key().unwrap();
+    assert!(old.as_ref() != Some(&key));
+    assert_eq!(yeliz.account().unwrap().friend_key.as_ref(), Some(&key), "yeni anahtar saklanmadı");
+    assert_eq!(yeliz.profile().unwrap().friend_key, Some(key));
+}
+
+#[test]
+#[ignore = "çalışan bir sunucu ister"]
+fn son_gorulme_paylasilir_ya_da_gizlenir() {
+    let yeliz = shared("yeliz");
+    let ziya = shared("ziya");
+    let seen = || ziya.friends().unwrap().into_iter().find(|f| f.user_id == id(&yeliz)).unwrap();
+    let visit = || {
+        let mut connected = false;
+        listen(yeliz.base(), &yeliz.access_token().unwrap(), |event| {
+            connected |= event == Event::Connected;
+            !connected
+        })
+        .unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+    };
+    yeliz.set_privacy(Some(true), None).unwrap();
+    visit();
+    assert!(seen().last_seen_at_ms.is_some_and(|ms| ms > 0));
+
+    yeliz.set_privacy(Some(false), None).unwrap();
+    let profile = yeliz.profile().unwrap();
+    assert!(!profile.share_last_seen && profile.share_read_receipts, "yalnızca verilen ayar değişmeli");
+    visit();
+    assert_eq!(seen().last_seen_at_ms, None);
+    yeliz.set_privacy(Some(true), None).unwrap();
+}

@@ -133,6 +133,31 @@ pub struct Friend {
     pub user_id: String,
     pub username: String,
     pub is_online: bool,
+    /// Paylaşmıyorsa ya da hiç görülmediyse boş.
+    #[serde(default, rename(deserialize = "lastSeenAt"), deserialize_with = "optional_ms")]
+    pub last_seen_at_ms: Option<i64>,
+}
+
+fn optional_ms<'de, D: serde::Deserializer<'de>>(from: D) -> std::result::Result<Option<i64>, D::Error> {
+    Ok(Option::<String>::deserialize(from)?.map(|at| parse_ms(&at)).filter(|ms| *ms > 0))
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Profile {
+    pub friend_key: Option<String>,
+    pub share_last_seen: bool,
+    pub share_read_receipts: bool,
+}
+
+/// Tek kullanımlık arkadaşlık bağlantısı.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FriendCode {
+    pub url: String,
+    pub expires_at_ms: i64,
+    /// QR'ın satırları; "1" koyu, "0" açık kare. Yalnızca yüz yüze kodda dolu.
+    pub qr: Vec<String>,
 }
 
 /// Profil fotoğrafı; resim base64 JPEG'dir.
@@ -303,6 +328,8 @@ pub struct Client {
     /// Bu cihazın şu an içinde olduğu grup araması.
     pub(crate) call_session: Mutex<Option<String>>,
     pub(crate) call: Mutex<Option<(CallCore, Instant)>>,
+    /// Sunucuya gidecek "yazıyor" haberleri; her sohbetin yalnızca son hâli.
+    typing: Mutex<HashMap<String, bool>>,
 }
 
 impl Client {
@@ -318,6 +345,7 @@ impl Client {
             carried: Mutex::default(),
             call_session: Mutex::default(),
             call: Mutex::default(),
+            typing: Mutex::default(),
         };
         if let Some(me) = client.store.get::<Me>(ME)? {
             // Kayıt yenilenmeden yazılan ilk grup mesajı da hangi cihazdan geldiğini söylesin.
@@ -346,6 +374,12 @@ impl Client {
 
     pub fn me(&self) -> Option<Me> {
         self.session.lock().unwrap().as_ref().map(|s| s.me.clone())
+    }
+
+    /// `me` gibi, ama arkadaşlık anahtarının yenilenmiş hâliyle.
+    pub fn account(&self) -> Option<Me> {
+        let me = self.me()?;
+        Some(self.store.get::<Me>(ME).ok().flatten().unwrap_or(me))
     }
 
     /// Hesap e-posta doğrulaması ve yönetici onayından sonra açılır; bu yüzden oturum başlatmaz.
@@ -392,6 +426,7 @@ impl Client {
         *self.session.lock().unwrap() = None;
         self.directory_age.lock().unwrap().clear();
         *self.carried.lock().unwrap() = SyncResult::default();
+        self.typing.lock().unwrap().clear();
         self.forget_waiting_photos();
         self.store.wipe()
     }
@@ -1161,6 +1196,63 @@ impl Client {
         self.api.send("POST", &format!("api/friends/requests/{request}/reject"), None).map(|_| ())
     }
 
+    /// `face_to_face`: ekrandan okutulan, beş dakikalık QR; değilse bir gün geçerli bağlantı.
+    pub fn create_friend_code(&self, face_to_face: bool) -> Result<FriendCode> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Created {
+            url: String,
+            expires_at: String,
+        }
+        let kind = if face_to_face { "Qr" } else { "Link" };
+        let made: Created = self.api.call("POST", "api/friends/codes", Some(json!({ "kind": kind })))?;
+        let qr = if face_to_face { qr_rows(&made.url)? } else { Vec::new() };
+        Ok(FriendCode { url: made.url, expires_at_ms: parse_ms(&made.expires_at), qr })
+    }
+
+    /// Eski anahtar o anda geçersizleşir.
+    pub fn regenerate_friend_key(&self) -> Result<String> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Fresh {
+            friend_key: String,
+        }
+        let fresh: Fresh = self.api.call("POST", "api/me/regenerate-friend-key", None)?;
+        self.keep_friend_key(Some(&fresh.friend_key))?;
+        Ok(fresh.friend_key)
+    }
+
+    /// Anahtar ve ayarlar hesaba aittir; öbür cihazda değişmiş olabileceği için sunucudan okunur.
+    pub fn profile(&self) -> Result<Profile> {
+        let profile: Profile = self.api.call("GET", "api/me", None)?;
+        self.keep_friend_key(profile.friend_key.as_deref())?;
+        Ok(profile)
+    }
+
+    fn keep_friend_key(&self, key: Option<&str>) -> Result<()> {
+        let _guard = self.lock();
+        // Bu sırada çıkış yapıldıysa silinen depoya yeniden yazılmaz.
+        let mut me = self.account().ok_or(Error::SignedOut)?;
+        me.friend_key = key.map(str::to_owned);
+        self.store.put(ME, &me)
+    }
+
+    /// Verilmeyen ayar olduğu gibi kalır.
+    pub fn set_privacy(&self, last_seen: Option<bool>, receipts: Option<bool>) -> Result<()> {
+        let body = json!({ "shareLastSeen": last_seen, "shareReadReceipts": receipts });
+        self.api.send("PATCH", "api/me/privacy", Some(body)).map(|_| ())
+    }
+
+    /// Ağı beklemez; haber açık bağlantıdan gider, bağlantı yoksa hiç gitmez.
+    pub fn typing(&self, conversation: &str, typing: bool) {
+        self.typing.lock().unwrap().insert(conversation.to_owned(), typing);
+    }
+
+    pub(crate) fn outgoing(&self) -> Vec<(&'static str, Value)> {
+        let waiting = std::mem::take(&mut *self.typing.lock().unwrap());
+        waiting.into_iter().map(|(conversation, on)| ("Typing", json!([conversation, on]))).collect()
+    }
+
     /// Davet bağlantısı, davet kodu ya da arkadaşlık anahtarı kabul eder.
     pub fn add_friend(&self, input: &str) -> Result<()> {
         let input = input.trim();
@@ -1329,6 +1421,13 @@ fn checked(text: &str) -> Result<&str> {
         return Err(Error::TooLong);
     }
     Ok(text)
+}
+
+fn qr_rows(text: &str) -> Result<Vec<String>> {
+    let qr = qrcodegen::QrCode::encode_text(text, qrcodegen::QrCodeEcc::Medium)
+        .map_err(|_| Error::Refused(200, "unexpected_reply".into()))?;
+    let side = 0..qr.size();
+    Ok(side.clone().map(|y| side.clone().map(|x| if qr.get_module(x, y) { '1' } else { '0' }).collect()).collect())
 }
 
 fn key_json(key: &SignedOneTimeKey) -> Value {
