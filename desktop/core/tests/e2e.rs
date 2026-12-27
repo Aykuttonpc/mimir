@@ -612,8 +612,21 @@ fn profil_fotografi() {
     let seen = |refresh| burak.avatars(refresh).unwrap().into_iter().find(|a| a.username == "ayse");
 
     ayse.set_avatar(JPEG).unwrap();
-    assert_eq!(seen(true).unwrap().jpeg, JPEG);
-    assert_eq!(seen(false).unwrap().jpeg, JPEG, "indirilen fotoğraf saklanmadı");
+    let mine = ayse.avatars(false).unwrap().into_iter().find(|a| a.username == "ayse").unwrap();
+    assert_eq!(seen(true).unwrap().jpeg, mine.jpeg);
+    assert_eq!(seen(false).unwrap().jpeg, mine.jpeg, "indirilen fotoğraf saklanmadı");
+    assert_eq!(ayse.avatars(true).unwrap().iter().find(|a| a.username == "ayse").unwrap().jpeg, mine.jpeg);
+
+    // Sunucudaki bayt fotoğrafı ele vermez.
+    let (_, stored) = raw(&burak, "GET", &format!("api/avatars/{}", id(&ayse)), Value::Null);
+    let stored = stored["data"].as_str().unwrap().to_owned();
+    assert!(!stored.starts_with("/9j/") && !stored.contains(&mine.jpeg[8..24]), "fotoğraf sunucuda açık duruyor");
+
+    // Yeni fotoğraf yeni anahtarla gelir.
+    let first = mine.version;
+    ayse.set_avatar(JPEG).unwrap();
+    let next = seen(true).unwrap();
+    assert!(next.version != first && next.jpeg == mine.jpeg);
     assert!(ayse.set_avatar("AAAA").is_err());
     ayse.remove_avatar().unwrap();
     assert!(seen(true).is_none() && seen(false).is_none());

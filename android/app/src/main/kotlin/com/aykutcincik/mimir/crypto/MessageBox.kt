@@ -10,6 +10,7 @@ import com.aykutcincik.mimir.crypto.ffi.ItemKind
 import com.aykutcincik.mimir.crypto.ffi.OpenedItem
 import com.aykutcincik.mimir.crypto.ffi.isGroupEnvelope
 import com.aykutcincik.mimir.crypto.ffi.isSealed
+import com.aykutcincik.mimir.crypto.ffi.textBody
 import com.aykutcincik.mimir.data.ApiResult
 import com.aykutcincik.mimir.data.MessageDto
 import com.aykutcincik.mimir.data.MessagingApi
@@ -63,6 +64,7 @@ object MessageBox {
         if (!E2ee.attach(context, accessToken, userId)) return@withContext false
         try {
             mutex.withLock { syncAll() }
+            PhotoBox.fetchWaiting(accessToken, userId)
             true
         } catch (e: E2eeException) {
             false
@@ -100,6 +102,7 @@ object MessageBox {
     /** Yalnızca ortak grup akışının içinden, iki kilit de tutulurken çağrılır. */
     internal suspend fun drain(store: SecureStore, api: MessagingApi, userId: String): Boolean {
         waiting.clear()
+        PhotoBox.startRound()
         var after = 0L
         while (true) {
             // Sunucu sayfayı boyuta göre kısaltabilir ve eskisi imleci tanımaz; bitiş yalnızca yeni satır kalmamasıdır.
@@ -112,7 +115,7 @@ object MessageBox {
             for (row in page) {
                 try {
                     save(store, api, row, userId)
-                    done += row.seq
+                    if (!PhotoBox.mustWait(store, row.id, row.seq)) done += row.seq
                 } catch (e: NeedsApprovalException) {
                     // Mesaj sunucuda bekler; öteki sohbetlerin mesajlarını durdurmaz. Grupta onay
                     // bekleyen, yazan olmayabilir; onu grup eşitlemesi bildirir.
@@ -123,12 +126,10 @@ object MessageBox {
                 }
             }
             // Sıra önemli: mesaj → grup durumu → alındı. Arada kapanırsa mesaj yeniden çözülebilir.
-            if (done.isNotEmpty()) {
-                try {
-                    E2ee.withEngine { it.save() }
-                } catch (e: E2eeException) {
-                    return false
-                }
+            try {
+                E2ee.withEngine { it.save() }
+            } catch (e: E2eeException) {
+                return false
             }
             // Alındı bildirilemezse mesaj sunucuda kalır ve sonraki eşitlemede yeniden gelir.
             if (done.isNotEmpty() && api.ackMessages(done) !is ApiResult.Success) return false
@@ -143,7 +144,7 @@ object MessageBox {
         if (local != null && local.message.conversationId != row.conversationId) return
         if (row.deletedAt != null) {
             // Silmenin sahibi burada doğrulanır; sunucu teslim ettiği mesajı saklamaz.
-            if (local?.message?.senderId == row.senderId) store.messages.delete(row.id)
+            if (local?.message?.senderId == row.senderId) remove(store, row.id)
             return
         }
         if (local != null && (local.message.senderId != row.senderId || (row.editedAt == null && local.readable))) return
@@ -188,6 +189,7 @@ object MessageBox {
             store.messages.insert(StoredMessage(msg, row.unread && row.senderId != userId, written), store)
         } else if (written > local.written) {
             // Eski bir sürüm yeniymiş gibi gelirse yok sayılır.
+            store.photos.delete(row.id)
             store.messages.update(row.id, content, editedAt, written, store)
         }
     }
@@ -224,8 +226,9 @@ object MessageBox {
     /** Aynı mesajın yeniden denemesi aynı [id] ile yapılır; iki kez iletilmez. */
     suspend fun send(
         accessToken: String, userId: String, conversationId: String, peerUserId: String?, isGroup: Boolean,
-        id: String, text: String,
+        id: String, typed: String,
     ) = withContext(Dispatchers.IO) {
+        val text = textBody(typed)
         val store = readyStore(userId)
         val now = System.currentTimeMillis()
         val item = Item(ItemKind.MESSAGE, conversationId, id, text, now)
@@ -247,8 +250,9 @@ object MessageBox {
     }
 
     suspend fun edit(
-        accessToken: String, userId: String, message: MessageDto, peerUserId: String?, isGroup: Boolean, text: String,
+        accessToken: String, userId: String, message: MessageDto, peerUserId: String?, isGroup: Boolean, typed: String,
     ) = withContext(Dispatchers.IO) {
+        val text = textBody(typed)
         val store = readyStore(userId)
         val previous = mutex.withLock { store.messages.get(message.id, store) }?.written ?: 0
         // Saat geri alınmış olsa bile düzenleme öncekinden yeni sayılmalı.
@@ -279,11 +283,17 @@ object MessageBox {
         } finally {
             api.close()
         }
-        mutex.withLock { store.messages.delete(message.id) }
+        mutex.withLock { remove(store, message.id) }
+    }
+
+    // Önce fotoğraf: arada kapanırsa geride sahipsiz dosya kalmaz.
+    private fun remove(store: SecureStore, id: String) {
+        store.photos.delete(id)
+        store.messages.delete(id)
     }
 
     /** Şifreli gruba ortak akıştan, ötekilere doğrudan gönderir. */
-    private suspend fun <T> post(
+    internal suspend fun <T> post(
         item: Item, peerUserId: String?, isGroup: Boolean, request: suspend (String) -> ApiResult<T>,
     ): ApiResult<T> {
         if (!E2ee.isGroupEncrypted(item.conversationId)) {
@@ -317,7 +327,7 @@ object MessageBox {
         return E2ee.seal(peer, item.kind, id, item.id, item.body, item.sentAtMs)
     }
 
-    private fun readyStore(userId: String): SecureStore =
+    internal fun readyStore(userId: String): SecureStore =
         E2ee.storeOf(userId) ?: throw E2eeException("Bu cihazda şifreleme hazır değil. Gönderilmedi.")
 
     private fun refused(r: ApiResult.Error) = E2eeException("Sunucu kabul etmedi (HTTP ${r.code}).")
@@ -348,10 +358,15 @@ object MessageBox {
     /** Silinen ya da çıkılan grubun mesajları görünmeden cihazda kalmasın. */
     suspend fun forget(userId: String, conversationIds: Collection<String>) {
         if (conversationIds.isEmpty()) return
-        withStore(userId) { s -> conversationIds.forEach(s.messages::deleteConversation) }
+        withStore(userId) { s ->
+            conversationIds.forEach { conversation ->
+                s.messages.idsOf(conversation).forEach(s.photos::delete)
+                s.messages.deleteConversation(conversation)
+            }
+        }
     }
 
-    private suspend fun <T> withStore(userId: String, block: (SecureStore) -> T): T? = withContext(Dispatchers.IO) {
+    internal suspend fun <T> withStore(userId: String, block: (SecureStore) -> T): T? = withContext(Dispatchers.IO) {
         val store = E2ee.storeOf(userId) ?: return@withContext null
         mutex.withLock { block(store) }
     }

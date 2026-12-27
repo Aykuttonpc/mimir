@@ -47,8 +47,11 @@ object RoomHost {
         "room.html" to "text/html", "style.css" to "text/css", "room.css" to "text/css",
         "dom.js" to "text/javascript", "room.js" to "text/javascript", "levels.js" to "text/javascript",
         "lessons.js" to "text/javascript", "phone.js" to "text/javascript",
+        "tur.js" to "text/javascript", "tur-sahne.js" to "text/javascript",
+        "three/three.module.min.js" to "text/javascript", "three/three.core.min.js" to "text/javascript",
     )
     private val PICTURE = Regex("odul/[a-z-]+\\.webp")
+    private val MODEL = Regex("odul/tur-[a-z-]+\\.glb")
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val main = Handler(Looper.getMainLooper())
@@ -173,6 +176,7 @@ object RoomHost {
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
             val name = request.url.toString().removePrefix(ORIGIN)
             val type = FILES[name] ?: "image/webp".takeIf { PICTURE.matches(name) }
+                ?: "model/gltf-binary".takeIf { MODEL.matches(name) }
             val body = if (type == null) null else runCatching { app!!.assets.open("room/$name") }.getOrNull()
             return if (body == null) {
                 WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(), ByteArrayInputStream(ByteArray(0)))

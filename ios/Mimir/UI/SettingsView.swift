@@ -15,7 +15,7 @@ struct SettingsView: View {
                     } header: {
                         Text("Profil")
                     } footer: {
-                        Text("Fotoğrafını arkadaşların ve aynı gruptakiler görür. Mesajların gibi şifreli değildir, sunucuda durur.")
+                        Text("Fotoğrafını yalnızca arkadaşların görür. Mesajların gibi cihazında şifrelenir, sunucu açamaz.")
                     }
                     Section("Hesap") {
                         NavigationLink("Parola değiştir") { PasswordView() }

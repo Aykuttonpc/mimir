@@ -5,9 +5,9 @@
   "build": { "frontendDist": "ui" },
   "app": {
     "withGlobalTauri": true,
-    "windows": [{ "title": "Mimir", "width": 1000, "height": 680, "minWidth": 520, "minHeight": 420 }],
+    "windows": [{ "title": "Mimir", "width": 1000, "height": 680, "minWidth": 520, "minHeight": 420, "dragDropEnabled": false }],
     "security": {
-      "csp": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost; form-action 'none'; base-uri 'none'"
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ipc: http://ipc.localhost; form-action 'none'; base-uri 'none'"
     }
   },
   "bundle": {

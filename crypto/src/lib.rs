@@ -7,6 +7,7 @@ pub mod call;
 mod group;
 pub mod group_flow;
 mod machine;
+mod photo;
 mod protocol;
 
 pub use call::{
@@ -18,6 +19,10 @@ pub use group::{
     GroupMachine, GroupPlan, KeyPackageUpload, LeafStatus, OutgoingCommit, StateChanges, StatePart,
 };
 pub use machine::CryptoMachine;
+pub use photo::{
+    body_kind, body_preview, open_photo, photo_body, seal_photo, text_body, BodyKind, PhotoNote, SealedPhoto,
+    MAX_PHOTO_BYTES, MAX_PHOTO_SIDE,
+};
 pub use protocol::{
     ApprovedBy, ClaimedKey, DirectoryDevice, Item, ItemKind, KnownDevice, OpenedItem, PeerTrust,
     is_sealed,
@@ -62,6 +67,8 @@ pub enum CryptoError {
     NotForThisDevice,
     #[error("mesajın içindeki bilgiler sunucunun bildirdiğiyle uyuşmuyor")]
     ContextMismatch,
+    #[error("fotoğraf bozuk ya da desteklenmiyor")]
+    InvalidPhoto,
 }
 
 /// Cihazın sunucuya yüklediği açık kimlik anahtarları (base64).

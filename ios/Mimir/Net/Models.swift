@@ -97,6 +97,11 @@ struct GroupDetail: Decodable {
     let members: [GroupMember]
 }
 
+struct MessagePhoto: Decodable, Equatable {
+    let width: Int
+    let height: Int
+}
+
 struct Message: Decodable, Identifiable, Equatable {
     let id: String
     let sender: String
@@ -106,6 +111,7 @@ struct Message: Decodable, Identifiable, Equatable {
     let status: String
     let edited: Bool
     let createdAtMs: Int64
+    let photo: MessagePhoto?
 }
 
 struct Friend: Decodable, Identifiable {

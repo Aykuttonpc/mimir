@@ -1,5 +1,6 @@
 //! Sunucu uç noktaları ve oturum yenileme.
 
+use std::io::Read;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -17,6 +18,8 @@ const VERSION: &str = match option_env!("MIMIR_APP_VERSION") {
 };
 const PLATFORM: &str = if cfg!(target_os = "ios") { "ios" } else { "desktop" };
 const TOKENS: &str = "tokens";
+/// Yavaş bağlantıda 2 MB'lık fotoğraf 20 saniyeye sığmaz.
+const TRANSFER: Duration = Duration::from_secs(150);
 /// En büyük boyda 100 mesajlık bir sayfa (kaçış karakterleriyle) sığmalı; sığmazsa eşitleme kilitlenir.
 const MAX_REPLY: u64 = 64 * 1024 * 1024;
 
@@ -174,7 +177,52 @@ impl Api {
         check(status, reply)
     }
 
-    fn raw(&self, method: &str, path: &str, body: Option<&Value>, token: Option<&str>) -> Result<(u16, Value)> {
+    /// Ham baytları yükler; yanıt JSON'dur.
+    pub fn upload(&self, path: &str, body: &[u8]) -> Result<Value> {
+        let (status, reply) = self.transfer(|token| {
+            self.request("POST", path, Some(token))
+                .header("Content-Type", "application/octet-stream")
+                .body(body)
+                .map_err(|_| Error::Network)
+                .and_then(|r| {
+                    let r = self.agent.configure_request(r).timeout_global(Some(TRANSFER)).build();
+                    self.agent.run(r).map_err(|_| Error::Network)
+                })
+        }, MAX_REPLY)?;
+        check(status, serde_json::from_slice(&reply).unwrap_or(Value::Null))
+    }
+
+    /// Ham baytları indirir. Sınırı aşan yanıt kesilir; çağıran uzunluktan anlar.
+    pub fn download(&self, path: &str, limit: u64) -> Result<Vec<u8>> {
+        let (status, reply) = self.transfer(|token| {
+            self.request("GET", path, Some(token)).body(()).map_err(|_| Error::Network).and_then(|r| {
+                let r = self.agent.configure_request(r).timeout_global(Some(TRANSFER)).build();
+                self.agent.run(r).map_err(|_| Error::Network)
+            })
+        }, limit + 1)?;
+        if (200..300).contains(&status) {
+            return Ok(reply);
+        }
+        check(status, serde_json::from_slice(&reply).unwrap_or(Value::Null)).map(|_| Vec::new())
+    }
+
+    fn transfer(
+        &self,
+        run: impl Fn(&str) -> Result<ureq::http::Response<ureq::Body>>,
+        limit: u64,
+    ) -> Result<(u16, Vec<u8>)> {
+        let token = self.access_token(None)?;
+        let mut response = run(&token)?;
+        if response.status().as_u16() == 401 {
+            response = run(&self.access_token(Some(&token))?)?;
+        }
+        let mut bytes = Vec::new();
+        let status = response.status().as_u16();
+        response.body_mut().as_reader().take(limit).read_to_end(&mut bytes).map_err(|_| Error::Network)?;
+        Ok((status, bytes))
+    }
+
+    fn request(&self, method: &str, path: &str, token: Option<&str>) -> ureq::http::request::Builder {
         let mut request = ureq::http::Request::builder()
             .method(method)
             .uri(format!("{}{path}", self.base))
@@ -186,6 +234,11 @@ impl Api {
         if let Some(device) = self.device_id.lock().unwrap().as_deref() {
             request = request.header("X-Device-Id", device);
         }
+        request
+    }
+
+    fn raw(&self, method: &str, path: &str, body: Option<&Value>, token: Option<&str>) -> Result<(u16, Value)> {
+        let request = self.request(method, path, token);
         let result = match body {
             Some(body) => request
                 .header("Content-Type", "application/json")

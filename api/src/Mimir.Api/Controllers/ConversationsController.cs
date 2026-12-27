@@ -9,6 +9,7 @@ using Mimir.Api.Domain;
 using Mimir.Api.Hubs;
 using Mimir.Api.Services.Calls;
 using Mimir.Api.Services.Conversations;
+using Mimir.Api.Services.Photos;
 using Mimir.Api.Services.Pomodoro;
 using Mimir.Api.Services.Security;
 
@@ -32,6 +33,7 @@ public class ConversationsController : ControllerBase
     private readonly IHubContext<DmHub> _hub;
     private readonly PomodoroService _pomodoro;
     private readonly GroupCallService _calls;
+    private readonly PhotoStore _photos;
     private readonly ILogger<ConversationsController> _logger;
 
     public ConversationsController(
@@ -43,6 +45,7 @@ public class ConversationsController : ControllerBase
         IHubContext<DmHub> hub,
         PomodoroService pomodoro,
         GroupCallService calls,
+        PhotoStore photos,
         ILogger<ConversationsController> logger)
     {
         _db = db;
@@ -53,6 +56,7 @@ public class ConversationsController : ControllerBase
         _hub = hub;
         _pomodoro = pomodoro;
         _calls = calls;
+        _photos = photos;
         _logger = logger;
     }
 
@@ -511,6 +515,7 @@ public class ConversationsController : ControllerBase
         {
             await LockAsync(id, ct);
             members = await _convs.GetMemberIdsAsync(id, ct);
+            await _photos.DropAsync(_db, p => p.ConversationId == id, ct);
             // Mesaj ve üyelik tablolarının sohbete yabancı anahtarı yok; elle silinir.
             await _db.Messages.Where(m => m.ConversationId == id).ExecuteDeleteAsync(ct);
             await _db.ConversationMembers.Where(m => m.ConversationId == id).ExecuteDeleteAsync(ct);

@@ -9,12 +9,14 @@ public class MimirDbContext : DbContext
 
     public DbSet<User> Users => Set<User>();
     public DbSet<UserAvatar> UserAvatars => Set<UserAvatar>();
+    public DbSet<AvatarKey> AvatarKeys => Set<AvatarKey>();
     public DbSet<Invitation> Invitations => Set<Invitation>();
     public DbSet<OtpCode> OtpCodes => Set<OtpCode>();
     public DbSet<AdminApproval> AdminApprovals => Set<AdminApproval>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<Message> Messages => Set<Message>();
     public DbSet<MessageDelivery> MessageDeliveries => Set<MessageDelivery>();
+    public DbSet<Photo> Photos => Set<Photo>();
     public DbSet<Friendship> Friendships => Set<Friendship>();
     public DbSet<FriendCode> FriendCodes => Set<FriendCode>();
     public DbSet<UserDeviceToken> UserDeviceTokens => Set<UserDeviceToken>();
@@ -71,6 +73,15 @@ public class MimirDbContext : DbContext
             e.HasKey(x => x.UserId);
             e.Property(x => x.UserId).ValueGeneratedNever();
             e.HasOne<User>().WithOne().HasForeignKey<UserAvatar>(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        mb.Entity<AvatarKey>(e =>
+        {
+            e.ToTable("avatar_keys");
+            e.HasKey(x => new { x.OwnerId, x.DeviceId });
+            e.Property(x => x.Content).HasMaxLength(Contracts.AvatarLimits.MaxKey).IsRequired();
+            e.HasOne<UserAvatar>().WithMany().HasForeignKey(x => x.OwnerId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<CryptoDevice>().WithMany().HasForeignKey(x => x.DeviceId).OnDelete(DeleteBehavior.Cascade);
         });
 
         mb.Entity<Invitation>(e =>
@@ -157,6 +168,17 @@ public class MimirDbContext : DbContext
             e.HasOne<CryptoDevice>().WithMany().HasForeignKey(x => x.DeviceId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(x => x.QueuedAt);
             e.HasOne<Message>().WithMany().HasForeignKey(x => x.MessageId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        mb.Entity<Photo>(e =>
+        {
+            e.ToTable("photos");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
+            e.HasIndex(x => new { x.UploaderId, x.MessageId }).IsUnique();
+            e.HasIndex(x => x.MessageId);
+            e.HasOne<Conversation>().WithMany().HasForeignKey(x => x.ConversationId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.UploaderId).OnDelete(DeleteBehavior.Cascade);
         });
 
         mb.Entity<Conversation>(e =>

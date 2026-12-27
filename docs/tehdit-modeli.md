@@ -2,11 +2,12 @@
 
 Durum: 2026-12-27. Birebir mesaj ve arama sinyalini anlatır. Grup şifrelemesinin
 kendi sınırları ADR-028'de yazılacak; o gelene kadar **grup mesajı şifresizdir ve
-sunucu okuyabilir**.
+sunucu okuyabilir**. Grupta gönderilen fotoğrafın anahtarı da o mesajdadır.
 
 ## Neyi koruyoruz
 
 - Birebir mesajın içeriğini: yalnızca iki kişinin onaylı cihazları okur.
+- Birebir gönderilen fotoğrafı: ayrı bir anahtarla şifrelenir, anahtar mesajın içindedir (ADR-031).
 - Mesajın kimden, hangi sohbete, hangi kimlikle yazıldığını: bunlar şifreli kısmın
   içindedir, alıcı sunucunun söylediğiyle karşılaştırır.
 - Aramanın kurulum bilgisini. Ses ve görüntü cihazlar arasında şifrelidir.
@@ -31,6 +32,7 @@ ortaya çıkarır. Karşılaştırmadıysanız sunucuya güvenmiş olursunuz. So
 cihaz ise kendiliğinden kabul edilmez; onaylanana kadar mesaj almaz.
 
 **Üst veri.** Sunucu kimin kiminle, ne zaman, ne boyda yazdığını, arkadaş listesini,
+fotoğraf gönderildiğini,
 grup üyelerini, IP adresini ve çevrimiçi olma saatlerini görür (ADR-026).
 
 **Sunucunun engellemesi.** Sunucu mesajı iletmeyebilir, geciktirebilir, sırasını ve
@@ -80,7 +82,8 @@ kendiliğinden verilir. Aynı cihazın kimliği değişmiş görünürse cihaz h
 | `crypto/tests/bozuk_girdi.rs` | Zarf, rehber, anahtar ve saklı durum çözücülerinde çökme ve yanlış kabul |
 | `crypto/tests/karisik_sira.rs` | İki ve üç cihazın rastgele sıralı, tekrarlı, kayıplı yazışmasında yanlış metin |
 | `desktop/core/tests/kotu_sunucu.rs` | Kötü niyetli sunucu ve kişi karşısında istemci; rastgele yanıt ve canlı olay |
-| `desktop/core/tests/e2e.rs` | Gerçek sunucuyla uçtan uca akış ve sunucunun reddettikleri |
+| `crypto/tests/photo.rs` | Bozulmuş, büyütülmüş ya da konum taşıyan fotoğraf |
+| `desktop/core/tests/e2e.rs`, `foto.rs` | Gerçek sunucuyla uçtan uca akış ve sunucunun reddettikleri |
 
 Uzun koşu: `PROPTEST_CASES=3000 cargo test --release`. Bulunan bozuk girdi
 `crypto/tests/girdiler/` altına eklenir ve her koşuda yeniden denenir.

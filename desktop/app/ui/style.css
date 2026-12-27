@@ -46,6 +46,7 @@ button.mic .glyph { width: 1.4em; height: 1.4em; flex: none; }
 button.mic.off, button.mic.off:hover { background: var(--error); border-color: var(--error); color: var(--bg); }
 .mark { font: 600 22px/1.25 var(--serif); }
 .quiet { color: var(--quiet); }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .error { color: var(--error); font-size: 13px; }
 .error:empty { display: none; }
 .avatar { --hue: 0; position: relative; width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; font: 600 24px var(--serif); color: #fff; background: hsl(var(--hue) 45% 32%); }

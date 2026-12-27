@@ -66,6 +66,8 @@ pub enum ItemKind {
     CallOffer,
     CallAnswer,
     CallIce,
+    /// Profil fotoğrafının anahtarı.
+    Avatar,
 }
 
 /// Şifrelenecek içerik. `id` mesaj ya da arama kimliğidir ve zarfın içine yazılır.

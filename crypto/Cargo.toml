@@ -15,12 +15,13 @@ thiserror = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
+chacha20poly1305 = "0.11"
+getrandom = "0.4"
 uniffi = "0.31"
 # Grup şifrelemesi (ADR-028). Sürüm sabit: saklanan durumun biçimi sürüme bağlı.
 openmls = "=0.10.0"
 openmls_rust_crypto = "=0.7.0"
 openmls_traits = "=0.7.0"
-chacha20poly1305 = "0.11"
 
 [dev-dependencies]
 proptest = { version = "1", default-features = false, features = ["std"] }
