@@ -708,6 +708,8 @@ function friendsSheet() {
     }))), actions());
 }
 
+const story = new StoryPlayer(() => ({ id: state.me.id }));
+story.onleave = () => { if ($('sheet').open) $('sheet').querySelector('.storycard')?.replaceWith(story.entry()); };
 $('open-account').addEventListener('click', async () => {
   const me = state.me;
   let own = null;
@@ -718,6 +720,7 @@ $('open-account').addEventListener('click', async () => {
   };
   sheet('Profil',
     profile(me.username),
+    story.entry(),
     el('p', { className: 'quiet', textContent: 'Fotoğrafını yalnızca arkadaşların görür. Mesajların gibi cihazında şifrelenir, sunucu açamaz.' }),
     me.friendKey ? el('p', { textContent: 'Arkadaşlık anahtarın. Seni eklemek isteyene bunu ver:' }) : null,
     me.friendKey ? el('div', { className: 'code', textContent: me.friendKey }) : null,

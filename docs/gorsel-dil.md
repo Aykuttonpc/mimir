@@ -63,12 +63,16 @@ Rakam yan yana değişiyorsa (saat, süre) eş genişlikte rakam kullanılır. C
 
 ## Hareket
 
-Renk 120 ms, yer değiştirme 180 ms, `ease-out`. Kendiliğinden dönen tek yer oda (halka, tekne, 3B ödüller). Sistemde animasyon kapalıysa hiçbiri oynamaz; yerini duran hâli alır, bilgi kaybolmaz.
+Renk 120 ms, yer değiştirme 180 ms, `ease-out`. Kendiliğinden dönen tek yer oda (halka, tekne, 3B ödüller) ve Mimir’in Hikâyesi. Sistemde animasyon kapalıysa hiçbiri oynamaz; yerini duran hâli alır, bilgi kaybolmaz.
 
 Tur sonu sahnesi yalnızca odak süresi gerçekten dolunca, 6 saniye (uzun molada ve son turda 7) oynar; dokunma ve Esc kapatır, arama düğmelerini örtmez. İki temada da gecedir. Sözler `tur.js` içindedir: kısa, özgün, mitolojiye uygun; alıntı gibi gösterilmez.
+
+Mimir’in Hikâyesi tur sonuyla aynı gece ışığını ve taş dokusunu kullanır. Kamera anlatıyla gezer, sahneyi tutan elde kalır, bırakınca anlatıya döner. Hareket kapalıyken kamera kendiliğinden kıpırdamaz, elle döndürme kalır. Metin `hikaye-metin.js` içindedir; Edda kaynakları ayrışıyorsa bu söylenir, süs ayrıntı kaynak gibi gösterilmez.
 
 ## Resimler
 
 `desktop/app/ui/odul/*.webp`, 256 px, saydam zemin. En küçük 24 birimde kullanılır; daha küçüğünde çizgi simge gerekir. Resim süs olduğundan erişilebilir adı boştur, adı yanındaki yazı ya da düğme taşır.
 
 Tur sonu modelleri `tasarim/tur/uret.py` ile Blender'da üretilir (`odul/tur-*.glb`). `odul/tur-*.webp` sahnelerin 900 px duran hâlidir; hareket kapalıyken ya da WebGL yokken görünür.
+
+Hikâye modelleri `tasarim/hikaye/hikaye.py` ile üretilir (`odul/hikaye-*.glb`), tur sonu modelleriyle ortak kullanılır. `odul/hikaye-*.webp` bölümlerin 800 px duran hâlidir; listede ve WebGL yokken görünür.

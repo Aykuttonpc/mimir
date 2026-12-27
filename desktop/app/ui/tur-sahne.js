@@ -6,8 +6,8 @@ const MODELS = { damla: ['kuyu'], goz: ['kuyu'], kuzgunlar: ['kuzgun'], agac: ['
 const GOLD = 0xffc65c, WATER = 0x58c8ff;
 const files = new Map();
 
-const ease = (t, from, to) => { const x = Math.min(1, Math.max(0, (t - from) / (to - from))); return x * x * (3 - 2 * x); };
-const mix = (a, b, x) => a + (b - a) * x;
+export const ease = (t, from, to) => { const x = Math.min(1, Math.max(0, (t - from) / (to - from))); return x * x * (3 - 2 * x); };
+export const mix = (a, b, x) => a + (b - a) * x;
 
 /** Tur bitmeden modelleri indirir; sahne ilk anda hazır olur. */
 export function fetchModels(name) {
@@ -216,8 +216,10 @@ const SCENES = {
 };
 
 /** Yüzeyin ince pürüzü gölgelendiricide üretilir; doku dosyası taşımadan taş taş, kabuk kabuk görünür. */
-function rough(grain, reach, extra = {}, glowing = '') {
+export function rough(grain, reach, extra = {}, glowing = '') {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
+  // three programı işlevin metninden tanır; ışıması farklı iki malzeme yoksa aynı programı paylaşırdı.
+  material.customProgramCacheKey = () => `rough${glowing}`;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, { grain: { value: new THREE.Vector3(...grain) }, reach: { value: reach } }, extra);
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 at;')
@@ -238,13 +240,13 @@ function rough(grain, reach, extra = {}, glowing = '') {
   return material;
 }
 
-function look(camera, from, to) {
+export function look(camera, from, to) {
   camera.position.set(...from);
   camera.lookAt(...to);
 }
 
 /** Kuyu, çevresindeki kökler ve su; iki sahne aynı kuyuyu başka ışıkla kullanır. */
-function wellScene(stage, parts, color, water0 = color) {
+export function wellScene(stage, parts, color, water0 = color) {
   Object.assign(stage.view, { fov: 40, wide: 0.92, rise: 0.11 });
   const { scene } = stage;
   const moon = new THREE.Vector3(-0.5, 0.75, -0.75).normalize();
@@ -296,7 +298,7 @@ function wellScene(stage, parts, color, water0 = color) {
   };
 }
 
-function nightLights(scene, from, power) {
+export function nightLights(scene, from, power) {
   scene.add(new THREE.HemisphereLight(0x5f86b5, 0x0c0a08, 0.5));
   const moonlight = new THREE.DirectionalLight(0xb9d3f5, power * 1.6);
   moonlight.position.copy(from);
@@ -306,7 +308,7 @@ function nightLights(scene, from, power) {
 
 // ───── Gök, su, yaprak ─────
 
-const NOISE = `
+export const NOISE = `
   float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
   float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
     return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
@@ -322,7 +324,7 @@ const NOISE = `
   const mat2 SPIN = mat2(.8, .6, -.6, .8);
   float cloud(vec2 p) { return noise(p) * .5 + noise(SPIN * p * 2.1 + 7.) * .3 + noise(SPIN * SPIN * p * 4.3 + 3.) * .2; }`;
 
-const SKY = `${NOISE}
+export const SKY = `${NOISE}
   uniform vec3 moon; uniform float moonSize, time, aurora;
   vec3 heaven(vec3 d) {
     float up = max(d.y, 0.);
@@ -349,9 +351,9 @@ const SKY = `${NOISE}
     return mix(vec3(.0035, .008, .013), c, smoothstep(-.12, .02, d.y));
   }`;
 
-const skyUniforms = (moon, moonSize) => ({ moon: { value: moon }, moonSize: { value: moonSize }, time: { value: 0 }, aurora: { value: 0 } });
+export const skyUniforms = (moon, moonSize) => ({ moon: { value: moon }, moonSize: { value: moonSize }, time: { value: 0 }, aurora: { value: 0 } });
 
-function skyDome(moon, moonSize) {
+export function skyDome(moon, moonSize) {
   return new THREE.Mesh(new THREE.SphereGeometry(90, 32, 20), new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, uniforms: skyUniforms(moon, moonSize),
     vertexShader: 'varying vec3 dir; void main() { dir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
@@ -365,7 +367,7 @@ function skyDome(moon, moonSize) {
 }
 
 /** Ufuktaki sıradağlar ve aralarındaki sis; tek düzlemde üç katman. */
-function ridges(tall) {
+export function ridges(tall) {
   const node = new THREE.Mesh(new THREE.CylinderGeometry(60, 60, 34, 48, 1, true), new THREE.ShaderMaterial({
     side: THREE.BackSide, transparent: true, depthWrite: false, uniforms: { tall: { value: tall } },
     vertexShader: 'varying vec3 at; void main() { at = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
@@ -376,7 +378,9 @@ function ridges(tall) {
         vec4 c = vec4(0.);
         for (int i = 0; i < 3; i++) {
           float f = float(i);
-          float top = tall * (.10 - f * .34 + ridge(a + f * 31., .9 + f * .5) * (1.05 - f * .22));
+          // Arkada iki uç aynı eğriye kavuşur; çevresi dolanılınca ek yeri görünmez.
+          float k = .9 + f * .5, high = mix(ridge(a + f * 31., k), ridge(abs(a) + 57., k), smoothstep(13., 18., abs(a)));
+          float top = tall * (.10 - f * .34 + high * (1.05 - f * .22));
           float body = smoothstep(top + .10, top - .10, y);
           vec3 tone = mix(vec3(.013, .032, .052), vec3(.0035, .008, .013), f * .5);
           tone += vec3(.016, .034, .050) * (1. - f * .5) * smoothstep(top, top - tall * .55, y);
@@ -393,7 +397,7 @@ function ridges(tall) {
 }
 
 /** Dağların önündeki durgun fiyort; göğü ve ayı kırık kırık yansıtır. */
-function fjord(moon, moonSize, y) {
+export function fjord(moon, moonSize, y) {
   const node = new THREE.Mesh(new THREE.CircleGeometry(58, 48).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, uniforms: skyUniforms(moon, moonSize),
     vertexShader: 'varying vec3 at; void main() { vec4 w = modelMatrix * vec4(position, 1.); at = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
@@ -418,7 +422,7 @@ function fjord(moon, moonSize, y) {
 }
 
 /** Kuyunun suyu: göğü yansıtır, damladan halka açar; `open` dibindeki gözü gösterir. */
-function waterMaterial(moon, color) {
+export function waterMaterial(moon, color) {
   return new THREE.ShaderMaterial({
     uniforms: { ...skyUniforms(moon, 0.05), hit: { value: -1 }, glow: { value: 0 }, open: { value: 0 }, gaze: { value: 0 }, tint: { value: new THREE.Color(color) } },
     vertexShader: `varying vec2 uvw; varying vec3 at; void main() { uvw = uv * 2. - 1.; vec4 w = modelMatrix * vec4(position, 1.); at = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
@@ -476,7 +480,7 @@ function waterMaterial(moon, color) {
 }
 
 /** Yumuşak ışık noktaları; doku dosyası istemez. */
-function glow(points, color, size) {
+export function glow(points, color, size) {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(points.flat(), 3));
   geometry.setAttribute('scale', new THREE.Float32BufferAttribute(points.map((_, i) => 1 - i / points.length * 0.85), 1));
@@ -494,13 +498,13 @@ function glow(points, color, size) {
 }
 
 /** Nokta boyu piksel ister; çizim yüksekliği telefonda ve PC'de farklıdır. */
-function tall(renderer, scene, camera, geometry, material) {
+export function tall(renderer, scene, camera, geometry, material) {
   material.uniforms.tall.value = renderer.domElement.height;
   material.uniformsNeedUpdate = true;
 }
 
 /** Sudan ağır ağır yükselen kıvılcımlar. */
-function moteCloud(count, radius, height, color) {
+export function moteCloud(count, radius, height, color) {
   const seeds = Array.from({ length: count }, (_, i) => {
     const a = i * 2.39996, r = radius * Math.sqrt((i + 0.5) / count);
     return [Math.cos(a) * r, (i * 0.618) % 1, Math.sin(a) * r];
@@ -519,7 +523,7 @@ function moteCloud(count, radius, height, color) {
 }
 
 /** Yapraklar: ışık dalgası geçerken yanar, sonra altın kalır. */
-function leafCloud(source, rise, clock) {
+export function leafCloud(source, rise, clock) {
   const node = new THREE.Points(source.geometry, new THREE.ShaderMaterial({
     uniforms: { rise, clock, tall: { value: 1 } },
     vertexShader: `${NOISE} uniform float rise, clock, tall; varying float lit, edge, seed, shade;
@@ -557,7 +561,7 @@ function leafCloud(source, rise, clock) {
 // ───── Kuzgun ─────
 
 /** Kanadı omuzdan ve dirsekten bükülen kuzgun; sağ kanat solun aynasıdır. */
-function raven(parts) {
+export function raven(parts) {
   const feather = new THREE.MeshStandardMaterial({ vertexColors: true, color: 0x54607a, roughness: 0.6, side: THREE.DoubleSide });
   const node = new THREE.Group(), body = new THREE.Group();
   node.add(body);
@@ -604,7 +608,7 @@ function raven(parts) {
 
 // ───── Model okuma ─────
 
-function mesh(source, material) {
+export function mesh(source, material) {
   const node = new THREE.Mesh(source.geometry, material);
   node.position.fromArray(source.at);
   node.scale.setScalar(source.size);
@@ -612,7 +616,7 @@ function mesh(source, material) {
 }
 
 /** Kendi yazdığımız GLB'yi açar; telefona genel amaçlı yükleyici taşımaya gerek kalmaz. */
-function read(data) {
+export function read(data) {
   const header = new DataView(data), length = header.getUint32(12, true);
   const json = JSON.parse(new TextDecoder().decode(new Uint8Array(data, 20, length))), base = 28 + length;
   const types = { 5120: Int8Array, 5121: Uint8Array, 5122: Int16Array, 5123: Uint16Array, 5125: Uint32Array };
@@ -627,6 +631,6 @@ function read(data) {
     const [part] = json.meshes[node.mesh].primitives, geometry = new THREE.BufferGeometry();
     for (const [name, index] of Object.entries(part.attributes)) geometry.setAttribute(names[name], attribute(index));
     if (part.indices != null) geometry.setIndex(attribute(part.indices));
-    return [node.name, { geometry, at: node.translation, size: node.scale[0] }];
+    return [node.name, { geometry, at: node.translation, size: node.scale[0], pivot: node.extras?.eksen }];
   }));
 }

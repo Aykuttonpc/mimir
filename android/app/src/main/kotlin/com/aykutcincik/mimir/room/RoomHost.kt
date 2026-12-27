@@ -48,10 +48,12 @@ object RoomHost {
         "dom.js" to "text/javascript", "room.js" to "text/javascript", "levels.js" to "text/javascript",
         "lessons.js" to "text/javascript", "phone.js" to "text/javascript",
         "tur.js" to "text/javascript", "tur-sahne.js" to "text/javascript",
+        "hikaye.css" to "text/css", "hikaye.js" to "text/javascript", "hikaye-metin.js" to "text/javascript",
+        "hikaye-sahne.js" to "text/javascript", "hikaye-bolumler.js" to "text/javascript", "hikaye-heykel.js" to "text/javascript",
         "three/three.module.min.js" to "text/javascript", "three/three.core.min.js" to "text/javascript",
     )
     private val PICTURE = Regex("odul/[a-z-]+\\.webp")
-    private val MODEL = Regex("odul/tur-[a-z-]+\\.glb")
+    private val MODEL = Regex("odul/(tur|hikaye)-[a-z-]+\\.glb")
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val main = Handler(Looper.getMainLooper())

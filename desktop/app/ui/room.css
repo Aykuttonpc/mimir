@@ -168,6 +168,8 @@
 .roundend .words { position: absolute; inset: auto 0 0; display: grid; justify-items: center; gap: 8px; padding: 96px 24px max(32px, 7%); text-align: center; background: linear-gradient(transparent, rgb(4 9 14 / .78) 45%, rgb(4 9 14 / .92)); }
 .roundend .words > * { animation: surface .7s ease-out both .7s; }
 .roundend span { color: #e5c07b; font-weight: 600; }
+.roundend .more { min-height: 44px; margin-top: 4px; border-color: transparent; background: none; color: #e5c07b; text-decoration: underline; text-underline-offset: 4px; }
+.roundend .more:hover { background: rgb(229 192 123 / .14); }
 .roundend p { max-width: 30em; font: 600 clamp(20px, 2.6vw, 30px)/1.35 var(--serif); }
 /* Satır önce cümle sonunda kırılsın. */
 .roundend b { display: inline-block; font-weight: inherit; text-wrap: balance; }

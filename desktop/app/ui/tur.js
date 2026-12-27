@@ -53,9 +53,12 @@ const SAYINGS = {
 class RoundEnd {
   static SCENES = ['damla', 'goz', 'kuzgunlar'];
 
+  static CHAPTERS = { damla: 'kuyu', goz: 'bedel', kuzgunlar: 'kuzgunlar', agac: 'dunyalar' };
+
   /** `keep` örtülmemesi gereken parçayı verir (süren aramanın çubuğu); yoksa boş döner. */
-  constructor(root, keep) {
+  constructor(root, story, keep) {
     this.root = root;
+    this.story = story;
     this.keep = keep;
     this.said = el('p', { className: 'unseen', role: 'status' });
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.stop(); });
@@ -84,7 +87,7 @@ class RoundEnd {
   /** Aynı tur ikinci kez oynamaz: durum sık yenilenir, sayfa da yeniden açılabilir. */
   offer(id, state) {
     const end = RoundEnd.ended(state);
-    if (!end || document.hidden) return;
+    if (!end || document.hidden || StoryPlayer.open) return;
     const key = `${id}:${end.atMs}`;
     if (this.last === key || localStorage.getItem('tur-son') === key) return;
     this.last = key;
@@ -98,8 +101,11 @@ class RoundEnd {
     const { name } = this.next;
     this.next = null;
     const saying = RoundEnd.#pick(SAYINGS[name], `tur-soz-${name}`, 5);
-    const canvas = el('canvas'), node = this.node = el('div', { className: 'roundend', ariaHidden: 'true', on: { click: () => this.stop() } },
-      canvas, el('div', { className: 'words' }, el('span', { textContent: label }), el('p', {}, ...saying.split(/(?<=[.?]) /).flatMap((s) => [el('b', { textContent: s }), ' ']))));
+    const chapter = RoundEnd.CHAPTERS[name];
+    const link = this.story.unlocked(chapter) ? el('button', { type: 'button', className: 'more', textContent: 'Hikâyesini aç', on: { click: (e) => { e.stopPropagation(); this.stop(); this.story.open(chapter); } } }) : null;
+    // Söz zaten duyuruluyor; ekran okuyucuya yalnızca bağlantı kalsın.
+    const canvas = el('canvas', { ariaHidden: 'true' }), node = this.node = el('div', { className: 'roundend', on: { click: () => this.stop() } },
+      canvas, el('div', { className: 'words' }, el('span', { ariaHidden: 'true', textContent: label }), el('p', { ariaHidden: 'true' }, ...saying.split(/(?<=[.?]) /).flatMap((s) => [el('b', { textContent: s }), ' '])), link));
     this.said.textContent = `${label}. ${saying}`;
     this.onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.stop(); } };
     this.onMove = () => this.#place();
@@ -109,6 +115,7 @@ class RoundEnd {
     this.#place();
     this.root.append(node);
     this.timer = setTimeout(() => this.stop(), grand ? 7000 : 6000);
+    link?.addEventListener('focus', () => clearTimeout(this.timer));
 
     const flat = () => {
       if (this.node !== node || node.classList.contains('flat')) return;

@@ -94,7 +94,8 @@ android {
 val copyRoomPages = tasks.register<Sync>("copyRoomPages") {
     from(rootProject.file("../desktop/app/ui")) {
         include("room.html", "style.css", "room.css", "dom.js", "room.js", "tur.js", "levels.js", "lessons.js", "phone.js", "odul/*.webp",
-            "tur-sahne.js", "odul/tur-*.glb", "three/three.module.min.js", "three/three.core.min.js")
+            "tur-sahne.js", "odul/tur-*.glb", "hikaye*.js", "hikaye.css", "odul/hikaye-*.glb",
+            "three/three.module.min.js", "three/three.core.min.js")
         into("room")
     }
     into(layout.buildDirectory.dir("room-assets"))
