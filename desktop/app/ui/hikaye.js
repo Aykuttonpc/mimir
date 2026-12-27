@@ -301,11 +301,12 @@ class StoryPlayer {
 
   #place2d() {
     if (!this.marked) return;
-    for (const { name, x, y, seen } of this.scene.project()) {
+    for (const { name, x, y, seen, here } of this.scene.project()) {
       const mark = this.marked[name];
       if (!mark) continue;
       mark.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
       mark.classList.toggle('away', !seen);
+      if (mark.hidden === here) mark.hidden = !here;
     }
   }
 

@@ -14,6 +14,7 @@ import dunyalar  # noqa: E402
 import figur  # noqa: E402
 import ortak  # noqa: E402
 import yazim  # noqa: E402
+import yerler  # noqa: E402
 from uret import al, karis, puruz  # noqa: E402
 
 
@@ -143,11 +144,61 @@ def bas(klasor):
         'ot': yazim.birlestir([yazim.ag(o, yesil) for o in ot] + [yazim.ag(o, lambda p, n, g: np.tile((.72, .66, .80), (len(p), 1))) for o in cicek])})
 
 
+KOL_SOL = {'omuz': (.215, .0, 1.36), 'dirsek': (.33, .0, 1.09), 'bilek': (.24, -.21, 1.02), 'avuc': 1}
+
+
+def norn(klasor):
+    """Üç norn aynı heykelin üç rengidir; elindeki kepçeyle ağacı sular."""
+    def kepce(e):
+        M = Matrix.Translation(Vector(e['el-sag']) + Vector((0, -.02, -.02)))
+        ortak.supur([(0, .10, .02), (0, -.08, .0), (0, -.20, -.04)], (.013, .012, .012), (.013, .012, .012), 'ahsap', m=7, donusum=M)
+        ortak.torna([(0, -.075), (.045, -.07), (.080, -.03), (.090, .01), (.080, .01), (.066, -.025), (0, -.055)], 'altin', 16, 60, donusum=M @ Matrix.Translation((0, -.27, -.03)))
+        return {'kepce': yakala(TON)}
+    figur.kisi('norn', yaz, klasor, bas={'sakal': 0, 'biyik': 0, 'tac': True, 'genc': 1}, tohum=3.3, yaka=.88,
+               pel={'acik': .36, 'genis': .40, 'derin': .35, 'kat': 13},
+               renkler={'pelerin': (.40, .44, .50), 'gomlek': (.62, .60, .56), 'kumas': (.56, .55, .52), 'ten': (.60, .47, .38), 'sac': (.42, .33, .25), 'kurk': (.60, .60, .60)},
+               kollar={'sag': {'omuz': (-.205, .0, 1.35), 'dirsek': (-.31, -.05, 1.12), 'bilek': (-.20, -.27, 1.16)}, 'sol': KOL_SOL},
+               ek={'dugum': kepce})
+
+
+def hoenir(klasor):
+    figur.kisi('hoenir', yaz, klasor, bas={'sakal': .25, 'biyik': .6, 'tac': True, 'genc': 1}, tohum=1.2,
+               pel={'acik': .52, 'genis': .43},
+               renkler={'pelerin': (.31, .13, .15), 'gomlek': (.50, .45, .36), 'kumas': (.44, .39, .31), 'ten': (.56, .42, .33), 'sac': (.60, .45, .29), 'kurk': (.50, .45, .37)},
+               kollar={'sag': {'omuz': (-.215, .0, 1.36), 'dirsek': (-.33, .0, 1.09), 'bilek': (-.22, -.22, 1.02), 'avuc': 1}, 'sol': KOL_SOL})
+
+
+def heimdall(klasor):
+    figur.kisi('heimdall', yaz, klasor, bas={'sakal': .9, 'biyik': .8, 'tac': True, 'sac': 'uzun'}, tohum=5.1, yaka=1.02,
+               pel={'acik': .55, 'genis': .42},
+               renkler={'pelerin': (.56, .60, .68), 'gomlek': (.36, .40, .47), 'kumas': (.40, .44, .52), 'ten': (.60, .47, .39), 'sac': (.66, .60, .47), 'kurk': (.68, .70, .74)},
+               kollar={'sag': {'omuz': (-.215, .0, 1.36), 'dirsek': (-.33, -.04, 1.10), 'bilek': (-.17, -.27, 1.12)}, 'sol': KOL_SOL})
+
+
+def savasci(klasor):
+    """Saflardaki nöbetçi; çok kez çizildiği için hafif tutulur."""
+    def silah(e):
+        dug = {'mizrak': mizrak(e['el-sag'], 2.15)}
+        yerler.kalkan(Matrix.Translation(Vector(e['el-sol']) + Vector((.03, -.07, -.02))) @ Matrix.Rotation(math.pi / 2, 4, 'X'), 'bez', 18)
+        dug['kalkan'] = yerler.topla(al(), .3, 20)
+        ortak.torna([(0, .245), (.035, .215), (.085, .165), (.128, .085), (.146, .0), (.150, -.02), (.140, -.02), (.10, .06), (0, .19)], 'celik', 14, 60, donusum=Matrix.Translation((0, .012, 1.69)))
+        ortak.torna([(.138, -.022), (.156, -.020), (.158, .012), (.140, .014)], 'altin', 14, 60, donusum=Matrix.Translation((0, .012, 1.69)))
+        ortak.levha([(-.014, 1.70), (.014, 1.70), (.018, 1.63), (0, 1.615), (-.018, 1.63)], .014, .003, 'celik', y=-.172)
+        dug['migfer'] = yakala(TON)
+        return dug
+    figur.kisi('savasci', yaz, klasor, bas={'sakal': 1.1, 'biyik': .9, 'sac': 'kisa'}, tohum=.9, ucgen=(1500, 500, 1500, 900),
+               pel={'acik': .55, 'kat': 7}, renkler={'pelerin': (.20, .22, .25), 'gomlek': (.27, .25, .23), 'kumas': (.25, .23, .22), 'sac': (.34, .28, .22), 'kurk': (.27, .24, .21)},
+               kollar={'sag': {'omuz': (-.215, .0, 1.36), 'dirsek': (-.36, -.03, 1.13), 'bilek': (-.36, -.25, 1.20)},
+                       'sol': {'omuz': (.215, .0, 1.36), 'dirsek': (.33, -.02, 1.10), 'bilek': (.22, -.25, 1.10)}},
+               ek={'dugum': silah})
+
+
 def horn(klasor):
     yaz(klasor, 'boynuz', {'boynuz': boynuz(dilim=28, n=44)})
 
 
-HEPSI = {'odin': odin, 'mimir': mimir, 'bas': bas, 'boynuz': horn, 'dunyalar': lambda k: dunyalar.uret(k, yaz)}
+HEPSI = {'odin': odin, 'mimir': mimir, 'bas': bas, 'boynuz': horn, 'dunyalar': lambda k: dunyalar.uret(k, yaz), 'norn': norn, 'hoenir': hoenir, 'heimdall': heimdall, 'savasci': savasci,
+         **{ad: (lambda k, f=f: f(k, yaz)) for ad, f in yerler.HEPSI.items()}}
 if __name__ == '__main__':
     klasor, *adlar = sys.argv[sys.argv.index('--') + 1:]
     for ad in adlar or HEPSI:

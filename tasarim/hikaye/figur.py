@@ -166,7 +166,7 @@ def renkci(renkler, desen=None):
     return f
 
 
-def kisi(ad, yaz, klasor, bas=None, bas_poz=(0, 0, 1.63), one=0.0, pel=None, renkler=None, kollar=None, ek=None, ucgen=(4600, 1300, 4600, 900), kusak=True, tohum=0.0, yaka=1.0):
+def kisi(ad, yaz, klasor, bas=None, bas_poz=(0, 0, 1.63), one=0.0, pel=None, renkler=None, kollar=None, ek=None, ucgen=(4600, 1300, 4600, 3000), kusak=True, tohum=0.0, yaka=1.0):
     """Bir kişiyi eklemlerine ayrılmış düğümler hâlinde yazar."""
     bas, pel, kollar, ek = bas or {}, pel or {}, kollar or {}, ek or {}
     R = {'pelerin': (.10, .15, .22), 'gomlek': (.26, .20, .15), 'ten': TEN, 'sac': (.52, .52, .50), 'sus': ALTIN, 'sapka': (.13, .15, .19), 'goz': (1, 1, 1), 'kumas': (.20, .16, .13), 'kurk': (.30, .24, .18), **(renkler or {})}
@@ -193,7 +193,7 @@ def kisi(ad, yaz, klasor, bas=None, bas_poz=(0, 0, 1.63), one=0.0, pel=None, ren
     gizli_sil(govde[0], [fe]); gizli_sil(govde[1], [fp])
     if yaka:
         fy = lambda P: kurk(P, one, yaka)
-        govde.append(ag(fy, (-.40, -.40 - one, 1.10), (.40, .32, 1.56), .0085, 3000, 'kurk', yumusat=0))
+        govde.append(ag(fy, (-.40, -.40 - one, 1.10), (.40, .32, 1.56), .0085, ucgen[3], 'kurk', yumusat=0))
         for s in (-1, 1):
             # Yakayı tutan iki toka ve aralarındaki zincir.
             broş = lambda P: np.minimum(np.maximum(np.abs(np.hypot(P[..., 0] - s * .115, P[..., 2] - 1.300) - .030) - .008, np.abs(P[..., 1] + .222 + one) - .012), kure(P, (s * .115, -.222 - one, 1.300), .013))
@@ -229,8 +229,8 @@ def kisi(ad, yaz, klasor, bas=None, bas_poz=(0, 0, 1.63), one=0.0, pel=None, ren
         tut = kol(np.zeros((1, 3), 'f4'), o, d, b, yon, k.get('avuc', 0))[2]
         uc = np.array([o, d, b, tut])
         kk = (tuple(uc.min(0) - .15), tuple(uc.max(0) + .15))
-        l = [ag(lambda P: kol(P, o, d, b, yon, k.get('avuc', 0))[0], *kk, .0085, 1300, 'kumas'),
-             ag(lambda P: kol(P, o, d, b, yon, k.get('avuc', 0))[1], *kk, .0048, 1300, 'ten')]
+        l = [ag(lambda P: kol(P, o, d, b, yon, k.get('avuc', 0))[0], *kk, .0085, ucgen[1], 'kumas'),
+             ag(lambda P: kol(P, o, d, b, yon, k.get('avuc', 0))[1], *kk, .0048, ucgen[1], 'ten')]
         uzuv[yon] = l
         eksen[f'kol-{yon}'] = o
         eksen[f'el-{yon}'] = tuple(tut)

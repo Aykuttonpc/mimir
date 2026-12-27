@@ -18,7 +18,7 @@ RENK = {'ahsap2': (.36, .22, .12), 'altin2': (.86, .56, .18), 'kaya2': (.32, .34
 ISIK = ('kor', 'cam')
 
 
-def ada(rng, ust, yan, boy=.95, duz=1.0):
+def ada(rng, ust, yan, boy=.95, duz=1.0, ucgen=1100, adim=.042):
     """Altı kök gibi sivrilen kaya, üstü düzce toprak."""
     t = Vector((rng.uniform(0, 40),) * 3)
 
@@ -30,7 +30,7 @@ def ada(rng, ust, yan, boy=.95, duz=1.0):
         d = (r - R_) * .7
         d = np.maximum(d, z - .05 * duz * np.sin(x * 3 + t.x) * np.cos(y * 3) - .02)
         return d + .035 * np.abs(np.sin(a * 9 + 3 * np.sin(z * 6))) * np.clip(-z * 4, 0, 1)
-    o = ag(f, (-1.15, -1.15, -boy - .1), (1.15, 1.15, .16), .042, 1100, 'toprakli', aci=50)
+    o = ag(f, (-1.15, -1.15, -boy - .1), (1.15, 1.15, .16), adim, ucgen, 'toprakli', aci=50)
 
     def renk(p, n, g):
         u = np.clip((n[:, 2] - .45) * 4, 0, 1) * np.clip((p[:, 2] + .12) * 9, 0, 1)

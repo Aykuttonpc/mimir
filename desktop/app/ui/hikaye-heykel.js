@@ -63,7 +63,7 @@ function eyeMaterial(color, skin) {
 }
 
 /** Eklemli heykel: baş ve kollar kendi ekseninde döner, elindeki eşya koluyla gelir. */
-export function statue(parts, { hem = true, eyes = 0xd8a24a, skin = [0.30, 0.20, 0.14], held = { boynuz: 'kol-sag', mizrak: 'kol-sag' }, ...look } = {}) {
+export function statue(parts, { hem = true, eyes = 0xd8a24a, skin = [0.30, 0.20, 0.14], held = { boynuz: 'kol-sag', mizrak: 'kol-sag', kepce: 'kol-sag', kalkan: 'kol-sol', migfer: 'bas' }, ...look } = {}) {
   const node = new THREE.Group(), joints = {};
   const joint = (name) => (joints[name] ??= new THREE.Group());
   for (const [name, part] of Object.entries(parts)) {
@@ -84,7 +84,7 @@ export function statue(parts, { hem = true, eyes = 0xd8a24a, skin = [0.30, 0.20,
   }
   const find = (name) => node.getObjectByName(name);
   return {
-    node, find,
+    node, find, size: 1,
     head: joints.bas, right: joints['kol-sag'], left: joints['kol-sol'], body: joints.govde,
     eyes: ['goz-sag', 'goz-sol'].map(find).filter(Boolean).map((e) => e.material.uniforms),
     /** Heykel canlı dursun diye soluk alır, arada göz kırpar. */
@@ -92,7 +92,7 @@ export function statue(parts, { hem = true, eyes = 0xd8a24a, skin = [0.30, 0.20,
       const wink = (t + seed * 1.7) % 5.3 < 0.13 ? 1 : 0;
       this.eyes.forEach((eye, i) => { eye.shut.value = Math.max(wink, shut[i]); });
       const breath = Math.sin(t * 1.25 + seed);
-      node.scale.set(1, 1 + breath * 0.0035, 1);
+      node.scale.set(this.size, this.size * (1 + breath * 0.0035), this.size);
       if (joints.bas) joints.bas.position.y = (parts.bas.pivot?.[1] ?? 0) + breath * 0.003;
     },
   };

@@ -1,103 +1,11 @@
 import * as THREE from './three/three.module.min.js';
-import { ease, fjord, glow, leafCloud, mesh, mix, moteCloud, nightLights, raven, ridges, rough, skyDome, waterMaterial, wellScene, NOISE } from './tur-sahne.js';
+import { ease, fjord, glow, mesh, mix, moteCloud, nightLights, raven, ridges, skyDome, waterMaterial } from './tur-sahne.js';
 import { carved, statue } from './hikaye-heykel.js';
+import { GOLD, V, WATER, atWell, bifrost, body, curve, drinkingHorn, ringing, stand, stride, threadMaterial, worldTree } from './hikaye-arac.js';
+import { LATER } from './hikaye-devam.js';
 
 /* Bölümlerin sahneleri. `since(n)` n. adımın başından beri geçen süredir; adım gelmediyse eksidir.
    Çekim: [bakılan x, y, z, dönüş, yükseliş, uzaklık], adımın başı ve sonu. */
-
-const GOLD = 0xffc65c, WATER = 0x58c8ff;
-const V = (...p) => new THREE.Vector3(...p);
-const curve = (points) => new THREE.CatmullRomCurve3(points.map((p) => V(...p)), false, 'centripetal');
-
-/** Heykelleri yere bağlayan tek canlı gölge; ışığın baktığı alan küçük tutulur ki kenarı keskin kalsın. */
-function shadows(stage, light, reach, from) {
-  if (from) light.position.set(...from);
-  light.position.setLength(12);
-  light.castShadow = true;
-  Object.assign(light.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 2, far: 24 });
-  light.shadow.mapSize.set(1024, 1024);
-  light.shadow.bias = -0.0006;
-  light.shadow.normalBias = 0.03;
-  light.shadow.radius = 3;
-}
-
-/** Heykeli toprağa oturtur ve bir noktaya çevirir. */
-function stand(stage, figure, x, z, [lx, lz], sink = 0.03) {
-  figure.node.position.set(x, (stage.floor(x, z) ?? 0) - sink, z);
-  figure.node.rotation.set(0, Math.atan2(lx - x, lz - z), 0, 'YXZ');
-  if (!figure.node.parent) stage.scene.add(figure.node);
-}
-
-/** Yürüyüş: pelerin ayağı örter, adımı omuzların hafif salınımı anlatır. */
-function stride(stage, figure, from, to, go, t, sink = 0.03) {
-  const x = mix(from[0], to[0], go), z = mix(from[1], to[1], go), moving = ease(go, 0, 0.08) * (1 - ease(go, 0.9, 1));
-  figure.node.position.set(x, (stage.floor(x, z) ?? 0) - sink + Math.abs(Math.sin(t * 3.1)) * 0.022 * moving, z);
-  figure.node.rotation.z = Math.sin(t * 3.1) * 0.022 * moving;
-  return moving;
-}
-
-const body = (figure, r = 0.5) => { const p = figure.node.position; return { at: [p.x, p.y + 0.3, p.z], r, tall: 1.4 }; };
-
-/** Kuyunun başı: 3., 5. ve 10. bölümün ortak yeri. */
-function atWell(stage, parts, color, water) {
-  const well = wellScene(stage, parts.kuyu, color, water);
-  const { scene } = stage;
-  Object.assign(stage.view, { fov: 38, wide: 1, rise: 0.1 });
-  scene.fog = new THREE.Fog(0x050b10, 9, 22);
-  const stones = scene.children.find((n) => n.material?.vertexColors);
-  stones.receiveShadow = stones.castShadow = true;
-  stage.grounds.push(stones);
-  const moon = scene.children.find((n) => n.isDirectionalLight);
-  moon.intensity = 3.2;
-  shadows(stage, moon, 4.2, [-4.5, 6.2, 3.2]);
-  // Kuyunun ağzı kapalı bir taş gibi davranır; kamera suya dalmaz.
-  stage.solids.push({ at: [0, -0.4, 0], r: 1.05, tall: 0.5 });
-  const lamp = new THREE.PointLight(0xffc98a, 7, 7, 1.7);
-  lamp.position.set(0.4, 2.4, 2.6);
-  scene.add(lamp);
-  return { ...well, moon, lamp };
-}
-
-/** Elden ağza giden boynuz: `side` tutan kolun yönüdür; içilen yer dar ucu değil geniş ağzıdır. */
-function drinkingHorn(part, figure, side) {
-  const node = mesh(part, carved(part, { grain: 40 })), cup = new THREE.Group();
-  node.castShadow = true;
-  cup.add(node);
-  figure.node.add(cup);
-  const turn = new THREE.Quaternion(), rest = V(), lips = V(), rim = V(0.475, 0.165, 0);
-  const x = V(-0.8 * side, 0.05, -0.6).normalize(), y = V(0, 0.55, -0.83), z = x.clone().cross(y).normalize();
-  const tilt = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, z.clone().cross(x), z));
-  return {
-    node: cup,
-    /** hold: tutan kolun içinde boynuzun yeri ve dönüşü. */
-    pose(arm, hold, spin, sip) {
-      figure.node.updateMatrixWorld(true);
-      rest.copy(hold).applyMatrix4(arm.matrix);
-      turn.setFromEuler(new THREE.Euler(0, spin, 0)).premultiply(arm.quaternion);
-      cup.quaternion.copy(turn).slerp(tilt, sip);
-      lips.set(0, 0.075, 0.19).applyMatrix4(figure.head.matrix).sub(rim.clone().applyQuaternion(tilt));
-      cup.position.lerpVectors(rest, lips, sip);
-    },
-  };
-}
-
-/** Boynuzun sesi: büyüyerek sönen altın halkalar. */
-function ringing(color, count = 5) {
-  const node = new THREE.Group(), shape = new THREE.TorusGeometry(1, 0.012, 6, 72).rotateX(Math.PI / 2);
-  for (let i = 0; i < count; i++) node.add(new THREE.Mesh(shape, new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })));
-  return {
-    node,
-    pose(at, t, power, reach = 5) {
-      node.position.copy(at);
-      node.children.forEach((ring, i) => {
-        const age = t - i * 0.9, x = (age % (count * 0.9)) / (count * 0.9);
-        ring.visible = age > 0 && power > 0.01;
-        ring.scale.setScalar(0.08 + x * reach);
-        ring.material.opacity = power * (1 - x) ** 2 * 0.7;
-      });
-    },
-  };
-}
 
 export const CHAPTERS = {
   dunyalar: {
@@ -112,16 +20,9 @@ export const CHAPTERS = {
       const back = new THREE.DirectionalLight(0x88b8ff, 1.5);
       back.position.set(4, 3, -5);
       scene.add(back);
-      const rise = { value: 6.3 }, clock = { value: 0 };
-      const wood = rough([5, 1.7, 5], 9, { rise, clock }, `
-        float turn = atan(at.z, at.x), away = length(at.xz);
-        float vein = pow(1. - abs(noise(vec2(turn * 5. + at.y * 2.4 + grit(at * 2.2).x * 1.3, at.y * 1.1)) * 2. - 1.), 9.);
-        // Öz su kökten dala doğru sürekli yürür.
-        float pulse = .35 + .65 * pow(.5 + .5 * sin(clock * 1.1 - at.y * 1.7), 3.);
-        totalEmissiveRadiance += vec3(1., .55, .16) * vein * pulse * .34 * smoothstep(-.2, .7, at.y) * smoothstep(3.6, 1.6, away) * smoothstep(rise + .1, rise - .5, at.y);`);
-      const tree = mesh(parts.agac.agac, wood);
+      const { tree, leaves, clock } = worldTree(parts.agac);
       stage.grounds.push(tree);
-      scene.add(tree, leafCloud(parts.agac.yaprak, rise, clock));
+      scene.add(tree, leaves);
       const pool = new THREE.Mesh(new THREE.CircleGeometry(0.21, 40).rotateX(-Math.PI / 2), waterMaterial(moon, WATER));
       pool.position.set(0.95, -0.02, 1.32);
       const spring = new THREE.PointLight(WATER, 2, 5, 1.6), crown = new THREE.PointLight(0xffb650, 14, 9, 1.3);
@@ -353,48 +254,6 @@ export const CHAPTERS = {
       };
     },
   },
+
+  ...LATER,
 };
-
-/** Ağaçtan dünyaya akan ışık: damar boyunca yürüyen parıltılar. */
-function threadMaterial(color) {
-  return new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    uniforms: { time: { value: 0 }, power: { value: 0 }, tint: { value: new THREE.Color(color) } },
-    vertexShader: 'varying vec2 way; void main() { way = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-    fragmentShader: `varying vec2 way; uniform float time, power; uniform vec3 tint;
-      void main() {
-        float run = pow(.5 + .5 * sin(way.x * 26. - time * 2.4), 6.);
-        gl_FragColor = vec4(tint * (.10 + .8 * run) * power * smoothstep(0., .12, way.x), 1.);
-        #include <colorspace_fragment>
-      }`,
-  });
-}
-
-/** Bifröst: Midgard'dan Asgard'a titreyen gökkuşağı şeridi. */
-function bifrost(from, to) {
-  const start = from.clone().add(V(0, 0.15, 0)), end = to.clone().add(V(0, 0.05, 0.5));
-  const path = new THREE.CubicBezierCurve3(start, start.clone().add(V(1.5, 1.6, 1.6)), end.clone().add(V(1.6, -0.4, 1.5)), end);
-  const points = path.getPoints(70), place = [], uv = [], index = [];
-  points.forEach((p, i) => {
-    const t = path.getTangent(i / 70), side = V(0, 1, 0).cross(t).normalize().multiplyScalar(0.17);
-    for (const s of [-1, 1]) { place.push(p.x + side.x * s, p.y, p.z + side.z * s); uv.push(i / 70, (s + 1) / 2); }
-    if (i) index.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2 - 1, i * 2 + 1, i * 2);
-  });
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(place, 3));
-  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  geometry.setIndex(index);
-  return new THREE.Mesh(geometry, new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
-    uniforms: { time: { value: 0 }, power: { value: 0 } },
-    vertexShader: 'varying vec2 way; void main() { way = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-    fragmentShader: `varying vec2 way; uniform float time, power; ${NOISE}
-      void main() {
-        vec3 c = .5 + .5 * cos(6.283 * (way.y * .78 + vec3(0., .33, .67)));
-        float shake = .55 + .45 * noise(vec2(way.x * 30. - time * .9, way.y * 5. + time * .4));
-        float edge = smoothstep(0., .12, way.y) * smoothstep(1., .88, way.y) * smoothstep(0., .05, way.x) * smoothstep(1., .95, way.x);
-        gl_FragColor = vec4(c * shake * edge * power * .55, 1.);
-        #include <colorspace_fragment>
-      }`,
-  }));
-}

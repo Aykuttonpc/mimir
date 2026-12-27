@@ -42,7 +42,7 @@ jobs:
 
       - name: Room pictures are in the APK
         working-directory: android
-        run: unzip -l app/build/outputs/apk/debug/app-debug.apk assets/room/odul/goz.webp assets/room/room.html assets/room/tur.js assets/room/tur-sahne.js assets/room/odul/tur-agac.glb assets/room/hikaye.js assets/room/hikaye.css assets/room/hikaye-metin.js assets/room/hikaye-sahne.js assets/room/hikaye-bolumler.js assets/room/hikaye-heykel.js assets/room/odul/hikaye-odin.glb assets/room/three/three.module.min.js assets/room/three/three.core.min.js
+        run: unzip -l app/build/outputs/apk/debug/app-debug.apk assets/room/odul/goz.webp assets/room/room.html assets/room/tur.js assets/room/tur-sahne.js assets/room/odul/tur-agac.glb assets/room/hikaye.js assets/room/hikaye.css assets/room/hikaye-metin.js assets/room/hikaye-sahne.js assets/room/hikaye-bolumler.js assets/room/hikaye-heykel.js assets/room/hikaye-arac.js assets/room/hikaye-devam.js assets/room/odul/hikaye-odin.glb assets/room/three/three.module.min.js assets/room/three/three.core.min.js
 
       - name: Enable KVM
         run: |

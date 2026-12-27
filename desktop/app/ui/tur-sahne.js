@@ -575,12 +575,23 @@ export function raven(parts) {
     outer.add(mesh(parts['kanat-dis'], feather));
     holder.add(inner);
     body.add(holder);
-    return { inner, outer };
+    return { inner, outer, side };
   });
   const ahead = new THREE.Vector3(), here = new THREE.Vector3(), next = new THREE.Vector3();
   const basis = new THREE.Matrix4(), side = new THREE.Vector3(), up = new THREE.Vector3();
   return {
     node,
+    /** Tünemiş duruş: `open` 0 kapalı kanat, 1 açık; başını sağa sola çevirir. */
+    perch(t, open = 0) {
+      const flap = Math.sin(t * 9) * open;
+      body.rotation.set(0, 0.10 * Math.sin(t * 0.6) + 0.12 * Math.sign(Math.sin(t * 0.37)) * (1 - open), mix(0.62, 0.35, open));
+      body.position.y = 0;
+      wings.forEach(({ inner, outer, side }) => {
+        inner.parent.scale.set(mix(0.72, 1, open), 1, mix(0.72, 1, open) * side);
+        inner.rotation.set(mix(-1.25, 0.2 + flap * 0.6, open), mix(1.42, 0.1, open), 0);
+        outer.rotation.set(mix(0, flap * 0.4, open), mix(0.12, 0, open), 0);
+      });
+    },
     follow(path, along, t, speed) {
       path.getPointAt(along, here);
       path.getTangentAt(along, ahead);
@@ -594,9 +605,10 @@ export function raven(parts) {
       node.position.copy(here);
       // Birkaç çırpıştan sonra kısa bir süzülüş gelir.
       const drive = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * 1.5 + 0.6)), beat = Math.sin(t * speed), late = Math.sin(t * speed - 0.95);
-      body.rotation.x = bank;
+      body.rotation.set(bank, 0, 0);
       body.position.y = -beat * 0.05 * drive;
-      for (const { inner, outer } of wings) {
+      for (const { inner, outer, side: hand } of wings) {
+        inner.parent.scale.set(1, 1, hand);
         inner.rotation.x = 0.12 + beat * 0.62 * drive;
         inner.rotation.y = 0.05 - late * 0.10 * drive;
         outer.rotation.x = -0.10 + late * 0.58 * drive;

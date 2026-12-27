@@ -50,6 +50,7 @@ object RoomHost {
         "tur.js" to "text/javascript", "tur-sahne.js" to "text/javascript",
         "hikaye.css" to "text/css", "hikaye.js" to "text/javascript", "hikaye-metin.js" to "text/javascript",
         "hikaye-sahne.js" to "text/javascript", "hikaye-bolumler.js" to "text/javascript", "hikaye-heykel.js" to "text/javascript",
+        "hikaye-arac.js" to "text/javascript", "hikaye-devam.js" to "text/javascript",
         "three/three.module.min.js" to "text/javascript", "three/three.core.min.js" to "text/javascript",
     )
     private val PICTURE = Regex("odul/[a-z-]+\\.webp")
