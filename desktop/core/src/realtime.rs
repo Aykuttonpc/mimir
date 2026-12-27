@@ -4,7 +4,7 @@
 use std::net::TcpStream;
 use std::time::{Duration, Instant};
 
-use serde_json::Value;
+use serde_json::{json, Value};
 use tungstenite::client::IntoClientRequest;
 use tungstenite::stream::MaybeTlsStream;
 use tungstenite::Message;
@@ -14,6 +14,8 @@ use crate::{Error, Result};
 const END: char = '\u{1e}';
 const PING_EVERY: Duration = Duration::from_secs(15);
 const SILENCE_LIMIT: Duration = Duration::from_secs(45);
+/// Giden "yazıyor" haberi en çok bu kadar bekler.
+const READ_WAIT: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
@@ -25,7 +27,17 @@ pub enum Event {
 }
 
 /// Bağlantı kopana ya da `on_event` false dönene kadar çalışır.
-pub fn listen(base: &str, token: &str, mut on_event: impl FnMut(Event) -> bool) -> Result<()> {
+pub fn listen(base: &str, token: &str, on_event: impl FnMut(Event) -> bool) -> Result<()> {
+    talk(base, token, Vec::new, on_event)
+}
+
+/// `listen` gibi; ayrıca `outgoing`in verdiği sunucu çağrılarını (yöntem, değişkenler) yanıt beklemeden yollar.
+pub fn talk(
+    base: &str,
+    token: &str,
+    mut outgoing: impl FnMut() -> Vec<(&'static str, Value)>,
+    mut on_event: impl FnMut(Event) -> bool,
+) -> Result<()> {
     let url = format!("{}hubs/dm", base.replacen("http", "ws", 1));
     let mut request = url.into_client_request().map_err(|_| Error::Network)?;
     // Anahtar adreste değil başlıkta: adresler ara sunucuların günlüğüne düşebilir.
@@ -49,6 +61,12 @@ pub fn listen(base: &str, token: &str, mut on_event: impl FnMut(Event) -> bool) 
         if last_ping.elapsed() > PING_EVERY {
             socket.send(Message::text(format!("{{\"type\":6}}{END}"))).map_err(|_| Error::Network)?;
             last_ping = Instant::now();
+        }
+        if ready {
+            for (target, arguments) in outgoing() {
+                let call = json!({ "type": 1, "target": target, "arguments": arguments });
+                socket.send(Message::text(format!("{call}{END}"))).map_err(|_| Error::Network)?;
+            }
         }
         if last_heard.elapsed() > SILENCE_LIMIT {
             return Err(Error::Network);
@@ -96,5 +114,5 @@ pub fn listen(base: &str, token: &str, mut on_event: impl FnMut(Event) -> bool) 
 }
 
 fn set_timeout(stream: &TcpStream) {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = stream.set_read_timeout(Some(READ_WAIT));
 }

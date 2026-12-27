@@ -33,6 +33,18 @@ object PresenceFormat {
         }
     }
 
+    /** Bugünse "14:32", bu yılsa "12 Mar 09:21", eskiyse yılıyla. */
+    fun messageTime(iso: String, zone: ZoneId = ZoneId.systemDefault(), now: Instant = Instant.now()): String {
+        val at = runCatching { LocalDateTime.ofInstant(Instant.parse(iso), zone) }.getOrNull() ?: return ""
+        val today = LocalDateTime.ofInstant(now, zone)
+        val pattern = when {
+            at.toLocalDate() == today.toLocalDate() -> "HH:mm"
+            at.year == today.year -> "d MMM HH:mm"
+            else -> "d MMM yyyy HH:mm"
+        }
+        return at.format(DateTimeFormatter.ofPattern(pattern))
+    }
+
     /** "çevrimiçi" veya "son görülme: X dk önce" */
     fun statusLabel(isOnline: Boolean, lastSeenIso: String?): String {
         return if (isOnline) "çevrimiçi" else "son görülme: ${lastSeenLabel(lastSeenIso)}"

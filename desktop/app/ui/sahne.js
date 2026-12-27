@@ -12,7 +12,9 @@ const CHEERS = ['ates', 'cekic', 'gemi', 'kuyu'];
 // Oda saatlerce açık kalır; kimse dokunmuyorsa ödüller yerine oturur ve çizim durur.
 const RESTLESS_MS = 20000;
 
-const dark = matchMedia('(prefers-color-scheme: dark)');
+const system = matchMedia('(prefers-color-scheme: dark)');
+// Uygulamada seçilen tema sisteminkini ezer.
+const isDark = () => (document.documentElement.style.colorScheme || (system.matches ? 'dark' : 'light')) === 'dark';
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 
 export class Stage {
@@ -34,7 +36,9 @@ export class Stage {
     const signal = this.#leaving.signal;
     canvas.addEventListener('webglcontextlost', onLost, { signal });
     for (const type of ['pointermove', 'pointerdown', 'keydown']) room.addEventListener(type, () => this.wake(), { signal, passive: true });
-    for (const query of [dark, still]) query.addEventListener('change', () => { this.#paint(); this.wake(); }, { signal });
+    const repaint = () => { this.#paint(); this.wake(); };
+    for (const query of [system, still]) query.addEventListener('change', repaint, { signal });
+    document.documentElement.addEventListener('themechange', repaint, { signal });
     this.seen = new IntersectionObserver((entries) => {
       for (const e of entries) for (const view of this.#views) if (view.canvas === e.target) view.visible = e.isIntersecting;
       this.wake();
@@ -102,8 +106,8 @@ export class Stage {
 
   #paint() {
     for (const view of this.#views) {
-      view.scene.environmentIntensity = dark.matches ? 1 : 1.25;
-      view.paint?.(dark.matches);
+      view.scene.environmentIntensity = isDark() ? 1 : 1.25;
+      view.paint?.(isDark());
       view.stale = true;
     }
   }

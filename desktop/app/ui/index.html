@@ -94,7 +94,7 @@
       <div id="empty" class="center quiet"><img class="well" src="odul/kuyu-buyuk.webp" alt="" draggable="false"><p>Bir sohbet seç.</p></div>
       <div id="open-chat" hidden>
         <header>
-          <h2 id="chat-title"></h2>
+          <div class="whom"><h2 id="chat-title"></h2><p id="chat-state" class="quiet" role="status"></p></div>
           <button id="chat-info" class="info" hidden>Grup bilgisi</button>
           <button id="chat-lock" class="lock"></button>
         </header>
@@ -118,6 +118,7 @@
 
   <dialog id="sheet"><div id="sheet-body"></div></dialog>
   <script src="dom.js"></script>
+  <script src="durum.js"></script>
   <script src="kare.js"></script>
   <script src="arama.js"></script>
   <script src="room.js"></script>

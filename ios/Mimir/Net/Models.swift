@@ -120,6 +120,7 @@ struct Friend: Decodable, Identifiable {
     let userId: String
     let username: String
     let isOnline: Bool
+    let lastSeenAtMs: Int64?
     var id: String { userId }
 }
 
@@ -147,6 +148,18 @@ struct Security: Decodable {
     let trust: String
     let safetyNumber: String?
     let devices: [Device]
+}
+
+struct Profile: Decodable {
+    let friendKey: String?
+    var shareLastSeen: Bool
+    var shareReadReceipts: Bool
+}
+
+struct FriendCode: Decodable {
+    let url: String
+    /// QR'ın satırları, "1" koyu; bağlantıda boş.
+    let qr: [String]
 }
 
 struct AppVersion: Decodable {

@@ -385,6 +385,14 @@ data class TypingEvent(
     @SerialName("isTyping") val isTyping: Boolean,
 )
 
+/** Ürettiğin QR ya da bağlantı kullanıldı. */
+@Serializable
+data class FriendCodeRedeemedEvent(
+    @SerialName("username") val username: String,
+    /** "Friends" ya da onay bekliyorsa "Pending" */
+    @SerialName("status") val status: String,
+)
+
 // ─────────────────────── App version (T-039) ────────
 
 @Serializable

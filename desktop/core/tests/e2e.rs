@@ -725,3 +725,90 @@ fn pomodoro_panosu() {
     assert!(burak.room(&room, "deleteCard", json!({ "cardId": turev })).is_err(), "başkasının kartı silinmez");
     assert!(ayse.room(&room, "deleteCard", json!({ "cardId": turev })).unwrap()["cards"].as_array().unwrap().is_empty());
 }
+
+#[test]
+#[ignore = "çalışan bir sunucu ister"]
+fn arkadaslik_kodu_ve_anahtari() {
+    use mimir_client::background::{run, Update};
+    let sema = shared("sema");
+    let sinan = shared("sinan");
+    let friends = |a: &Client, b: &Client| a.friends().unwrap().iter().any(|f| f.user_id == id(b));
+    sema.remove_friend(&id(&sinan)).unwrap();
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let (tx, rx) = std::sync::mpsc::channel();
+    let worker = {
+        let (sema, stop) = (sema.clone(), stop.clone());
+        std::thread::spawn(move || run(&sema, &stop, move |u| drop(tx.send(u))))
+    };
+    let wait = |want: Update| while rx.recv_timeout(Duration::from_secs(20)).expect("beklenen haber gelmedi") != want {};
+    wait(Update::Online);
+
+    // Bağlantı istek bırakır, QR hemen arkadaş yapar; ikisi de tek kullanımlıktır.
+    let link = sema.create_friend_code(false).unwrap();
+    assert!(link.qr.is_empty() && link.expires_at_ms > 0);
+    sinan.add_friend(&link.url).unwrap();
+    wait(Update::FriendCode { username: "sinan".into(), friends: false });
+    let outgoing = sinan.friend_requests().unwrap();
+    assert!(outgoing.iter().any(|r| r.other_username == "sema" && r.direction == "Outgoing"));
+    let qr = sema.create_friend_code(true).unwrap();
+    assert!(qr.qr.len() >= 21 && qr.qr.iter().all(|row| row.len() == qr.qr.len()));
+    sinan.add_friend(&qr.url).unwrap();
+    wait(Update::FriendCode { username: "sinan".into(), friends: true });
+    assert!(friends(&sema, &sinan) && friends(&sinan, &sema));
+    assert!(sinan.add_friend(&qr.url).is_err());
+
+    // Yazıyor haberi açık bağlantıdan gider; yalnızca son hâl kalır.
+    let chat = sema.open_direct(&id(&sinan)).unwrap();
+    let heard = {
+        let (base, token) = (sinan.base().to_owned(), sinan.access_token().unwrap());
+        let (tx, heard) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            listen(&base, &token, |event| match event {
+                Event::Connected => tx.send(Value::Null).is_ok(),
+                Event::Server(name, value) if name == "Typing" => tx.send(value).is_ok() && false,
+                _ => true,
+            })
+        });
+        heard
+    };
+    heard.recv_timeout(Duration::from_secs(20)).unwrap();
+    sema.typing(&chat, true);
+    let event = heard.recv_timeout(Duration::from_secs(5)).expect("yazıyor haberi gelmedi");
+    assert_eq!((&event["conversationId"], &event["isTyping"]), (&json!(chat), &json!(true)));
+    stop.store(true, Ordering::Relaxed);
+    worker.join().unwrap();
+
+    let old = sema.me().unwrap().friend_key;
+    let key = sema.regenerate_friend_key().unwrap();
+    assert!(old.as_ref() != Some(&key));
+    assert_eq!(sema.account().unwrap().friend_key.as_ref(), Some(&key), "yeni anahtar saklanmadı");
+    assert_eq!(sema.profile().unwrap().friend_key, Some(key));
+}
+
+#[test]
+#[ignore = "çalışan bir sunucu ister"]
+fn son_gorulme_paylasilir_ya_da_gizlenir() {
+    let sema = shared("sema");
+    let sinan = shared("sinan");
+    let seen = || sinan.friends().unwrap().into_iter().find(|f| f.user_id == id(&sema)).unwrap();
+    let visit = || {
+        let mut connected = false;
+        listen(sema.base(), &sema.access_token().unwrap(), |event| {
+            connected |= event == Event::Connected;
+            !connected
+        })
+        .unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+    };
+    sema.set_privacy(Some(true), None).unwrap();
+    visit();
+    assert!(seen().last_seen_at_ms.is_some_and(|ms| ms > 0));
+
+    sema.set_privacy(Some(false), None).unwrap();
+    let profile = sema.profile().unwrap();
+    assert!(!profile.share_last_seen && profile.share_read_receipts, "yalnızca verilen ayar değişmeli");
+    visit();
+    assert_eq!(seen().last_seen_at_ms, None);
+    sema.set_privacy(Some(true), None).unwrap();
+}

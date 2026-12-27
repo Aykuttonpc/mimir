@@ -13,6 +13,7 @@ struct GroupView: View {
     @State private var error: String?
     @State private var approving: Friend?
     @State private var asksLeave = false
+    @State private var removing: GroupMember?
     @State private var asksDelete = false
     @State private var showsSecurity = false
 
@@ -55,6 +56,10 @@ struct GroupView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Bitti") { dismiss() } } }
             .task { await load() }
+            .confirmationDialog("Üye gruptan çıkarılır ve yeni mesajları göremez.", isPresented: $removing.isPresent(),
+                                titleVisibility: .visible, presenting: removing) { member in
+                Button("\(member.username) kişisini çıkar", role: .destructive) { perform("removeMember", ["userId": member.userId]) }
+            }
             .sheet(isPresented: $showsSecurity) { GroupSecurityView(conversationId: conversationId, title: title) }
             .sheet(item: $approving) { friend in SecurityView(peer: friend.userId, title: friend.username) }
         }
@@ -92,7 +97,7 @@ struct GroupView: View {
         }
         .swipeActions {
             if manages && member.role != "Owner" && member.userId != session.me?.id {
-                Button("Çıkar", role: .destructive) { perform("removeMember", ["userId": member.userId]) }
+                Button("Çıkar", role: .destructive) { removing = member }
             }
         }
     }

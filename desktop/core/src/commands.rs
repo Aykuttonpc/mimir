@@ -11,8 +11,8 @@ pub fn dispatch(client: &Client, command: &str, args: &Value) -> Result<Value> {
     let text = |name: &str| -> Result<String> { arg(args, name) };
     match command {
         "version" => out(client.version()?),
-        "me" => out(client.me().filter(|_| client.signed_in())),
-        "account" => out(client.me()),
+        "me" => out(client.account().filter(|_| client.signed_in())),
+        "account" => out(client.account()),
         "login" => out(client.login(&text("username")?, &text("password")?)?),
         "register" => out(client.register(&text("invite")?, &text("email")?, &text("username")?, &text("password")?)?),
         "avatars" => out(client.avatars(args["refresh"] == true)?),
@@ -49,6 +49,11 @@ pub fn dispatch(client: &Client, command: &str, args: &Value) -> Result<Value> {
         "acceptFriend" => out(client.accept_friend(&text("id")?)?),
         "rejectFriend" => out(client.reject_friend(&text("id")?)?),
         "addFriend" => out(client.add_friend(&text("input")?)?),
+        "createFriendCode" => out(client.create_friend_code(arg(args, "faceToFace")?)?),
+        "regenerateFriendKey" => out(client.regenerate_friend_key()?),
+        "profile" => out(client.profile()?),
+        "setPrivacy" => out(client.set_privacy(arg(args, "shareLastSeen")?, arg(args, "shareReadReceipts")?)?),
+        "typing" => out(client.typing(&text("conversationId")?, arg(args, "typing")?)),
         "pendingUsers" => out(client.pending_users()?),
         "decideUser" => out(client.decide_user(&text("userId")?, arg(args, "approve")?)?),
         "invitations" => out(client.invitations()?),

@@ -84,19 +84,11 @@ const Phone = (() => {
   // Fotoğraflar gelmeden de oda açılır; baş harfler onların yerini tutar.
   const loadPhotos = () => host.call('avatars', { refresh: true }).then((all) => { showPhotos(all); room.renderCall(); }).catch(() => {});
 
-  // Uygulamanın teması telefonunkinden farklı seçilebilir; sayfa uygulamaya uyar.
-  function paint(dark) {
-    document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
-    for (const sheet of document.styleSheets)
-      for (const rule of sheet.cssRules)
-        if (rule instanceof CSSMediaRule && (rule.themed ??= rule.conditionText.includes('prefers-color-scheme'))) rule.media.mediaText = dark ? 'all' : 'not all';
-  }
-
   return {
     open(chat) {
       telling = false;
       story.close();
-      if (chat.dark != null) paint(chat.dark);
+      if (chat.dark != null) paintTheme(chat.dark);
       state.me = chat.me;
       state.open = chat;
       $('room').hidden = $('tabs').hidden = false;

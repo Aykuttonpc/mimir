@@ -42,6 +42,7 @@ $('call-stage').replaceWith(voice.stage);
 document.body.append(voice.said);
 const ring = new CallRing(host, voice, (id) => openChat(id));
 const room = new PomodoroRoom($('room'), host, voice);
+const typing = new TypingState(call, () => renderState());
 const chatPhotos = new ChatPhotos(host, {
   target: () => (state.me && state.open && !$('talk').hidden ? state.open : null),
   send: (chat, id) => {
@@ -225,6 +226,7 @@ async function loadPeople() {
     [state.friends, state.requests] = await Promise.all([call('friends'), call('friendRequests')]);
     renderList();
     renderCall();
+    renderState();
     if (state.open) renderMessages();
   } catch { /* Bağlantı yokken sohbetler yine açılır; kişiler sonraki bağlantıda gelir. */ }
 }
@@ -279,6 +281,7 @@ function renderList() {
   const list = $('list');
   const scroll = list.scrollTop;
   const incoming = state.requests.filter((r) => r.direction.toLowerCase() === 'incoming');
+  const outgoing = state.requests.filter((r) => !incoming.includes(r) && matches(r.otherUsername));
   const talking = new Set(state.conversations.map((c) => c.peer).filter(Boolean));
   const chats = state.conversations.filter((c) => matches(c.title));
   const people = state.friends.filter((f) => !talking.has(f.userId) && matches(f.username));
@@ -287,6 +290,7 @@ function renderList() {
     ...(incoming.length ? [el('h3', { textContent: 'Gelen istekler' }), ...incoming.map(requestRow)] : []),
     ...chats.map(chatRow),
     ...(people.length ? [el('h3', { textContent: 'Kişiler' }), ...people.map(friendRow)] : []),
+    ...(outgoing.length ? [el('h3', { textContent: 'Gönderdiğin istekler' }), ...outgoing.map(sentRow)] : []),
   );
   if (!list.childElementCount) {
     list.append(el('p', { className: 'quiet', textContent: query ? 'Eşleşen yok.' : 'Henüz kimse yok. Aşağıdan kişi ekle.' }));
@@ -321,6 +325,11 @@ function friendRow(f) {
     el('time', { textContent: f.isOnline ? 'çevrimiçi' : '' }));
 }
 
+function sentRow(r) {
+  return el('div', { className: 'request' }, el('strong', { textContent: r.otherUsername }),
+    el('span', { className: 'quiet', textContent: 'Onayını bekliyor' }));
+}
+
 function requestRow(r) {
   const answer = (command) => async () => {
     try { await call(command, { id: r.id }); } catch (e) { return notice('İstek yanıtlanamadı', message(e)); }
@@ -346,7 +355,7 @@ $('search').addEventListener('input', renderList);
 async function openChat(id) {
   const chat = state.conversations.find((c) => c.id === id);
   if (!chat) return;
-  if (state.open?.id !== id) { host.due(0); $('draft').value = ''; stopEditing(); }
+  if (state.open?.id !== id) { typing.stop(); host.due(0); $('draft').value = ''; stopEditing(); }
   state.open = chat;
   state.trust = null;
   state.guard = null;
@@ -355,6 +364,7 @@ async function openChat(id) {
   $('open-chat').hidden = false;
   $('chat-title').textContent = chat.title;
   $('chat-error').textContent = '';
+  renderState();
   await loadMessages(true);
   renderList();
   renderTrust();
@@ -373,6 +383,19 @@ async function loadMembers(id) {
   for (const m of group.members) state.members.set(m.userId, m.username);
   if (state.open?.id === id) renderMessages();
 }
+
+/** Başlığın altı: yazan varsa o, yoksa karşı tarafın son görülmesi. */
+function renderState() {
+  const chat = state.open;
+  if (!chat) return;
+  const writers = typing.in(chat.id).filter((id) => id !== state.me.id);
+  const name = (id) => state.friends.find((f) => f.userId === id)?.username ?? state.members.get(id);
+  $('chat-state').textContent = !writers.length ? (chat.direct ? presence(state.friends.find((f) => f.userId === chat.peer)) : '')
+    : chat.direct ? 'yazıyor…' : writers.length === 1 && name(writers[0]) ? `${name(writers[0])} yazıyor…`
+      : writers.length === 1 ? 'biri yazıyor…' : `${writers.length} kişi yazıyor…`;
+}
+// "5 dk önce" ekran açık dururken eskimesin.
+setInterval(renderState, 60000);
 
 /** Açık sohbet listeden düştüyse (silindi, çıkarıldın) kapanır; adı değiştiyse yenilenir. */
 function followOpen() {
@@ -532,6 +555,7 @@ $('composer').addEventListener('submit', async (event) => {
   if (!text || !state.open) return;
   const editing = state.editing;
   const id = state.open.id;
+  typing.stop();
   $('draft').value = '';
   grow();
   if (editing) {
@@ -551,6 +575,7 @@ function grow() {
   draft.style.height = `${Math.min(draft.scrollHeight + 2, 160)}px`;
 }
 $('draft').addEventListener('input', grow);
+$('draft').addEventListener('input', () => { if (state.open && !state.editing) typing.typed(state.open.id, $('draft').value); });
 $('draft').addEventListener('keydown', (event) => {
   if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
     event.preventDefault();
@@ -802,18 +827,66 @@ function friendsSheet() {
     }))), actions());
 }
 
+function friendKeyPart(key) {
+  if (!key) return [];
+  const renew = () => confirmSheet('Anahtarı yenile', 'Eski anahtarı bilen kimse artık seni ekleyemez. Arkadaşların ve bekleyen istekler değişmez.', 'Yenile', async () => {
+    state.me.friendKey = await call('regenerateFriendKey');
+    $('open-account').click();
+  });
+  return [el('p', { textContent: 'Arkadaşlık anahtarın. Seni eklemek isteyene bunu ver:' }), el('div', { className: 'code', textContent: key }),
+    el('div', { className: 'pair' }, el('button', { textContent: 'Bağlantı ya da QR oluştur', on: { click: () => friendCodeSheet() } }),
+      el('button', { textContent: 'Anahtarı yenile', on: { click: renew } }))];
+}
+
+function privacyPart(account) {
+  if (!account) return [el('p', { className: 'quiet', textContent: 'Bağlantı yok, ayarlar gösterilemiyor.' })];
+  const error = el('p', { className: 'error' });
+  const option = (name, title, text) => {
+    const box = el('input', { type: 'checkbox', checked: account[name], on: { change: async () => {
+      error.textContent = '';
+      box.disabled = true;
+      try {
+        await call('setPrivacy', { shareLastSeen: null, shareReadReceipts: null, [name]: box.checked });
+      } catch (e) { box.checked = !box.checked; error.textContent = message(e); } finally { box.disabled = false; }
+    } } });
+    return el('label', { className: 'pick' }, box, el('span', {}, title, el('small', { textContent: text })));
+  };
+  return [
+    option('shareLastSeen', 'Son görülme ve çevrimiçi', 'Kapalıyken arkadaşların ne zaman çevrimiçi olduğunu görmez; sunucu da saklamaz.'),
+    option('shareReadReceipts', 'Okundu bilgisi', 'Kapalıyken mesajları okuduğun karşı tarafa bildirilmez.'), error];
+}
+
+async function friendCodeSheet(faceToFace) {
+  let code = null;
+  if (faceToFace !== undefined) {
+    try { code = await call('createFriendCode', { faceToFace }); } catch (e) { return notice('Kod oluşturulamadı', message(e)); }
+  }
+  sheet('Arkadaş çağır',
+    el('p', { className: 'friend-code', textContent: 'Yan yanaysanız QR\'ı okutun, hemen arkadaş olursunuz. Uzaktaysa bağlantı gönder; kullanınca sana istek düşer.' }),
+    code?.qr.length ? qrPicture(code.qr) : null,
+    code && !code.qr.length ? el('div', { className: 'code token', textContent: code.url }) : null,
+    code ? el('p', { className: 'quiet', textContent: `Tek kullanımlık, ${code.qr.length ? '5 dakika' : '24 saat'} geçerli.${code.qr.length ? ' Yenisini üretince bu geçersiz olur.' : ''}` }) : null,
+    el('div', { className: 'pair' }, el('button', { textContent: 'QR göster', on: { click: () => friendCodeSheet(true) } }),
+      el('button', { textContent: 'Bağlantı oluştur', on: { click: () => friendCodeSheet(false) } })),
+    actions(code && !code.qr.length ? el('button', { className: 'primary', textContent: 'Kopyala', on: { click: async (event) => {
+      const button = event.currentTarget;
+      await navigator.clipboard.writeText(code.url).then(() => { button.textContent = 'Kopyalandı'; }, () => { button.textContent = 'Bağlantıyı seçip kopyala'; });
+    } } }) : null));
+}
+
 const story = new StoryPlayer(() => ({ id: state.me.id }));
 story.onleave = () => { if ($('sheet').open) $('sheet').querySelector('.storycard')?.replaceWith(story.entry()); };
 $('open-account').addEventListener('click', async () => {
   const me = state.me;
-  let own = null;
-  try { own = await call('security', { userId: me.id }); } catch { /* Cihaz listesi yalnızca bağlantı varken görünür. */ }
+  // İkisi de yalnızca bağlantı varken görünür.
+  const [own, account] = await Promise.all([call('security', { userId: me.id }), call('profile')].map((asked) => asked.catch(() => null)));
   sheet('Profil',
     profile(me.username),
     story.entry(),
     el('p', { className: 'quiet', textContent: 'Fotoğrafını yalnızca arkadaşların görür. Mesajların gibi cihazında şifrelenir, sunucu açamaz.' }),
-    me.friendKey ? el('p', { textContent: 'Arkadaşlık anahtarın. Seni eklemek isteyene bunu ver:' }) : null,
-    me.friendKey ? el('div', { className: 'code', textContent: me.friendKey }) : null,
+    ...friendKeyPart(account?.friendKey ?? me.friendKey),
+    el('h3', { textContent: 'Görünüm' }), themePicker(),
+    el('h3', { textContent: 'Gizlilik' }), ...privacyPart(account),
     el('h3', { textContent: 'Cihazların' }),
     own ? null : el('p', { className: 'quiet', textContent: 'Bağlantı yok, cihazlar gösterilemiyor.' }),
     ...(own?.devices ?? []).map((d) => device(d,
@@ -898,7 +971,7 @@ $('add-friend').addEventListener('click', () => {
   }, input, error);
   const go = el('button', { className: 'primary', textContent: 'Ekle' });
   go.setAttribute('form', 'add-form');
-  sheet('Kişi ekle', el('p', { textContent: 'Karşı tarafın verdiği anahtarı ya da davet bağlantısını yapıştır.' }), form, actions(go));
+  sheet('Kişi ekle', el('button', { textContent: 'Kendi bağlantını ya da QR\'ını oluştur', on: { click: () => friendCodeSheet() } }), el('p', { textContent: 'Karşı tarafın verdiği anahtarı ya da davet bağlantısını yapıştır.' }), form, actions(go));
   input.focus();
 });
 
@@ -962,11 +1035,17 @@ listen('update', async ({ payload }) => {
   room.update(payload);
   switch (payload.type) {
     case 'online': $('net').textContent = ''; loadPeople(); loadPhotos(); break;
-    case 'offline': $('net').textContent = 'Bağlanılıyor…'; $('net').title = payload.message; break;
+    case 'offline': typing.forget(); $('net').textContent = 'Bağlanılıyor…'; $('net').title = payload.message; break;
     case 'signedOut': location.reload(); break;
     case 'deviceRemoved': await voice.leave().catch(() => {}); location.reload(); break;
     case 'devices': checkOwnDevices(); break;
     case 'friends': loadPeople(); loadPhotos(); break;
+    case 'typing': typing.heard(payload); break;
+    case 'friendCode':
+      // Kendi QR'ına bakan kişi pencereyi kapatmadan görür; başka bir işin penceresi bozulmaz.
+      if (!$('sheet').open || $('sheet').querySelector('.friend-code')) notice('Kodun kullanıldı', payload.friends
+        ? `${payload.username} artık arkadaşın.` : `${payload.username} sana istek gönderdi. Soldaki listeden yanıtlayabilirsin.`);
+      break;
     case 'call':
       state.calls.set(payload.state.conversationId, payload.state.participants);
       renderCall();

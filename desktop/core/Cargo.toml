@@ -19,6 +19,7 @@ serde_json = "1"
 thiserror = "2"
 time = { version = "0.3", features = ["parsing", "formatting"] }
 uuid = { version = "1", features = ["v4"] }
+qrcodegen = "1.8"
 
 [dev-dependencies]
 proptest = { version = "1", default-features = false, features = ["std"] }
