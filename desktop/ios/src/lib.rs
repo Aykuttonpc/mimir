@@ -50,8 +50,11 @@ pub unsafe extern "C" fn mimir_open(
 /// `core` mimir_open'dan gelmeli, metinler geçerli C metni olmalı.
 #[no_mangle]
 pub unsafe extern "C" fn mimir_call(core: *const MimirCore, command: *const c_char, args: *const c_char) -> *mut c_char {
+    let Some(core) = core.as_ref() else {
+        return text(json!({ "error": { "code": "startup", "message": "Kayıt açılmadı." } }).to_string());
+    };
     let args: Value = serde_json::from_str(read(args)).unwrap_or(Value::Null);
-    let reply = match commands::dispatch(&(*core).0, read(command), &args) {
+    let reply = match commands::dispatch(&core.0, read(command), &args) {
         Ok(value) => json!({ "ok": value }),
         Err(e) => json!({ "error": commands::error_json(&e) }),
     };

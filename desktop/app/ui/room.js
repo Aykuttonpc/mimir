@@ -275,7 +275,7 @@ class PomodoroRoom {
       const lane = el('div', { className: 'lane' }, el('span', { className: r.seated && s.phase === 'Focus' ? 'runner sailing' : 'runner' }, icon('gemi')));
       lane.style.setProperty('--at', r.seconds / top);
       return el('li', { className: r.userId === this.host.me.id ? 'me' : '' },
-        el('div', { className: 'racer' }, el('span', { className: `rank rank${i + 1}` }, r.seconds ? ['goz', 'kuzgun', 'boynuz'].map(icon)[i] ?? `${i + 1}.` : '–'),
+        el('div', { className: 'racer' }, el('span', { className: `rank rank${i + 1}` }, r.seconds ? ['goz', 'kuzgun', 'boynuz'].map((name) => icon(name))[i] ?? `${i + 1}.` : '–'),
           el('strong', { textContent: r.username }),
           ...this.levels.mark(r),
           el('span', { className: 'total', textContent: duration(r.seconds) })), lane);

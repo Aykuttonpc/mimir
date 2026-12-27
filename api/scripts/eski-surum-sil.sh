@@ -10,18 +10,18 @@ eskiler() { sort -Vr | tail -n +3; }
 case "${1:-}" in
   android)
     cd "$klasor"
-    [ -e mimir.apk ] || { echo "mimir.apk yok, silinmedi" >&2; exit 1; }
+    [[ -e mimir.apk ]] || { echo "mimir.apk yok, silinmedi" >&2; exit 1; }
     guncel=$(readlink mimir.apk)
     find . -maxdepth 1 -type f -name 'mimir-[0-9]*.apk' -printf '%f\n' | eskiler |
-      while read -r dosya; do [ "$dosya" = "$guncel" ] || rm -v -- "$dosya"; done
+      while read -r dosya; do [[ "$dosya" = "$guncel" ]] || rm -v -- "$dosya"; done
     ;;
   desktop)
     cd "$klasor"
     for sabit in mimir-windows.exe mimir-linux.AppImage mimir-linux.deb mimir-linux.rpm; do
-      [ -e "$sabit" ] || { echo "$sabit yok, silinmedi" >&2; exit 1; }
+      [[ -e "$sabit" ]] || { echo "$sabit yok, silinmedi" >&2; exit 1; }
       guncel=$(readlink "$sabit")
       find . -maxdepth 1 -type f -name "mimir-pc-[0-9]*.${sabit##*.}" -printf '%f\n' | eskiler |
-        while read -r dosya; do [ "$dosya" = "$guncel" ] || rm -v -- "$dosya"; done
+        while read -r dosya; do [[ "$dosya" = "$guncel" ]] || rm -v -- "$dosya"; done
     done
     ;;
   api)

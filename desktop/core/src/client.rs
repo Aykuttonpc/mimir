@@ -1469,13 +1469,13 @@ mod tests {
 
     #[test]
     fn izleme_adresi_yalnizca_ic_agda() {
-        for url in ["http://10.42.0.60:3000", "https://192.168.1.5/d/sunucu", "http://172.16.0.1"] {
+        for url in ["http://10.0.0.60:3000", "https://192.168.1.5/d/sunucu", "http://172.16.0.1"] {
             assert!(is_internal_url(url), "{url}");
         }
         for url in [
-            "", "10.42.0.60", "file:///etc/passwd", "javascript:alert(1)", "http://8.8.8.8", "https://ornek.com",
-            "http://10.42.0.60@ornek.com", "http://10.42.0.60.ornek.com", "http://10.42.0.60\\@ornek.com/",
-            "http://10.42.0.60:x", "http://10.42.0.60 ornek", "http://10.42.0.60?@ornek.com", "http://127.0.0.1",
+            "", "10.0.0.60", "file:///etc/passwd", "javascript:alert(1)", "http://8.8.8.8", "https://ornek.com",
+            "http://10.0.0.60@ornek.com", "http://10.0.0.60.ornek.com", "http://10.0.0.60\\@ornek.com/",
+            "http://10.0.0.60:x", "http://10.0.0.60 ornek", "http://10.0.0.60?@ornek.com", "http://127.0.0.1",
         ] {
             assert!(!is_internal_url(url), "{url}");
         }

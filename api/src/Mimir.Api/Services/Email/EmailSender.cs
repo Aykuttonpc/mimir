@@ -12,13 +12,21 @@ public class ConsoleEmailSender : IEmailSender
 {
     private readonly ILogger<ConsoleEmailSender> _logger;
 
-    public ConsoleEmailSender(ILogger<ConsoleEmailSender> logger) => _logger = logger;
+    private readonly IHostEnvironment _environment;
+
+    public ConsoleEmailSender(ILogger<ConsoleEmailSender> logger, IHostEnvironment environment)
+    {
+        _logger = logger;
+        _environment = environment;
+    }
 
     public Task SendAsync(string toEmail, string subject, string body, CancellationToken ct = default)
     {
-        _logger.LogInformation(
-            "📧 [MOCK EMAIL] To={To} | Subject={Subject}\n{Body}",
-            toEmail, subject, body);
+        // Metinde doğrulama ve sıfırlama kodu olabilir; canlıda günlüğe girmez.
+        if (!_environment.IsProduction())
+            _logger.LogInformation("[MOCK EMAIL] {Subject}\n{Body}", subject, body);
+        else
+            _logger.LogWarning("Smtp:Host ayarlı değil, e-posta gönderilmedi.");
         return Task.CompletedTask;
     }
 }

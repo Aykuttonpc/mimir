@@ -66,7 +66,7 @@ public class LessonService(MimirDbContext db)
     {
         if (await LessonAsync(me, id, ct) is not { } lesson) return Gone;
         await DeleteAsync(me, await db.PomodoroTasks.Where(t => t.UserId == me && t.LessonId == id).ToListAsync(ct), ct);
-        await foreach (var seat in db.PomodoroSeats.Where(s => s.UserId == me && s.LessonId == id).AsAsyncEnumerable()) seat.LessonId = null;
+        await foreach (var seat in db.PomodoroSeats.Where(s => s.UserId == me && s.LessonId == id).AsAsyncEnumerable().WithCancellation(ct)) seat.LessonId = null;
         db.PomodoroLessons.Remove(lesson);
         return null;
     }
@@ -86,7 +86,7 @@ public class LessonService(MimirDbContext db)
         if (await TaskAsync(me, id, ct) is not { } task) return Gone;
         if (done == task.DoneAt is not null) return null;
         task.DoneAt = done ? now : null;
-        await foreach (var seat in db.PomodoroSeats.Where(s => s.UserId == me && s.TaskId == id).AsAsyncEnumerable()) seat.GoalDone = done ? true : null;
+        await foreach (var seat in db.PomodoroSeats.Where(s => s.UserId == me && s.TaskId == id).AsAsyncEnumerable().WithCancellation(ct)) seat.GoalDone = done ? true : null;
         return null;
     }
 
@@ -107,7 +107,7 @@ public class LessonService(MimirDbContext db)
     private async Task DeleteAsync(Guid me, List<PomodoroTask> tasks, CancellationToken ct)
     {
         var ids = tasks.ConvertAll(t => (Guid?)t.Id);
-        await foreach (var seat in db.PomodoroSeats.Where(s => s.UserId == me && ids.Contains(s.TaskId)).AsAsyncEnumerable())
+        await foreach (var seat in db.PomodoroSeats.Where(s => s.UserId == me && ids.Contains(s.TaskId)).AsAsyncEnumerable().WithCancellation(ct))
         {
             seat.Goal = null;
             seat.GoalDone = null;

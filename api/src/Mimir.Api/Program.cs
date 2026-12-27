@@ -259,7 +259,7 @@ using (var scope = app.Services.CreateScope())
                 IsAdmin = true,
             });
             db.SaveChanges();
-            bootLogger.LogInformation("✅ Bootstrap admin user oluşturuldu: {Email}", bootEmail);
+            bootLogger.LogInformation("✅ Bootstrap admin user oluşturuldu.");
         }
         else
         {

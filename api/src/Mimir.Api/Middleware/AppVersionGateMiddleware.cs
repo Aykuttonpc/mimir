@@ -47,15 +47,13 @@ public class AppVersionGateMiddleware
 
         if (string.IsNullOrEmpty(clientVersion) || VersionLessThan(clientVersion, minVersion))
         {
-            _logger.LogWarning(
-                "App version gate: client {Client} < min {Min} for path {Path}",
-                clientVersion ?? "(missing)", minVersion, path);
+            // İstemcinin yazdığı metin günlüğe girmez; satır uydurulabilir.
+            _logger.LogWarning("Eski sürüm geri çevrildi: {Platform}, en az {Min}", key, minVersion);
 
             ctx.Response.StatusCode = StatusCodes.Status426UpgradeRequired;
-            ctx.Response.ContentType = "application/json";
             var downloadUrl = config[$"AppDownloadUrl:{key}"] ?? "";
-            await ctx.Response.WriteAsync(
-                $"{{\"error\":\"app_version_too_old\",\"minVersion\":\"{minVersion}\",\"downloadUrl\":\"{downloadUrl}\",\"platform\":\"{platform}\"}}");
+            await ctx.Response.WriteAsJsonAsync(
+                new { error = "app_version_too_old", minVersion, downloadUrl, platform }, ctx.RequestAborted);
             return;
         }
 
