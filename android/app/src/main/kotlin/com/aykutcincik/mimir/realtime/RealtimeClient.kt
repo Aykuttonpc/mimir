@@ -10,6 +10,7 @@ import com.aykutcincik.mimir.data.ConversationMemberAddedEvent
 import com.aykutcincik.mimir.data.ConversationMemberRemovedEvent
 import com.aykutcincik.mimir.data.ConversationReadEvent
 import com.aykutcincik.mimir.data.ConversationRenamedEvent
+import com.aykutcincik.mimir.data.GroupKeysChangedEvent
 import com.aykutcincik.mimir.data.IceCandidateEvent
 import com.aykutcincik.mimir.data.IncomingCallEvent
 import com.aykutcincik.mimir.data.MessageDeletedEvent
@@ -58,6 +59,7 @@ class RealtimeClient(
         data class MemberAdded(val event: ConversationMemberAddedEvent) : RealtimeEvent
         data class MemberRemoved(val event: ConversationMemberRemovedEvent) : RealtimeEvent
         data class Renamed(val event: ConversationRenamedEvent) : RealtimeEvent
+        data class GroupKeysChanged(val event: GroupKeysChangedEvent) : RealtimeEvent
         // Sprint #12 voice call signaling
         data class IncomingCall(val event: IncomingCallEvent) : RealtimeEvent
         data class CallAnswered(val event: CallAnsweredEvent) : RealtimeEvent
@@ -131,6 +133,10 @@ class RealtimeClient(
         conn.on("ConversationMemberRemoved", { ev ->
             _events.tryEmit(RealtimeEvent.MemberRemoved(ev))
         }, ConversationMemberRemovedEvent::class.java)
+
+        conn.on("GroupKeysChanged", { ev ->
+            _events.tryEmit(RealtimeEvent.GroupKeysChanged(ev))
+        }, GroupKeysChangedEvent::class.java)
 
         conn.on("ConversationRenamed", { ev ->
             _events.tryEmit(RealtimeEvent.Renamed(ev))

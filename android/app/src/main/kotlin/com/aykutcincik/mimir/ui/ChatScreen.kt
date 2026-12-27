@@ -60,11 +60,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aykutcincik.mimir.crypto.E2ee
 import com.aykutcincik.mimir.crypto.E2eeException
 import com.aykutcincik.mimir.crypto.MessageBox
+import com.aykutcincik.mimir.crypto.ffi.GroupSecurityView
 import com.aykutcincik.mimir.crypto.ffi.PeerTrust
 import com.aykutcincik.mimir.data.ApiResult
 import com.aykutcincik.mimir.data.MessageDto
@@ -97,6 +99,7 @@ fun ChatScreen(
     onStartCall: ((peerUserId: String) -> Unit)? = null,
     onOpenSecurity: ((peerUserId: String) -> Unit)? = null,
     onOpenRoom: ((title: String, pomodoro: Boolean) -> Unit)? = null,
+    onOpenGroupSecurity: ((title: String) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
@@ -119,6 +122,19 @@ fun ChatScreen(
     var trust by remember { mutableStateOf<PeerTrust?>(null) }
     val blocked by MessageBox.blocked.collectAsState()
     var errorText by remember { mutableStateOf<String?>(null) }
+    var encrypted by remember { mutableStateOf(isGroup && E2ee.isGroupEncrypted(conversationId)) }
+    var guard by remember { mutableStateOf<GroupSecurityView?>(null) }
+
+    /** Ağ yokken son bilinen durum kalır. */
+    suspend fun checkGroup() {
+        if (!isGroup) return
+        try {
+            guard = MessageBox.withGroups { it.security(conversationId) }
+        } catch (_: E2eeException) {
+            // Şifreli olduğu yine de cihazdaki kayıttan bilinir.
+        }
+        encrypted = E2ee.isGroupEncrypted(conversationId)
+    }
 
     /** Bekleyenleri indirir ve sohbeti cihazdaki kayıttan yükler; bağlantı yoksa eldeki gösterilir. */
     suspend fun refreshLocal() {
@@ -127,6 +143,10 @@ fun ChatScreen(
         errorText = if (local == null) "Bu cihazda şifreleme hazır değil. Uygulamayı yeniden aç." else null
         messages.clear()
         messages.addAll(local.orEmpty())
+        if (isGroup) {
+            encrypted = E2ee.isGroupEncrypted(conversationId)
+            if (groupUnsettled(encrypted, guard) || blocked.isNotEmpty()) checkGroup()
+        }
     }
 
     suspend fun refreshTrust() {
@@ -219,9 +239,15 @@ fun ChatScreen(
             when (ev) {
                 is RealtimeClient.RealtimeEvent.Connected -> {
                     connected = true
+                    guard = null
                     refreshLocal()
                     refreshTrust()
                 }
+                is RealtimeClient.RealtimeEvent.GroupKeysChanged ->
+                    if (ev.event.conversationId == conversationId) {
+                        refreshLocal()
+                        checkGroup()
+                    }
                 is RealtimeClient.RealtimeEvent.Disconnected -> connected = false
                 is RealtimeClient.RealtimeEvent.Received -> {
                     if (ev.msg.conversationId == conversationId) {
@@ -251,11 +277,13 @@ fun ChatScreen(
                 is RealtimeClient.RealtimeEvent.MemberAdded -> {
                     if (ev.event.conversationId == conversationId) {
                         memberUsernames[ev.event.member.userId] = ev.event.member.username
+                        checkGroup()
                     }
                 }
                 is RealtimeClient.RealtimeEvent.MemberRemoved -> {
                     if (ev.event.conversationId == conversationId) {
                         memberUsernames.remove(ev.event.userId)
+                        if (ev.event.userId != currentUserId) checkGroup()
                     }
                 }
                 is RealtimeClient.RealtimeEvent.Renamed,
@@ -307,6 +335,7 @@ fun ChatScreen(
         }
     }
 
+    val security = groupTrust(encrypted, guard, currentUserId)
     Scaffold(
         topBar = {
             // Hazır çubuğun boyu sabit; büyük yazıda "şifreli değil" uyarısı kesilirdi.
@@ -337,12 +366,24 @@ fun ChatScreen(
                         Column {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    text = if (isGroup) displayName else "@$displayName",
+                                    text = if (isGroup) groupName else "@$displayName",
                                     style = MaterialTheme.typography.titleMedium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false),
                                 )
+                                if (isGroup && security.locked) {
+                                    Spacer(Modifier.size(4.dp))
+                                    Icon(
+                                        Icons.Filled.Lock,
+                                        contentDescription = "Uçtan uca şifreli, ayrıntıyı göster",
+                                        tint = MaterialTheme.colorScheme.tertiary,
+                                        modifier = Modifier
+                                            .clickable { onOpenGroupSecurity?.invoke(groupName) }
+                                            .padding(4.dp)
+                                            .size(16.dp),
+                                    )
+                                }
                                 val peer = peerUserId
                                 if (peer != null && (trust == PeerTrust.TRUSTED || trust == PeerTrust.NEW_DEVICE)) {
                                     Spacer(Modifier.size(4.dp))
@@ -361,8 +402,8 @@ fun ChatScreen(
                                 !connected -> "bağlanıyor…"
                                 peerTyping && !isGroup -> "yazıyor…"
                                 peerTyping && isGroup -> "biri yazıyor…"
-                                isGroup -> if (memberUsernames.isEmpty()) "uçtan uca şifreli değil"
-                                    else "uçtan uca şifreli değil · ${memberUsernames.size} üye"
+                                isGroup -> if (memberUsernames.isEmpty()) security.text
+                                    else "${security.text} · ${memberUsernames.size} üye"
                                 peerOnline -> "çevrimiçi"
                                 !presenceKnown -> ""
                                 else -> "son görülme: ${com.aykutcincik.mimir.util.PresenceFormat.lastSeenLabel(peerLastSeen)}"
@@ -402,6 +443,9 @@ fun ChatScreen(
         },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+            security.banner?.takeIf { isGroup }?.let { text ->
+                SecurityBanner(text, action = "İncele", onClick = { onOpenGroupSecurity?.invoke(groupName) })
+            }
             val peer = peerUserId
             if (peer != null && (peer in blocked || trust == PeerTrust.IDENTITY_CHANGED)) {
                 SecurityBanner(
@@ -432,6 +476,10 @@ fun ChatScreen(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     items(messages, key = { it.id }) { m ->
+                        if (m.id.startsWith("notice:")) {
+                            GroupNoticeRow(m.content)
+                            return@items
+                        }
                         MessageBubble(
                             m = m,
                             isMine = m.senderId == currentUserId,
@@ -497,9 +545,11 @@ fun ChatScreen(
                                     realtime.sendTyping(conversationId, false)
                                     lastTypingSent = false
                                 }
+                                if (isGroup && groupUnsettled(encrypted, guard)) checkGroup()
                             } catch (e: E2eeException) {
                                 sendError = e.message
                                 refreshTrust()
+                                checkGroup()
                             }
                             sending = false
                         }
@@ -601,6 +651,18 @@ private fun SendErrorText(text: String) {
         color = MaterialTheme.colorScheme.error,
         style = MaterialTheme.typography.bodySmall,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+    )
+}
+
+/** Üyelik ve anahtar değişikliği; sunucudan değil, doğrulanmış grup kaydından gelir. */
+@Composable
+private fun GroupNoticeRow(text: String) {
+    Text(
+        text = text,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodySmall,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 6.dp),
     )
 }
 

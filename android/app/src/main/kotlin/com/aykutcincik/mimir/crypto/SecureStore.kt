@@ -34,6 +34,9 @@ internal class SecureStore(context: Context, userId: String) {
     /** Bu cihazdaki mesaj geçmişi; gövdeler aynı anahtarla şifreli durur. */
     val messages = MessageDb(context.applicationContext, databaseName(userId))
 
+    /** Şifreli grupların anahtar durumu. */
+    val groups = GroupStore(context.applicationContext, groupsName(userId))
+
     /** vodozemac durumunu şifreleyen anahtar. */
     val pickleKey: ByteArray
     private val bodyKey: SecretKey
@@ -53,11 +56,15 @@ internal class SecureStore(context: Context, userId: String) {
     fun openText(sealed: ByteArray): String? =
         runCatching { String(open(bodyKey, sealed), Charsets.UTF_8) }.getOrNull()
 
-    fun close() = messages.close()
+    fun close() {
+        messages.close()
+        groups.close()
+    }
 
     private fun createKeys(): ByteArray {
         if (stateFile.exists()) throw BrokenStoreException()
         messages.clear()
+        groups.clear()
         val keys = ByteArray(64).also { SecureRandom().nextBytes(it) }
         replace(keyFile, seal(wrappingKey(), keys))
         return keys
@@ -86,11 +93,13 @@ internal class SecureStore(context: Context, userId: String) {
 
         private fun directory(context: Context, userId: String) = File(context.filesDir, "e2ee/$userId")
         private fun databaseName(userId: String) = "messages-$userId.db"
+        private fun groupsName(userId: String) = "groups-$userId.db"
 
         /** Kullanıcının açık isteğiyle bu cihazdaki kimliği ve mesajları siler. */
         fun wipe(context: Context, userId: String) {
             directory(context, userId).deleteRecursively()
             context.deleteDatabase(databaseName(userId))
+            context.deleteDatabase(groupsName(userId))
         }
 
         private fun wrappingKey(): SecretKey {

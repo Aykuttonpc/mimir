@@ -133,6 +133,7 @@ data class ConversationDto(
     @SerialName("lastMessageFromMe") val lastMessageFromMe: Boolean,
     @SerialName("unreadCount") val unreadCount: Int,
     @SerialName("pomodoro") val pomodoro: Boolean = false,
+    @SerialName("encrypted") val encrypted: Boolean = false,
 ) {
     val isGroup: Boolean get() = type.equals("Group", ignoreCase = true)
     val displayName: String get() = name ?: otherUsername ?: "(silinmiş)"
@@ -217,6 +218,12 @@ data class ConversationMemberRemovedEvent(
 data class ConversationRenamedEvent(
     @SerialName("conversationId") val conversationId: String,
     @SerialName("name") val name: String,
+)
+
+/** Grubun anahtarı ya da şifreleme durumu değişti; içeriği eşitlemeyle alınır. */
+@Serializable
+data class GroupKeysChangedEvent(
+    @SerialName("conversationId") val conversationId: String,
 )
 
 @Serializable

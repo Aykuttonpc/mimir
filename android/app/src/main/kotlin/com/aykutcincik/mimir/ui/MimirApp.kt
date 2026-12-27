@@ -97,7 +97,9 @@ sealed interface AuthDetail {
     /** [back]: arama ekranından geri dönülecek yer. [join]: kullanıcı katılmayı zaten istedi. */
     data class GroupCall(val conversationId: String, val title: String, val back: AuthDetail?, val join: Boolean = false) : AuthDetail
     data class GroupDetail(val conversationId: String) : AuthDetail
-    data class Security(val peerUserId: String, val peerUsername: String, val back: Chat) : AuthDetail
+    /** [peerUsername] boşsa kendi cihazlarımız. */
+    data class Security(val peerUserId: String, val peerUsername: String?, val back: AuthDetail) : AuthDetail
+    data class GroupSecurity(val conversationId: String, val title: String, val back: AuthDetail) : AuthDetail
     data object Devices : AuthDetail
 }
 
@@ -273,6 +275,7 @@ private fun AuthedScaffold(
                         is AuthDetail.Room -> d.conversationId
                         is AuthDetail.GroupCall -> d.conversationId
                         is AuthDetail.GroupDetail -> d.conversationId
+                        is AuthDetail.GroupSecurity -> d.conversationId
                         else -> null
                     }
                     if (open == gone) onUpdate(current.copy(detail = null))
@@ -285,6 +288,9 @@ private fun AuthedScaffold(
                     RoomHost.online()
                     GroupCalls.online()
                 }
+                // Açık sohbet kendisi eşitler; kapalıyken de anahtar geride kalmasın.
+                is RealtimeClient.RealtimeEvent.GroupKeysChanged ->
+                    launch { MessageBox.sync(ctx.applicationContext, state.accessToken, state.userId) }
                 else -> {}
             }
         }
@@ -387,12 +393,26 @@ private fun AuthedScaffold(
                             onOpenSecurity = { peerId ->
                                 onUpdate(state.copy(detail = AuthDetail.Security(peerId, detail.displayName, detail)))
                             },
+                            onOpenGroupSecurity = { title ->
+                                onUpdate(
+                                    state.copy(detail = AuthDetail.GroupSecurity(detail.conversationId, title, detail))
+                                )
+                            },
                         )
                     }
                     is AuthDetail.Security -> SecurityScreen(
                         userId = detail.peerUserId,
                         username = detail.peerUsername,
                         onBack = { onUpdate(state.copy(detail = detail.back)) },
+                    )
+                    is AuthDetail.GroupSecurity -> GroupSecurityScreen(
+                        currentUserId = state.userId,
+                        conversationId = detail.conversationId,
+                        title = detail.title,
+                        onBack = { onUpdate(state.copy(detail = detail.back)) },
+                        onReview = { id, name ->
+                            onUpdate(state.copy(detail = AuthDetail.Security(id, name, detail)))
+                        },
                     )
                     AuthDetail.Devices -> SecurityScreen(
                         userId = state.userId,
@@ -446,6 +466,14 @@ private fun AuthedScaffold(
                         conversationId = detail.conversationId,
                         onBack = { onUpdate(state.copy(detail = AuthDetail.Chat(detail.conversationId, "", true))) },
                         onLeft = { onUpdate(state.copy(detail = null)) },
+                        onOpenSecurity = { title ->
+                            onUpdate(
+                                state.copy(detail = AuthDetail.GroupSecurity(detail.conversationId, title, detail))
+                            )
+                        },
+                        onReview = { id, name ->
+                            onUpdate(state.copy(detail = AuthDetail.Security(id, name, detail)))
+                        },
                     )
                 }
             }

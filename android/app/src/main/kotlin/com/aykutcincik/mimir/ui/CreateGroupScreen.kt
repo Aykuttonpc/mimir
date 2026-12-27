@@ -200,6 +200,13 @@ fun CreateGroupScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 16.dp),
                     )
+                    Text(
+                        text = "Grup uçtan uca şifreli açılmaz. Bütün üyelerin uygulaması güncelse şifrelemeyi " +
+                            "grup bilgisinden açabilirsin.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
                     Row(
                         modifier = Modifier.fillMaxWidth().clickable { pomodoro = !pomodoro }.padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically,
