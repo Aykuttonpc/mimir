@@ -152,6 +152,14 @@ Geçişe kadar grupta "uçtan uca şifreli değil" yazar. Eski mesajlar yeniden
 şifrelenmez: sunucudan geçtikleri anda okunabilirlerdi, bu değişmez. Ekran metni:
 "Bundan sonraki mesajlar uçtan uca şifreli. Önceki mesajlar şifresiz gönderildi."
 
+Yeni grup da düz açılır: kuran kişi üyelerin hazır olduğunu bilemez, şifreli açmak
+güncellenmemiş üyeyi dışarıda bırakırdı. Hazır olunca aynı yolla çevrilir.
+Güncellenmemiş üye çevirmeyi engeller ve adıyla gösterilir; düz grupta yazmayı
+ve okumayı sürdürür.
+
+Fotoğrafın anahtarı mesaj gövdesindedir (ADR-031); çevrilmiş grupta gövdeyle
+birlikte şifrelenir, düz grupta sunucu onu görür.
+
 ## Sunucunun görmeye devam ettiği
 
 - Grubun adı, üyeleri, rolleri, hangi cihazın ne zaman yazdığı, mesaj boyu
@@ -203,9 +211,9 @@ Geçişe kadar grupta "uçtan uca şifreli değil" yazar. Eski mesajlar yeniden
    Yeni istemci eski sunucuda da çalışır; gruplar düz kalır.
 2. İstemciler; anahtar paketi yükler ve şifreli grubu okur. Her platformda
    yayımlanan ilk MLS'li sürüm, o platformun en düşük şifreli grup sürümüdür.
-   PC ve iPhone çekirdeği (`desktop/core`), üyelik bildirimlerini ve şifreleme
-   durumunu gösteren ekranlar olmadan yayımlanmaz: paket yükleyen cihaz "hazır"
-   sayılır. Android kendi istemcisini yazana kadar Android'li gruplar düz kalır.
+   Paket yükleyen cihaz "hazır" sayıldığından hiçbir istemci, üyelik bildirimlerini
+   ve şifreleme durumunu gösteren ekranlar olmadan yayımlanmaz. Akış üç istemcide
+   de ortaktır (`crypto/src/group_flow.rs`); platforma yalnızca ağ, depo ve ekran kalır.
 3. Bütün üyeleri güncellenen grup hazır olur ve çevrilir. Grup grup ilerler;
    en düşük sürümü zorlamak gerekmez, ama geçişi hızlandırır.
 

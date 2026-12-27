@@ -116,6 +116,6 @@ zarfı taşısın.
 
 - Mesajı ya da silme isteğini iletmemek, geciktirmek; mesaj silmek.
 - Kimin kiminle, ne zaman ve ne büyüklükte yazıştığını görmek (ADR-026).
-- Grup mesajlarını okumak; gruplar henüz uçtan uca şifreli değildir.
+- Şifreliye çevrilmemiş grubun mesajlarını okumak (ADR-028).
 
 Kime karşı neyin korunduğu ve korunmadığı: `docs/tehdit-modeli.md`.

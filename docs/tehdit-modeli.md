@@ -1,13 +1,16 @@
 # Tehdit modeli
 
-Durum: 2026-12-27. Birebir mesaj ve arama sinyalini anlatır. Grup şifrelemesinin
-kendi sınırları ADR-028'de yazılacak; o gelene kadar **grup mesajı şifresizdir ve
-sunucu okuyabilir**. Grupta gönderilen fotoğrafın anahtarı da o mesajdadır.
+Durum: 2026-12-27. Birebir mesajı, arama sinyalini ve şifreliye çevrilmiş grubu anlatır.
+**Grup kendiliğinden şifreli değildir:** yönetici çevirene kadar grubun mesajlarını
+ve fotoğraflarını sunucu okuyabilir; sohbet ekranı bunu yazar. Çevrilmiş grubun
+sınırları ADR-028'dedir.
 
 ## Neyi koruyoruz
 
 - Birebir mesajın içeriğini: yalnızca iki kişinin onaylı cihazları okur.
-- Birebir gönderilen fotoğrafı: ayrı bir anahtarla şifrelenir, anahtar mesajın içindedir (ADR-031).
+- Çevrilmiş grubun çevrildikten sonraki mesajlarını: o an grupta olan onaylı cihazlar
+  okur. Çıkarılan sonrakini, eklenen öncekini okuyamaz. Kimse gruba görünmeden giremez.
+- Birebir ve çevrilmiş grupta gönderilen fotoğrafı: ayrı bir anahtarla şifrelenir, anahtar mesajın içindedir (ADR-031).
 - Mesajın kimden, hangi sohbete, hangi kimlikle yazıldığını: bunlar şifreli kısmın
   içindedir, alıcı sunucunun söylediğiyle karşılaştırır.
 - Aramanın kurulum bilgisini. Ses ve görüntü cihazlar arasında şifrelidir.
@@ -19,7 +22,7 @@ sunucu okuyabilir**. Grupta gönderilen fotoğrafın anahtarı da o mesajdadır.
 |---|---|---|
 | Ağı dinleyen | İçeriği ya da kiminle yazışıldığını görmek (TLS) | Mimir kullanıldığını, zamanı ve veri miktarını görmek |
 | Sunucuyu ele geçiren ya da işleten | Cihazları doğrulanmış iki kişinin birebir mesajını okumak, değiştirmek, başkasının ağzından yazmak, mesajı başka sohbete taşımak, düz metin göndertmek | Aşağıda ayrı başlıkta |
-| Sunucu veritabanını çalan | Birebir içeriği okumak; özel anahtar orada yoktur | Üyelikleri, bekleyen zarfların kimden kime olduğunu ve boyunu, bekleyen grup mesajlarını görmek |
+| Sunucu veritabanını çalan | Birebir içeriği okumak; özel anahtar orada yoktur | Üyelikleri, bekleyen zarfların kimden kime olduğunu ve boyunu, çevrilmemiş grupların bekleyen mesajlarını görmek |
 | Kötü niyetli kişi ya da grup üyesi | Başkası adına yazmak, başkasının mesajını düzenlemek ya da silmek | Kendisine yazılanı saklamak, ekran görüntüsü almak, paylaşmak |
 | Kilitli cihazı çalan | Kasadaki anahtar olmadan geçmişi açmak | İşletim sisteminin kilidini kırabilirse her şey |
 | Açık cihazı ele geçiren | — | Her şeyi okumak ve sizin adınıza yazmak |
@@ -34,6 +37,9 @@ cihaz ise kendiliğinden kabul edilmez; onaylanana kadar mesaj almaz.
 **Üst veri.** Sunucu kimin kiminle, ne zaman, ne boyda yazdığını, arkadaş listesini,
 fotoğraf gönderildiğini,
 grup üyelerini, IP adresini ve çevrimiçi olma saatlerini görür (ADR-026).
+
+**Pomodoro odası.** Sayaç, hedef metni, oylar ve odak kaydı, grup şifreli olsa da
+sunucuda düz durur.
 
 **Sunucunun engellemesi.** Sunucu mesajı iletmeyebilir, geciktirebilir, sırasını ve
 görünen saatini değiştirebilir, silinmiş gösterebilir. İçerik uyduramaz, ama susturabilir.
