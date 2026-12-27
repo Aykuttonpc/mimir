@@ -10,7 +10,7 @@ const B: &str = "bbbbbbbb-0000-0000-0000-000000000002";
 const C: &str = "cccccccc-0000-0000-0000-000000000003";
 
 fn sdp() -> String {
-    sdp_with(&["audio", "video", "video"])
+    sdp_with(&["audio", "video", "video", "audio"])
 }
 
 fn sdp_with(kinds: &[&str]) -> String {
@@ -48,11 +48,11 @@ fn signal(from: &str, body: Value) -> CallEvent {
 }
 
 fn offer_from(from: &str, n: &str) -> CallEvent {
-    signal(from, json!({ "type": "offer", "v": 2, "sdp": sdp(), "n": n, "state": state(1, false, false) }))
+    signal(from, json!({ "type": "offer", "v": 3, "sdp": sdp(), "n": n, "state": state(1, false, false) }))
 }
 
 fn state(seq: u64, camera: bool, screen: bool) -> Value {
-    json!({ "type": "state", "v": 2, "seq": seq, "muted": false, "camera": camera, "screen": screen,
+    json!({ "type": "state", "v": 3, "seq": seq, "muted": false, "camera": camera, "screen": screen,
             "want": { "camera": "small", "screen": true } })
 }
 
@@ -86,7 +86,7 @@ fn connected() -> (CallCore, i64) {
     let link = offered(&out)[0];
     let (ticket, _, body) = sent(&core.handle(CallEvent::LocalSdp { link, sdp: sdp() }, 100)).remove(0);
     core.handle(CallEvent::SendDone { ticket, outcome: SendOutcome::Sent }, 110);
-    let answer = json!({ "type": "answer", "v": 2, "sdp": sdp(), "n": body["n"], "state": state(1, false, false) });
+    let answer = json!({ "type": "answer", "v": 3, "sdp": sdp(), "n": body["n"], "state": state(1, false, false) });
     let out = core.handle(signal(B, answer), 200);
     assert!(out.iter().any(|a| matches!(a, CallAction::ApplyAnswer { .. })));
     core.handle(CallEvent::Link { link, state: LinkState::Connected }, 300);
@@ -134,16 +134,17 @@ fn unsound_sdp_is_refused() {
         good.replacen("AB:", "", 1),
         good.replace("UDP/TLS/RTP/SAVPF", "RTP/SAVPF"),
         format!("{good}a=crypto:1 AES_CM_128_HMAC_SHA1_80 inline:x\r\n"),
-        sdp_with(&["audio", "video"]),
+        sdp_with(&["audio", "video", "video"]),
         sdp_with(&["audio", "video", "video", "video"]),
-        sdp_with(&["video", "audio", "video"]),
+        sdp_with(&["video", "audio", "video", "audio"]),
+        sdp_with(&["audio", "video", "video", "audio", "audio"]),
         sdp_with(&["audio", "video", "application"]),
         format!("{good}{}", "a=x\r\n".repeat(20_000)),
         String::new(),
     ];
     for sdp in bad {
         let (core, _) = joined(A, &[A]);
-        let body = json!({ "type": "offer", "v": 2, "sdp": sdp, "n": "1", "state": state(1, false, false) });
+        let body = json!({ "type": "offer", "v": 3, "sdp": sdp, "n": "1", "state": state(1, false, false) });
         assert!(core.handle(signal(B, body), 1).is_empty(), "kabul edildi: {}", &sdp[..sdp.len().min(200)]);
 
         // Kendi motorumuzun ürettiği de aynı denetimden geçer.
@@ -157,7 +158,7 @@ fn answer_must_match_the_offer() {
     let (core, out) = joined(A, &[A, B]);
     let link = offered(&out)[0];
     let (_, _, body) = sent(&core.handle(CallEvent::LocalSdp { link, sdp: sdp() }, 1)).remove(0);
-    let answer = |n: &Value| signal(B, json!({ "type": "answer", "v": 2, "sdp": sdp(), "n": n, "state": state(1, false, false) }));
+    let answer = |n: &Value| signal(B, json!({ "type": "answer", "v": 3, "sdp": sdp(), "n": n, "state": state(1, false, false) }));
     assert!(core.handle(answer(&json!("eski")), 2).is_empty());
     assert!(!core.handle(answer(&body["n"]), 3).is_empty());
     assert!(core.handle(answer(&body["n"]), 4).is_empty(), "ikinci kez uygulanmaz");
@@ -198,10 +199,12 @@ fn signals_from_the_wrong_place_are_dropped() {
 
 #[test]
 fn old_clients_are_marked_not_answered() {
-    let (core, _) = joined(A, &[A, B]);
-    let out = core.handle(signal(B, json!({ "type": "offer", "sdp": sdp(), "n": "1" })), 1);
-    assert_eq!(answered(&out), None);
-    assert_eq!(core.view().peers[0].status, PeerStatus::Outdated);
+    for version in [Value::Null, json!(2)] {
+        let (core, _) = joined(A, &[A, B]);
+        let out = core.handle(signal(B, json!({ "type": "offer", "v": version, "sdp": sdp(), "n": "1" })), 1);
+        assert_eq!(answered(&out), None);
+        assert_eq!(core.view().peers[0].status, PeerStatus::Outdated);
+    }
 }
 
 #[test]

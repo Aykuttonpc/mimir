@@ -1,4 +1,4 @@
-//! Tek bir kişiyle kurulan WebRTC bağlantısı: hep aynı sırada üç hat (mikrofon, kamera, ekran).
+//! Tek bir kişiyle kurulan WebRTC bağlantısı: hep aynı sırada dört hat (mikrofon, kamera, ekran, ekranın sesi).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -47,11 +47,28 @@ struct Video {
     quality: Mutex<Option<Quality>>,
 }
 
+struct Sound {
+    sender: RtpSender,
+    bitrate: Mutex<Option<u64>>,
+}
+
+impl Sound {
+    fn apply(&self, bitrate: Option<u64>) -> Result<(), RtcError> {
+        let mut parameters = self.sender.parameters();
+        for encoding in &mut parameters.encodings {
+            encoding.active = bitrate.is_some();
+            encoding.max_bitrate = bitrate.or(encoding.max_bitrate);
+        }
+        self.sender.set_parameters(parameters)
+    }
+}
+
 pub struct Link {
     pub session: String,
     factory: PeerConnectionFactory,
     pub(crate) pc: PeerConnection,
     video: [Video; 2],
+    sound: Sound,
     room: Mutex<Room>,
     resized: AtomicBool,
     candidates: Arc<Mutex<Vec<String>>>,
@@ -92,6 +109,7 @@ impl Link {
         factory: &PeerConnectionFactory,
         servers: Vec<IceServer>,
         microphone: &RtcAudioTrack,
+        sound: &RtcAudioTrack,
         session: String,
         states: mpsc::UnboundedSender<LinkState>,
     ) -> Result<Self, RtcError> {
@@ -112,7 +130,7 @@ impl Link {
         let candidates: Arc<Mutex<Vec<String>>> = Arc::default();
         let found = candidates.clone();
         pc.on_ice_candidate(Some(Box::new(move |candidate| {
-            // Üç hat tek taşımada birleşir; ilk hattın adresleri hepsine yeter.
+            // Bütün hatlar tek taşımada birleşir; ilk hattın adresleri hepsine yeter.
             if candidate.sdp_mline_index() == 0 {
                 found.lock().unwrap().push(candidate.candidate());
             }
@@ -149,11 +167,16 @@ impl Link {
             Ok(video)
         };
         let video = [video(Kind::Camera)?, video(Kind::Screen)?];
+        // Mikrofona karıştırılmaz: susturma, yankı giderme ve "konuşuyor" işareti ona dokunmasın.
+        let sender = pc.add_track(MediaStreamTrack::Audio(sound.clone()), &["sound"])?;
+        let sound = Sound { sender, bitrate: Mutex::new(None) };
+        sound.apply(None)?;
         Ok(Self {
             session,
             factory: factory.clone(),
             pc,
             video,
+            sound,
             room: Mutex::default(),
             resized: AtomicBool::new(false),
             candidates,
@@ -185,21 +208,23 @@ impl Link {
     /// H.264 lisansı dağıtımı bağladığı için yalnızca VP8 konuşulur.
     fn only_our_codecs(&self) -> Result<(), String> {
         let transceivers = self.pc.transceivers();
-        if transceivers.len() != 3 {
+        if transceivers.len() != 4 {
             return Err(format!("beklenmeyen hat sayısı: {}", transceivers.len()));
         }
         let mut codecs = self.factory.get_rtp_receiver_capabilities(MediaType::Video).codecs;
         codecs.retain(|c| matches!(c.mime_type.to_ascii_lowercase().as_str(), "video/vp8" | "video/rtx"));
-        for transceiver in &transceivers[1..] {
+        for transceiver in &transceivers[1..3] {
             transceiver.set_codec_preferences(codecs.clone()).map_err(text)?;
         }
         let mut codecs = self.factory.get_rtp_receiver_capabilities(MediaType::Audio).codecs;
         codecs.retain(|c| c.mime_type.eq_ignore_ascii_case("audio/opus"));
-        transceivers[0].set_codec_preferences(codecs).map_err(text)
+        transceivers[0].set_codec_preferences(codecs.clone()).map_err(text)?;
+        transceivers[3].set_codec_preferences(codecs).map_err(text)
     }
 
     async fn publish(&self, description: SessionDescription) -> Result<String, String> {
-        let sdp = description.to_string();
+        let sdp = stereo_sound(&description.to_string());
+        let description = SessionDescription::parse(&sdp, description.sdp_type()).map_err(|e| e.to_string())?;
         self.pc.set_local_description(description).await.map_err(text)?;
         let mut gathered = self.gathered.clone();
         let _ = tokio::time::timeout(GATHER_MAX, gathered.wait_for(|done| *done)).await;
@@ -239,6 +264,17 @@ impl Link {
             *current = quality;
         }
         Ok(quality.map(|quality| (video.source.clone(), quality)))
+    }
+
+    /// Paylaşılan ekranın sesi; kapalıyken hat susar.
+    pub fn send_sound(&self, on: bool) -> Result<(), RtcError> {
+        let bitrate = on.then(|| if self.room.lock().unwrap().wide { 96_000 } else { 48_000 });
+        let mut current = self.sound.bitrate.lock().unwrap();
+        if *current != bitrate {
+            self.sound.apply(bitrate)?;
+            *current = bitrate;
+        }
+        Ok(())
     }
 
     pub async fn stats(&self) -> Vec<RtcStats> {
@@ -293,6 +329,24 @@ fn text(error: RtcError) -> String {
     error.message
 }
 
+/// Opus iki kanalı ancak karşı taraf isterse gönderir; istek yalnızca ekran sesinin hattına yazılır.
+fn stereo_sound(sdp: &str) -> String {
+    let Some((at, _)) = sdp.match_indices("\r\nm=").nth(3) else { return sdp.to_owned() };
+    let (rest, sound) = sdp.split_at(at + 2);
+    let opus = sound.lines().find_map(|line| line.strip_prefix("a=rtpmap:")?.strip_suffix(" opus/48000/2"));
+    let Some(opus) = opus else { return sdp.to_owned() };
+    let format = format!("a=fmtp:{opus} ");
+    let mut out = rest.to_owned();
+    for line in sound.lines() {
+        out.push_str(line);
+        if line.starts_with(&format) && !line.contains("stereo=1") {
+            out.push_str(";stereo=1;sprop-stereo=1");
+        }
+        out.push_str("\r\n");
+    }
+    out
+}
+
 /// Adresler tek seferde gönderildiği için ilk hattın sonuna eklenir.
 fn with_candidates(sdp: &str, candidates: &[String]) -> String {
     let second = sdp.match_indices("\r\nm=").nth(1).map_or(sdp.len(), |(at, _)| at + 2);
@@ -319,6 +373,16 @@ mod tests {
             "v=0\r\nm=audio 9 A 1\r\na=mid:0\r\na=candidate:1 1 udp 1 10.0.0.1 5 typ host\r\n\
              a=end-of-candidates\r\nm=video 9 A 2\r\na=mid:1\r\n"
         );
+    }
+
+    #[test]
+    fn only_the_screen_sound_is_stereo() {
+        let voice = "m=audio 9 A 111\r\na=rtpmap:111 opus/48000/2\r\na=fmtp:111 minptime=10\r\n";
+        let sdp = format!("v=0\r\n{voice}m=video 9 A 96\r\nm=video 9 A 96\r\n{voice}");
+        let out = stereo_sound(&sdp);
+        assert_eq!(out, format!("{};stereo=1;sprop-stereo=1\r\n", sdp.trim_end()));
+        assert_eq!(stereo_sound(&out), out);
+        assert_eq!(stereo_sound(voice), voice);
     }
 
     #[test]

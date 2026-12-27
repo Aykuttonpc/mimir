@@ -198,11 +198,16 @@ fn sanal_mikrofon_hoparlor_ve_ekran() {
         .expect("ekran listede yok")
         .id
         .clone();
-    own.share_screen(Some(screen));
+    own.share_screen(Some(screen), true);
     let (width, height, _) = until("ekran görüntüsü", SOON, || {
         seen(&other, &id, Kind::Screen)
     });
     assert_eq!((width, height), (1280, 720));
+    // Sanal mikrofonu besleyen `pacat` başka bir programdır; çaldığı ton paylaşımla gitmeli.
+    until("bilgisayarın sesi", SOON, || {
+        link(&other, &id).filter(|r| r.sound_energy > 0.001)
+    });
+    assert_eq!(own.state()["sound"], true);
 
     own.leave();
     std::thread::sleep(Duration::from_millis(500));

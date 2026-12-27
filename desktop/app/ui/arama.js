@@ -25,10 +25,19 @@ const NOTICES = {
   camera_unavailable: 'Kamera açılamadı. Bağlı olduğundan ve başka bir uygulamanın kullanmadığından emin ol.',
   screen_unavailable: 'Ekran paylaşılamadı.',
   camera_lost: 'Kameranın bağlantısı koptu.',
+  sound_unavailable: 'Ekranın paylaşılıyor ama bilgisayarının sesi alınamadı, karşıdakiler yalnızca görüntüyü alır.',
   screen_ended: 'Ekran paylaşımın bitti.',
   replaced: 'Aramaya başka bir cihazından girdin, burada kapandı.',
   ended: 'Aramadan düştün. İstersen yeniden katıl.',
 };
+
+const sharesSound = () => localStorage.getItem('arama-yayin-sesi') !== 'kapali';
+
+function soundChoice() {
+  const box = el('input', { type: 'checkbox', checked: sharesSound(), on: { change: () => localStorage.setItem('arama-yayin-sesi', box.checked ? 'acik' : 'kapali') } });
+  return el('label', { className: 'pick' }, box, el('span', {}, 'Ekranla birlikte bilgisayarın sesini de gönder',
+    el('small', { textContent: 'Müzik ve bildirimler dahil çalan her şey duyulur. Aramadakilerin kendi sesi geri gitmez.' })));
+}
 
 /** Yerinde değişen düğme: baştan çizilseydi klavye odağı her ses değişiminde kaybolurdu. */
 function toggle(click, className = '') {
@@ -138,16 +147,16 @@ class VoiceCall {
     if (this.state.screen || this.state.screenPending) return this.voice('stopShare');
     if (this.state.peers.some((p) => p.screen)) throw new Error(NOTICES.screen_busy);
     const { system, sources } = await this.voice('sources');
-    if (system) return this.voice('share');
+    if (system) return this.voice('share', { sound: sharesSound() });
     const row = ({ id, title, kind }, i, all) => {
       const alone = all.filter((s) => s.kind === 'screen').length === 1;
       const name = kind === 'screen' ? (alone ? 'Bütün ekran' : `Ekran ${i + 1}`) : title;
-      return el('button', { className: 'source', on: { click: () => { this.host.closeSheet(); this.voice('share', { source: id }); } } },
+      return el('button', { className: 'source', on: { click: () => { this.host.closeSheet(); this.voice('share', { source: id, sound: sharesSound() }); } } },
         drawn('arama', SCREEN), el('span', { textContent: name }));
     };
     const windows = sources.filter((s) => s.kind === 'window');
     this.host.sheet('Ekranını paylaş',
-      el('p', { className: 'quiet', textContent: 'Seçtiğinde görünen her şeyi aramadakiler de görür.' }),
+      el('p', { className: 'quiet', textContent: 'Seçtiğinde görünen her şeyi aramadakiler de görür.' }), soundChoice(),
       el('div', { className: 'sources' }, ...sources.filter((s) => s.kind === 'screen').map(row),
         windows.length ? el('h3', { textContent: 'Pencereler' }) : null, ...windows.map(row),
         sources.length ? null : el('p', { className: 'error', textContent: 'Paylaşılabilecek ekran bulunamadı.' })));
@@ -165,7 +174,8 @@ class VoiceCall {
     this.host.sheet('Ses ve kamera',
       field('Mikrofon', 'microphone', list.microphones, (id) => this.voice('microphone', { id })),
       field('Hoparlör', 'speaker', list.speakers, (id) => this.voice('speaker', { id })),
-      field('Kamera', 'camera', list.cameras, (device) => this.state?.camera && this.voice('camera', { on: true, device })));
+      field('Kamera', 'camera', list.cameras, (device) => this.state?.camera && this.voice('camera', { on: true, device })),
+      soundChoice());
   }
 
   update(payload) {
@@ -236,7 +246,7 @@ class VoiceCall {
     const note = this.bar.checkVisibility() ? '' : this.warning || this.sound;
     if (this.cardNote.textContent !== note) this.cardNote.textContent = note;
     this.sharing.hidden = !on?.screen;
-    this.sharingText.textContent = on?.screen ? `Ekranını paylaşıyorsun: ${this.active.title}` : '';
+    this.sharingText.textContent = on?.screen ? `${on.sound ? 'Ekranını ve bilgisayarın sesini' : 'Ekranını'} paylaşıyorsun: ${this.active.title}` : '';
     this.here = Boolean(here && on);
     this.#tiles(this.here ? on : null);
     this.look();

@@ -37,11 +37,12 @@ private final class LinkEvents: NSObject, RTCPeerConnectionDelegate {
     func peerConnection(_ peerConnection: RTCPeerConnection, didOpen dataChannel: RTCDataChannel) {}
 }
 
-/// Tek kişiyle bağlantı. Hatlar hep aynı sıradadır: ses, kamera, ekran; aç kapa yalnızca kanalı değiştirir.
+/// Tek kişiyle bağlantı. Hatlar hep aynı sıradadır: ses, kamera, ekran, ekranın sesi; aç kapa yalnızca kanalı değiştirir.
 @MainActor
 final class GroupLink: MediaLink {
     // Aynı akıştaki ses, geciken görüntüyü bekler; hat sırasıyla ayrı akışlar sesi serbest bırakır.
-    private static let streams = ["voice", "camera", "screen"]
+    private static let streams = ["voice", "camera", "screen", "sound"]
+    private static let kinds: [RTCRtpMediaType] = [.audio, .video, .video, .audio]
     private static let camera = 1, screen = 2
     private static let none = RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil)
 
@@ -73,11 +74,11 @@ final class GroupLink: MediaLink {
 
     func offer() async throws -> String {
         let pc = try await open()
-        for kind in 0..<3 {
+        for (kind, media) in Self.kinds.enumerated() {
             let line = RTCRtpTransceiverInit()
             line.direction = .sendRecv
             line.streamIds = [Self.streams[kind]]
-            let added = kind == 0 ? pc.addTransceiver(with: microphone, init: line) : pc.addTransceiver(of: .video, init: line)
+            let added = kind == 0 ? pc.addTransceiver(with: microphone, init: line) : pc.addTransceiver(of: media, init: line)
             guard added != nil else { throw LinkError.failed }
         }
         try restrict(pc)
@@ -88,7 +89,7 @@ final class GroupLink: MediaLink {
         let pc = try await open()
         try await apply { pc.setRemoteDescription(RTCSessionDescription(type: .offer, sdp: sdp), completionHandler: $0) }
         let lines = pc.transceivers
-        guard lines.map(\.mediaType) == [.audio, .video, .video] else { throw LinkError.badDescription }
+        guard lines.map(\.mediaType) == Self.kinds else { throw LinkError.badDescription }
         for (kind, line) in lines.enumerated() {
             var failure: NSError?
             line.setDirection(.sendRecv, error: &failure)
@@ -109,14 +110,18 @@ final class GroupLink: MediaLink {
     }
 
     func send(_ plan: SendPlan) {
-        guard let pc, !closed, pc.transceivers.count == 3 else { return }
+        guard let pc, !closed, pc.transceivers.count == Self.kinds.count else { return }
         send(pc, Self.camera, cameraTrack(), plan.camera, .maintainFramerate)
         send(pc, Self.screen, screenTrack(), plan.screen, .maintainResolution)
     }
 
     func setDeaf(_ deaf: Bool) {
         self.deaf = deaf
-        pc?.transceivers.first?.receiver.track?.isEnabled = !deaf
+        if let pc { hear(pc) }
+    }
+
+    private func hear(_ pc: RTCPeerConnection) {
+        for line in pc.transceivers where line.mediaType == .audio { line.receiver.track?.isEnabled = !deaf }
     }
 
     func level() async -> Double {
@@ -191,8 +196,8 @@ final class GroupLink: MediaLink {
 
     private func receive(_ pc: RTCPeerConnection) {
         let lines = pc.transceivers
-        guard lines.count == 3 else { return }
-        lines[0].receiver.track?.isEnabled = !deaf
+        guard lines.count == Self.kinds.count else { return }
+        hear(pc)
         video = LinkVideo(camera: lines[Self.camera].receiver.track as? RTCVideoTrack,
                           screen: lines[Self.screen].receiver.track as? RTCVideoTrack)
     }

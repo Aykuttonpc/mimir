@@ -208,6 +208,18 @@
       ]
     },
     {
+      "ad": "Paylaşılan ekranla ses gönderme",
+      "yok": [
+        "android",
+        "iphone"
+      ],
+      "tur": "eksik",
+      "neden": "Telefonlar gelen yayın sesini çalar; kendi ekranlarının sesini henüz göndermez.",
+      "neler": [
+        "ekran:Ekranın sesini gönderme"
+      ]
+    },
+    {
       "ad": "Kapalıyken bildirim",
       "yok": [
         "bilgisayar"
@@ -365,6 +377,9 @@
     },
     "Listede süren arama": {
       "bilgisayar": "desktop/app/ui/app.js::kişi aramada"
+    },
+    "Ekranın sesini gönderme": {
+      "bilgisayar": "desktop/app/ui/arama.js::bilgisayarın sesini de gönder"
     }
   }
 }

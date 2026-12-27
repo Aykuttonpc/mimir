@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-const VERSION: u64 = 2;
+const VERSION: u64 = 3;
 /// Sunucu bu sınırı uygular; istemci yine de sahte katılımcı yığılmasına izin vermez.
 const MAX_OTHERS: usize = 7;
 /// Zarf base64 ile üçte bir büyür; sunucu 64.000 karakterden uzununu almaz.
@@ -737,7 +737,7 @@ impl Core {
         }
         if body["v"].as_u64() != Some(VERSION) {
             if let Some(peer) = self.peers.get_mut(&session) {
-                peer.outdated = body["v"].is_null();
+                peer.outdated = body["v"].as_u64().unwrap_or(0) < VERSION;
             }
             return;
         }
@@ -995,7 +995,7 @@ impl Peer {
 }
 
 /// Ses ve görüntü yalnızca parmak izi doğrulanan DTLS üzerinden akabilir ve hat sırası sabittir:
-/// mikrofon, kamera, ekran. Başka her biçim reddedilir.
+/// mikrofon, kamera, ekran, ekranın sesi. Başka her biçim reddedilir.
 fn sdp_is_sound(sdp: &str) -> bool {
     if sdp.len() > MAX_SDP {
         return false;
@@ -1022,7 +1022,7 @@ fn sdp_is_sound(sdp: &str) -> bool {
             }
         }
     }
-    lines.iter().map(|(kind, _)| *kind).eq(["audio", "video", "video"])
+    lines.iter().map(|(kind, _)| *kind).eq(["audio", "video", "video", "audio"])
         && lines.iter().all(|(_, print)| *print || session_print)
 }
 

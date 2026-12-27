@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use common::{link, near, peers, seen, session, until, Synthetic};
 use mimir_call::server::{participants, BeatReply, Server};
-use mimir_call::{Engine, Kind};
+use mimir_call::{Engine, Kind, LinkReport};
 use mimir_client::background::Update;
 use mimir_client::{Error, Result};
 use mimir_crypto::call::{Participant, SendOutcome, Showing};
@@ -147,7 +147,15 @@ fn connected(engine: &Engine, count: usize) -> Option<()> {
 
 /// Ölçülen ses enerjisi büyüyorsa ses gerçekten çözülüp çalınıyordur.
 fn hears(engine: &Engine, from: &str, for_: Duration) -> f64 {
-    let energy = || link(engine, from).map_or(0.0, |r| r.audio_energy);
+    grows(engine, from, for_, |r| r.audio_energy)
+}
+
+fn hears_screen(engine: &Engine, from: &str, for_: Duration) -> f64 {
+    grows(engine, from, for_, |r| r.sound_energy)
+}
+
+fn grows(engine: &Engine, from: &str, for_: Duration, energy: fn(LinkReport) -> f64) -> f64 {
+    let energy = || link(engine, from).map_or(0.0, energy);
     let before = energy();
     std::thread::sleep(for_);
     energy() - before
@@ -179,7 +187,7 @@ fn ses_kamera_ve_ekran_iki_kisi_arasinda_gider() {
     assert_eq!((w * 9, h > 0), (h * 16, true), "oran bozuldu: {w}x{h}");
     assert!(seen(&a.engine, mimir_call::SELF, Kind::Camera).is_some(), "kendi önizlemesi yok");
 
-    b.engine.share_screen(None);
+    b.engine.share_screen(None, true);
     let (_, _, shade) = until("b'nin ekranı a'da", SOON, || seen(&a.engine, &sb, Kind::Screen));
     assert!(near(shade, 180));
 
@@ -194,7 +202,7 @@ fn ses_kamera_ve_ekran_iki_kisi_arasinda_gider() {
     a.devices.shade.store(100, Ordering::Release);
     b.devices.shade.store(220, Ordering::Release);
     a.engine.set_camera(true, None);
-    b.engine.share_screen(None);
+    b.engine.share_screen(None, true);
     let (_, _, shade) = until("kamera yeniden açıldı", SOON, || seen(&b.engine, &sa, Kind::Camera));
     assert!(near(shade, 100), "eski kamera karesi: {shade}");
     let (_, _, shade) = until("ekran yeniden açıldı", SOON, || seen(&a.engine, &sb, Kind::Screen));
@@ -328,9 +336,9 @@ fn besinci_kamera_ve_ikinci_ekran_geri_cevrilir_sokulen_kamera_kapanir() {
     until("dolu uyarısı", SOON, || (people[4].engine.state()["notice"]["code"] == "camera_full").then_some(()));
     assert_eq!(people[4].devices.cameras.load(Ordering::Acquire), 0, "yer yokken kamera açıldı");
 
-    people[0].engine.share_screen(None);
+    people[0].engine.share_screen(None, true);
     until("ekran", SOON, || (people[0].engine.state()["screen"] == true).then_some(()));
-    people[1].engine.share_screen(None);
+    people[1].engine.share_screen(None, true);
     until("meşgul uyarısı", SOON, || (people[1].engine.state()["notice"]["code"] == "screen_busy").then_some(()));
     assert_eq!(people[1].devices.screens.load(Ordering::Acquire), 0);
 
@@ -352,4 +360,53 @@ fn ses_aygiti_yoksa_nedeni_soylenir_goruntu_yine_gider() {
     a.engine.set_camera(true, None);
     let id = session(&a.engine);
     until("görüntü", SOON, || seen(&b.engine, &id, Kind::Camera));
+}
+
+#[test]
+fn ekranin_sesi_yalnizca_paylasim_surerken_gider() {
+    let hall = Arc::new(Hall::default());
+    let (a, b) = (person(&hall, "a", Synthetic::new(60)), person(&hall, "b", Synthetic::new(180)));
+    a.join();
+    b.join();
+    until("bağlantı", SOON, || connected(&a.engine, 1).and(connected(&b.engine, 1)));
+    let (sa, sb) = (session(&a.engine), session(&b.engine));
+    b.engine.set_muted(true);
+    until("susturma duyuruldu", SOON, || peers(&a.engine)[0]["muted"].as_bool().filter(|m| *m));
+    assert_eq!(b.engine.state()["sound"], false);
+    assert!(hears_screen(&a.engine, &sb, Duration::from_secs(1)) < 0.0001, "paylaşmadan ses gidiyor");
+
+    b.engine.share_screen(None, true);
+    until("ekranın sesi a'da", SOON, || (hears_screen(&a.engine, &sb, Duration::from_millis(300)) > 0.001).then_some(()));
+    assert_eq!(b.engine.state()["sound"], true);
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(hears(&a.engine, &sb, Duration::from_secs(1)) < 0.0001, "ekranın sesi mikrofon hattına karıştı");
+    assert_eq!(peers(&a.engine)[0]["speaking"], false, "ekranın sesi konuşma sayıldı");
+    assert!(hears_screen(&b.engine, &sa, Duration::from_millis(500)) < 0.0001);
+
+    // Ses istenmeden yeniden paylaşılınca görüntü sürer, ses kesilir.
+    b.engine.share_screen(None, false);
+    until("ses kaynağı kapandı", SOON, || (b.devices.sounds.load(Ordering::Acquire) == 0).then_some(()));
+    until("ses kesildi", SOON, || (hears_screen(&a.engine, &sb, Duration::from_millis(500)) < 0.0001).then_some(()));
+    assert!(seen(&a.engine, &sb, Kind::Screen).is_some());
+    assert_eq!(b.engine.state()["sound"], false);
+
+    b.engine.share_screen(None, true);
+    until("ses geri geldi", SOON, || (hears_screen(&a.engine, &sb, Duration::from_millis(300)) > 0.001).then_some(()));
+    b.engine.stop_screen();
+    until("ses de kapandı", SOON, || (b.devices.sounds.load(Ordering::Acquire) == 0).then_some(()));
+}
+
+#[test]
+fn bilgisayarin_sesi_alinamazsa_goruntu_yine_gider() {
+    let hall = Arc::new(Hall::default());
+    let quiet = Synthetic { soundless: true, ..Synthetic::new(180) };
+    let (a, b) = (person(&hall, "a", Synthetic::new(60)), person(&hall, "b", quiet));
+    a.join();
+    b.join();
+    until("bağlantı", SOON, || connected(&a.engine, 1));
+    b.engine.share_screen(None, true);
+    let sb = session(&b.engine);
+    until("b'nin ekranı a'da", SOON, || seen(&a.engine, &sb, Kind::Screen));
+    until("nedeni söylendi", SOON, || (b.engine.state()["notice"]["code"] == "sound_unavailable").then_some(()));
+    assert_eq!(b.engine.state()["sound"], false);
 }

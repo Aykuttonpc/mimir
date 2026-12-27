@@ -16,7 +16,7 @@ class GroupCallWireTest {
         .put("fromSessionId", "S-ALI").put("toSessionId", "S-BEN")
 
     private fun body(from: String = "s-ali", to: String = "s-ben", type: String = "offer") =
-        GroupCallWire.wrap(from, to, """{"type":"$type","v":2}""")
+        GroupCallWire.wrap(from, to, """{"type":"$type","v":3}""")
 
     private fun unwrap(kind: ItemKind = ItemKind.CALL_OFFER, conversation: String = "sohbet", body: String = body()) =
         GroupCallWire.unwrap(event, kind, conversation, body)
