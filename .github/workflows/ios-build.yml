@@ -56,6 +56,8 @@ jobs:
         run: |
           set -o pipefail
           id=$(xcrun simctl list devices available -j | jq -r '[.devices[][]|select(.name|startswith("iPhone"))][-1].udid')
+          mkdir -p ekranlar
+          export TEST_RUNNER_EKRAN_KLASORU="$PWD/ekranlar"
           xcodebuild test \
             -project Mimir.xcodeproj \
             -scheme Mimir \
@@ -97,6 +99,8 @@ jobs:
         if: always()
         with:
           name: ios-ekran
-          path: ios/ekran.png
+          path: |
+            ios/ekran.png
+            ios/ekranlar
           retention-days: 7
           if-no-files-found: ignore

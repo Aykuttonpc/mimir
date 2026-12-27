@@ -6,6 +6,8 @@ struct MimirApp: App {
     @StateObject private var session = Session()
     @AppStorage(Appearance.key) private var appearance = Appearance.system
 
+    init() { Theme.styleBars() }
+
     var body: some Scene {
         WindowGroup {
             RootView()

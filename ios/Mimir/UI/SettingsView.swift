@@ -12,7 +12,7 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            MimirList {
                 if let me = session.me {
                     Section {
                         ProfileHeader(name: me.username)
@@ -44,12 +44,12 @@ struct SettingsView: View {
                     if let devices {
                         ForEach(devices) { device in row(device) }
                     } else {
-                        Text("Bağlantı yok, cihazlar gösterilemiyor.").foregroundStyle(.secondary)
+                        Text("Bağlantı yok, cihazlar gösterilemiyor.").foregroundStyle(Theme.quiet)
                     }
                     ErrorText(message: error)
                 }
                 Section {
-                    Button("Çıkış yap", role: .destructive) { asksLogout = true }
+                    Button("Çıkış yap", role: .destructive) { asksLogout = true }.foregroundStyle(Theme.error)
                 }
             }
             .navigationTitle("Ayarlar")
@@ -79,7 +79,7 @@ struct SettingsView: View {
                 Toggle("Son görülme ve çevrimiçi", isOn: shares(\.shareLastSeen, "shareLastSeen"))
                 Toggle("Okundu bilgisi", isOn: shares(\.shareReadReceipts, "shareReadReceipts"))
             } else {
-                Text("Bağlantı yok, ayarlar gösterilemiyor.").foregroundStyle(.secondary)
+                Text("Bağlantı yok, ayarlar gösterilemiyor.").foregroundStyle(Theme.quiet)
             }
         } header: {
             Text("Gizlilik")
@@ -110,7 +110,7 @@ struct SettingsView: View {
             Text(device.label)
             Text(device.thisDevice ? "Bu iPhone" : device.trusted ? "Onaylı" : "Onayını bekliyor")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.quiet)
             if !device.thisDevice {
                 HStack {
                     if !device.trusted {
@@ -119,7 +119,7 @@ struct SettingsView: View {
                         Button("Kaldır", role: .destructive) { removing = device }
                     }
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(OutlineButton())
             }
         }
     }

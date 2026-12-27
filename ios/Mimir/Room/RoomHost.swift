@@ -244,6 +244,7 @@ struct RoomView: View {
         RoomPage(target: target)
             .id(target)
             .ignoresSafeArea(.container, edges: .bottom)
+            .background(Theme.bg.ignoresSafeArea())
             .navigationTitle(target.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .tabBar)

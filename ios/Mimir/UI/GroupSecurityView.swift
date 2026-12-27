@@ -18,12 +18,12 @@ struct GroupSecurityView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            MimirList {
                 ErrorText(message: error)
                 if let view {
                     Section {
                         Label(view.text, systemImage: view.isSafe ? "lock.fill" : "lock.open")
-                            .foregroundStyle(view.isSafe ? Color.green : Color.primary)
+                            .foregroundStyle(view.isSafe ? Theme.ok : Theme.text)
                     }
                     Section(view.encrypted ? "Mesajları okuyabilenler" : "Üyeler") {
                         ForEach(view.members) { member in row(member, in: view) }
@@ -59,11 +59,11 @@ struct GroupSecurityView: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(member.userId == session.me?.id ? "\(member.username) (sen)" : member.username)
-                Text(note(member, in: view)).font(.caption).foregroundStyle(.secondary)
+                Text(note(member, in: view)).font(.caption).foregroundStyle(Theme.quiet)
             }
             Spacer()
             if member.needsApproval {
-                Button("İncele") { approving = member }.buttonStyle(.bordered)
+                Button("İncele") { approving = member }.buttonStyle(OutlineButton())
             }
         }
     }
@@ -94,6 +94,7 @@ struct GroupSecurityView: View {
             }
             if view.canReset {
                 Button("Şifrelemeyi baştan kur", role: .destructive) { asksReset = true }
+                    .foregroundStyle(Theme.error)
                     .confirmationDialog("Grup yeni bir anahtarla kurulur. İçinde olacaklar: \(names(view)). Yalnızca mesajlar açılmıyorsa gerekir; henüz okunmamış mesajlar açılamayabilir.",
                                         isPresented: $asksReset, titleVisibility: .visible) {
                         Button("Baştan kur", role: .destructive) { decide("resetGroup") }

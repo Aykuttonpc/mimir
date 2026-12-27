@@ -22,7 +22,7 @@ struct FriendsView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            MimirList {
                 ErrorText(message: error)
 
                 Section("Arkadaş ekle") {
@@ -50,9 +50,9 @@ struct FriendsView: View {
                                 Text(request.otherUsername)
                                 Spacer()
                                 Button("Kabul") { Task { await respond(request, accept: true) } }
-                                    .buttonStyle(.borderedProminent)
+                                    .buttonStyle(PrimaryButton(wide: false))
                                 Button("Reddet") { Task { await respond(request, accept: false) } }
-                                    .buttonStyle(.bordered)
+                                    .buttonStyle(OutlineButton())
                             }
                         }
                     }
@@ -67,7 +67,7 @@ struct FriendsView: View {
 
                 Section("Arkadaşlar") {
                     if friends.isEmpty {
-                        Text("Henüz arkadaş yok").foregroundStyle(.secondary)
+                        Text("Henüz arkadaş yok").foregroundStyle(Theme.quiet)
                     }
                     ForEach(friends) { friend in
                         Button {
@@ -77,19 +77,20 @@ struct FriendsView: View {
                                 AvatarView(name: friend.username)
                                     .overlay(alignment: .bottomTrailing) {
                                         Circle()
-                                            .fill(friend.isOnline ? Color.green : Color.gray)
-                                            .frame(width: 11, height: 11)
+                                            .fill(friend.isOnline ? Theme.ok : Theme.edge)
+                                            .strokeBorder(Theme.raised, lineWidth: 2)
+                                            .frame(width: 13, height: 13)
                                     }
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(friend.username).foregroundStyle(.primary)
+                                    Text(friend.username).font(.body.weight(.semibold)).foregroundStyle(Theme.text)
                                     if let presence = friend.presence {
-                                        Text(presence).font(.caption).foregroundStyle(.secondary)
+                                        Text(presence).font(.caption).foregroundStyle(Theme.quiet)
                                     }
                                 }
                             }
                         }
                         .swipeActions {
-                            Button("Çıkar") { leaving = friend }.tint(.red)
+                            Button("Çıkar") { leaving = friend }.tint(Theme.error)
                         }
                     }
                 }

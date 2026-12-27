@@ -15,21 +15,21 @@ struct AdminView: View {
     @State private var rejecting: PendingUser?
 
     var body: some View {
-        List {
+        MimirList {
             ErrorText(message: error)
             Section("Onay bekleyenler (\(pending.count))") {
                 if pending.isEmpty {
-                    Text("Bekleyen kullanıcı yok.").foregroundStyle(.secondary)
+                    Text("Bekleyen kullanıcı yok.").foregroundStyle(Theme.quiet)
                 }
                 ForEach(pending) { user in
                     VStack(alignment: .leading, spacing: 6) {
                         Text(user.username)
-                        Text(user.email).font(.caption).foregroundStyle(.secondary)
+                        Text(user.email).font(.caption).foregroundStyle(Theme.quiet)
                         HStack {
                             Button("Onayla") { perform("decideUser", ["userId": user.id, "approve": true]) }
                             Button("Reddet", role: .destructive) { rejecting = user }
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(OutlineButton())
                     }
                 }
             }
@@ -53,12 +53,13 @@ struct AdminView: View {
                     HStack {
                         VStack(alignment: .leading) {
                             Text(invitation.note ?? "Notsuz davet")
-                            Text(status(invitation)).font(.caption).foregroundStyle(.secondary)
+                            Text(status(invitation)).font(.caption).foregroundStyle(Theme.quiet)
                         }
                         Spacer()
                         if invitation.status == "Active" {
                             Button("İptal et", role: .destructive) { perform("revokeInvitation", ["id": invitation.id]) }
                                 .buttonStyle(.borderless)
+                                .foregroundStyle(Theme.error)
                         }
                     }
                 }

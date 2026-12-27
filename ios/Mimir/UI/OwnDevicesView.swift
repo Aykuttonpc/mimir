@@ -16,7 +16,7 @@ struct OwnDevicesView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            MimirList {
                 ErrorText(message: error)
                 if devices == nil {
                     if error == nil { ProgressView() }
@@ -31,7 +31,7 @@ struct OwnDevicesView: View {
                     ForEach(waiting) { device in section(device) }
                     Text("Öbür cihazında kod görünmüyorsa oradaki Mimir'i güncelle. Tanımadığın cihazı kaldır ve parolanı değiştir.")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.quiet)
                 }
             }
             .disabled(isBusy)
@@ -59,6 +59,7 @@ struct OwnDevicesView: View {
             }
             .disabled(device.code == nil)
             Button("Bu cihaz benim değil, kaldır", role: .destructive) { removing = device }
+                .foregroundStyle(Theme.error)
         }
     }
 
@@ -105,11 +106,12 @@ struct OwnDeviceBar: View {
             Text("Hesabında onayını bekleyen bir cihaz var. O cihaz senin mesajlarını şimdilik alamıyor.")
                 .font(.footnote)
             Spacer()
-            Button("İncele", action: review).buttonStyle(.bordered)
+            Button("İncele", action: review).buttonStyle(OutlineButton())
         }
         .padding(.horizontal)
         .padding(.vertical, 8)
-        .background(.bar)
+        .foregroundStyle(Theme.warnText)
+        .background(Theme.warnBg)
     }
 }
 

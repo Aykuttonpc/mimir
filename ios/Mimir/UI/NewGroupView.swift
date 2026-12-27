@@ -16,7 +16,7 @@ struct NewGroupView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            MimirList {
                 ErrorText(message: error)
                 Section {
                     TextField("Grup adı", text: $name)
@@ -25,15 +25,15 @@ struct NewGroupView: View {
                     Text("Pomodoro grubunda hep açık çalışma odası, ortak sayaç ve haftalık yarış olur. Sonradan değiştirilemez.")
                 }
                 Section {
-                    if friends.isEmpty { Text("Önce arkadaş ekle").foregroundStyle(.secondary) }
+                    if friends.isEmpty { Text("Önce arkadaş ekle").foregroundStyle(Theme.quiet) }
                     ForEach(friends) { friend in
                         Button {
                             if chosen.remove(friend.userId) == nil { chosen.insert(friend.userId) }
                         } label: {
                             HStack {
-                                Text(friend.username).foregroundStyle(.primary)
+                                Text(friend.username).foregroundStyle(Theme.text)
                                 Spacer()
-                                if chosen.contains(friend.userId) { Image(systemName: "checkmark") }
+                                if chosen.contains(friend.userId) { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
                             }
                         }
                     }

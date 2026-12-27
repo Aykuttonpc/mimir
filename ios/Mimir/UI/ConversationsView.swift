@@ -21,16 +21,23 @@ struct ConversationsView: View {
     var body: some View {
         NavigationStack(path: $path) {
             List {
-                ErrorText(message: error ?? session.offline)
-                ForEach(matching) { conversation in
-                    NavigationLink(value: conversation) {
-                        ConversationRow(conversation: conversation, calling: calls.participants(conversation.id).count)
+                Group {
+                    ErrorText(message: error ?? session.offline)
+                    ForEach(matching) { conversation in
+                        NavigationLink(value: conversation) {
+                            ConversationRow(conversation: conversation, calling: calls.participants(conversation.id).count)
+                        }
                     }
                 }
+                .listRowBackground(Theme.bg)
+                .listRowSeparator(.hidden)
             }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(Theme.bg.ignoresSafeArea())
             .overlay {
                 if loaded && conversations.isEmpty && error == nil {
-                    Text("Henüz sohbet yok").foregroundStyle(.secondary)
+                    EmptyWell(text: "Henüz sohbet yok")
                 } else if !conversations.isEmpty && matching.isEmpty {
                     ContentUnavailableView.search(text: wanted)
                 }
@@ -70,7 +77,7 @@ struct ConversationsView: View {
     }
 }
 
-private struct ConversationRow: View {
+struct ConversationRow: View {
     let conversation: Conversation
     /// Süren aramadaki kişi sayısı
     let calling: Int
@@ -83,30 +90,30 @@ private struct ConversationRow: View {
                 AvatarView(name: conversation.title, group: !conversation.direct)
             }
             VStack(alignment: .leading, spacing: 4) {
-                Text(conversation.title).font(.headline)
+                Text(conversation.title).font(.body.weight(.semibold)).foregroundStyle(Theme.text).lineLimit(1)
                 if calling > 0 {
                     Label("\(calling) kişi aramada", systemImage: "phone.fill")
                         .font(.subheadline)
-                        .foregroundStyle(.green)
+                        .foregroundStyle(Theme.ok)
                 } else if let last = conversation.lastText {
                     Text(last)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.quiet)
                         .lineLimit(1)
                 }
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 4) {
                 Text(Timestamp.short(conversation.lastAtMs))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(Theme.quiet)
                 if conversation.unread > 0 {
                     Text("\(conversation.unread)")
-                        .font(.caption2.bold())
+                        .font(.caption.bold().monospacedDigit())
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3)
-                        .background(Color.accentColor, in: Capsule())
-                        .foregroundStyle(.white)
+                        .background(Theme.accent, in: Capsule())
+                        .foregroundStyle(Theme.onAccent)
                 }
             }
         }

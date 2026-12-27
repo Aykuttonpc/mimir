@@ -10,7 +10,7 @@ struct FriendCodeView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            MimirList {
                 Section {
                     Button("QR göster", systemImage: "qrcode") { create(faceToFace: true) }
                     Button("Bağlantı oluştur", systemImage: "link") { create(faceToFace: false) }
