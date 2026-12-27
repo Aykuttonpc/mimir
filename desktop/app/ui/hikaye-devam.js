@@ -364,6 +364,149 @@ function field(stage, part, names) {
   return ground;
 }
 
+const rehineler = {
+  models: ['hikaye-asgard', 'hikaye-savasci', 'hikaye-odin', 'hikaye-hoenir', 'hikaye-mimir', 'hikaye-norn'],
+  build(stage, parts) {
+    // Yıkılan surun önü
+    stage.place([0, 1]);
+    Object.assign(stage.view, { fov: 42, rise: 0.09 });
+    const war = openNight(stage, { sea: null, fog: [9, 30], power: 1.5, moon: V(0.5, 0.3, -1), tall: 9 });
+    shadows(stage, war.light, 7, [-5, 7, 5]);
+    field(stage, parts.asgard, ['yikik']);
+    const fires = [[-3.4, 0.35, -2.9], [3.7, 0.3, -2.2], [0.9, 0.3, 4.9]].map((at) => flame(stage.scene, at, 1.7, 9));
+    const embers = moteCloud(80, 5, 4, 0xff9a4a), dust = lampAt(stage.scene, 0xffc090, 5, 9, [0, 3.4, 1]);
+    const soldier = (i, side) => {
+      const figure = statue(parts.savasci, side < 0 ? { rim: 0x9cc4ff, tone: 1.05 } : { rim: 0xc8e08a, tone: 1.35 });
+      const x = (i - 1.5) * 1.25 + Math.sin(i * 5 + side) * 0.22, z = side < 0 ? -1.7 + Math.cos(i * 3) * 0.3 : 3.0 + Math.sin(i * 4) * 0.35;
+      stand(stage, figure, x, z, [x, -z * 9]);
+      stage.solids.push(body(figure, 0.45));
+      return { figure, i, side, x, z };
+    };
+    const ranks = [-1, 1].flatMap((side) => [0, 1, 2, 3].map((i) => soldier(i, side)));
+    const lord = statue(parts.odin, ODIN), spear = new THREE.Group(), shaft = solid(parts.odin.mizrak, carved(parts.odin.mizrak));
+    stand(stage, lord, 0.1, -3.1, [0.1, 9]);
+    stage.solids.push(body(lord), { at: [0, 0, -4.6], r: 1.2, tall: 1 });
+    shaft.position.sub(V(...parts.odin.mizrak.at));
+    spear.add(shaft);
+    const tail = glow(Array.from({ length: 30 }, (_, i) => [0, -i * 0.07, 0]), GOLD, 0.22);
+    spear.add(tail);
+    embers.renderOrder = tail.renderOrder = 2;
+    stage.scene.add(spear, embers);
+    const arc = curve([[-0.3, 2.2, -2.7], [-0.1, 4.0, 0.2], [0.1, 4.1, 3.4], [0.3, 1.0, 7.4]]), up = V(0, 1, 0);
+
+    // Vanirlerin meclisi
+    stage.place([2, 3, 4, 5]);
+    Object.assign(stage.view, { fov: 40, rise: 0.09 });
+    const { scene } = stage, night = openNight(stage, { sea: null, fog: [10, 30], power: 1.2 });
+    shadows(stage, night.light, 5.5, [-4, 7, 4]);
+    field(stage, parts.asgard, ['meclis']);
+    const hearth = flame(scene, [0, 0.42, 0], 2.2, 13), sparks = moteCloud(50, 0.6, 3.2, 0xffa050), seat = lampAt(scene, 0xffd9a0, 3, 6, [1.3, 2.6, -1]), front = lampAt(scene, 0xffd0a8, 3, 8, [1.5, 2.8, 4.2]);
+    sparks.renderOrder = 2;
+    scene.add(sparks);
+    const hoenir = statue(parts.hoenir, { eyes: 0x9fd0ff }), mimir = statue(parts.mimir);
+    hoenir.size = 1.08;
+    mimir.find('boynuz').visible = false;
+    const folk = [[-2.2, 0.7], [-1.95, -0.75], [2.0, -0.85], [2.3, 0.65]].map(([x, z], i) => {
+      const lady = i === 1, figure = lady ? statue(parts.norn, { rim: 0xd8e08a, tone: 1.1, eyes: 0xb8e08a }) : statue(parts.savasci, { rim: 0xc8e08a, tone: 1.4, eyes: 0xb8e08a });
+      for (const name of ['mizrak', 'migfer', 'kalkan', 'kepce']) if (figure.find(name)) figure.find(name).visible = false;
+      if (lady) figure.size = 0.98;
+      stand(stage, figure, x, z, [0, 0.6]);
+      const own = body(figure, 0.42);
+      stage.solids.push(own);
+      return { figure, x, z, i };
+    });
+    // Njörd ile Freyr karşı yöne çıkar.
+    const leaving = [[-1.15, 1.9], [-1.9, 1.7]].map((from, i) => {
+      const figure = statue(parts.savasci, { rim: 0xffe0a0, tone: 1.6 });
+      for (const name of ['mizrak', 'migfer', 'kalkan']) figure.find(name).visible = false;
+      stand(stage, figure, ...from, [0, 9]);
+      return { figure, marks: [[2, 0, 1, from, [0.4, 5]], [2, 3 + i, 12, [-1.6 - i * 0.8, 9.5], [-2, 14]]] };
+    });
+    stand(stage, hoenir, 0.7, 6.4, [0, 0]);
+    stand(stage, mimir, 1.6, 7.0, [0, 0]);
+    const chief = body(hoenir, 0.5), sage = body(mimir, 0.5);
+    stage.solids.push(chief, sage, { at: [0, 0, 0], r: 0.7, tall: 0.4 }, { at: [0, 0.4, -3.1], r: 0.8, tall: 1.2 });
+    const ways = {
+      hoenir: [[2, 0, 1, [0.7, 6.4], [0.3, 0]], [2, 0.5, 9, [0.75, 1.55], [0, -2]], [3, 0, 5, [0.05, -2.3], [0, 4]]],
+      mimir: [[2, 0, 1, [1.6, 7.0], [0.5, 0]], [2, 1.3, 9, [1.5, 2.0], [0, -2]], [3, 0.6, 5.4, [-0.95, -1.95], [0.4, 3]], [4, 0, 6, [-2.9, 4.6], [-6, 9]], [5, 0, 5.5, [0, 1.5], [0, -3]]],
+    };
+    const meet = [2, 3, 4, 5];
+    return {
+      limits: { near: 1.3, far: 9.5, low: -0.03, high: 1.15 },
+      spots: {
+        hoenir: { at: [0, 1.6, 0.1], on: hoenir.node, far: 2.5, up: 0.06, steps: meet },
+        mimir: { at: [0, 1.5, 0.1], on: mimir.node, far: 2.4, up: 0.08, steps: meet },
+        kalkan: { at: [2.4, 0.42, 2.4 - 4.8], far: 2.8, up: 0.3, steps: [0, 1] },
+      },
+      shots: [
+        [[0.1, 1.5, -2.4, 0.5, 0.06, 5.2], [0, 2.0, 0.8, 1.2, 0.12, 8.8]],
+        [[-0.6, 0.9, 0.6, 0.35, 0.2, 7.6], [0.2, 1.2, -1.6, -0.62, 0.24, 6.6]],
+        [[0.6, 1.2, 3.4, 3.35, 0.14, 4.4], [0.9, 1.4, 1.9, 3.4, 0.05, 3.3]],
+        [[0, 1.4, -1.4, 0.75, 0.14, 5.4], [-0.35, 1.5, -2.1, 0.25, 0.05, 3.3]],
+        [[0, 1.6, -2.2, -0.3, 0.05, 3.0], [-0.4, 1.1, 0.2, 0.55, 0.2, 7.2]],
+        [[0, 1.1, 0.4, 2.75, 0.2, 5.6], [0, 1.35, 1.4, 3.5, 0.06, 3.5]],
+      ],
+      pose(since, now, story) {
+        if (story.step < 2) {
+          const t = since(0), tired = ease(since(1), -0.5, 2.5), throwing = ease(t, 2.2, 3.4) * (1 - ease(t, 3.8, 5)), wind = ease(t, 0.8, 2.1) * (1 - ease(t, 2.3, 2.9)), fly = Math.min(1, Math.max(0, (t - 3.0) / 4.2));
+          war.pose(now, 0.15);
+          fires.forEach((fire, i) => fire(now + i * 2, 0.6 + 0.4 * tired));
+          embers.material.uniforms.time.value = now * 1.6;
+          dust.intensity = 5;
+          lord.right.rotation.set(-1.5 * throwing + 0.5 * wind, 0, 0);
+          lord.node.rotation.x = 0.1 * throwing - 0.06 * wind;
+          lord.head.rotation.set(0.25 * tired, 0.1 * Math.sin(now * 0.4), 0);
+          lord.find('mizrak').visible = fly <= 0;
+          lord.breathe(now, 1, GIVEN);
+          spear.visible = fly > 0 && tired < 0.5;
+          arc.getPointAt(fly, spear.position);
+          spear.quaternion.setFromUnitVectors(up, arc.getTangentAt(fly));
+          tail.material.uniforms.power.value = 0.8 * (1 - ease(fly, 0.9, 1));
+          for (const { figure, i, side, x, z } of ranks) {
+            // Savaşın sonunda saflar açılmış, omuzlar düşmüştür.
+            const drop = tired * (0.7 + 0.3 * Math.sin(i * 7 + side)), watch = side > 0 ? ease(fly, 0.3, 0.6) * (1 - ease(fly, 0.9, 1)) : 0;
+            const nx = x + tired * Math.sin(i * 3.3 + side) * 0.5, nz = z + tired * side * 0.5;
+            figure.node.position.set(nx, (stage.floor(nx, nz) ?? 0) - 0.03 - 0.05 * drop, nz);
+            figure.node.rotation.set(0.10 * drop, (side < 0 ? 0 : Math.PI) + tired * Math.sin(i * 5.1 + side * 2) * 0.7, 0.03 * Math.sin(now * 0.9 + i));
+            figure.head.rotation.set(0.45 * drop - 0.35 * watch, 0.12 * Math.sin(now * 0.5 + i * 2), 0);
+            figure.right.rotation.x = 0.22 * drop;
+            figure.left.rotation.x = 0.45 * drop - 0.35 * (1 - tired) * (side > 0 ? 0.6 : 1);
+            figure.breathe(now * (1 + tired), i + side);
+          }
+          return;
+        }
+        const alone = since(4), anger = ease(since(5), 1, 5), trust = ease(since(3), 5, 7.5) * (1 - ease(alone, 0, 1.5)), ask = ease(alone, 3, 5) * (1 - ease(alone, 11, 13));
+        night.pose(now, 0.3);
+        hearth(now, 1 + 0.35 * anger);
+        sparks.material.uniforms.time.value = now * 2;
+        seat.intensity = 2 + 3 * ease(since(3), 1, 4);
+        front.intensity = 3;
+        for (const { figure, marks } of leaving) { travel(stage, figure, marks, since, now); figure.breathe(now, 4); figure.node.visible = since(3) < 0; }
+        travel(stage, hoenir, ways.hoenir, since, now);
+        travel(stage, mimir, ways.mimir, since, now);
+        for (const [figure, wall] of [[hoenir, chief], [mimir, sage]]) { const p = figure.node.position; wall.at = [p.x, p.y + 0.3, p.z]; }
+        // Yanında akıl varken dik durur; yalnızken omuz silker, başını çevirir.
+        hoenir.head.rotation.set(0.05 + 0.12 * ask, -0.35 * trust * (0.6 + 0.4 * Math.sin(now * 0.7)) + 0.4 * ask * Math.sin(now * 1.5), 0);
+        hoenir.right.rotation.set(-0.35 * trust * (0.5 + 0.5 * Math.sin(now * 0.8)) - 0.25 * ask, -0.45 * ask, 0);
+        hoenir.left.rotation.set(-0.25 * ask, 0.45 * ask, 0);
+        hoenir.breathe(now, 2);
+        mimir.head.rotation.set(0.08 + 0.12 * trust, 0.5 * trust, 0.05 * trust);
+        mimir.right.rotation.x = -0.15 * trust;
+        mimir.breathe(now, 5);
+        const { x: hx, z: hz } = hoenir.node.position, { x: mx, z: mz } = mimir.node.position;
+        folk.forEach(({ figure, x, z, i }) => {
+          const close = 0.14 * anger, px = mix(x, mx, close), pz = mix(z, mz, close);
+          figure.node.position.set(px, (stage.floor(px, pz) ?? 0) - 0.03, pz);
+          figure.node.rotation.y = swing(Math.atan2(hx - px, hz - pz), Math.atan2(mx - px, mz - pz), anger);
+          figure.head.rotation.set(0.05 - 0.05 * anger, 0.35 * ask * Math.sin(now * 0.8 + i * 1.8), 0);
+          figure.right.rotation.x = -0.8 * anger * (i % 2 ? 0.4 : 1) + 0.06 * Math.sin(now * 0.7 + i);
+          figure.breathe(now, i);
+        });
+      },
+    };
+  },
+};
+
 // Odin'in taşın başındaki yeri.
 const SIDE = [-0.72, 0.5];
 
@@ -445,4 +588,4 @@ function flier(scene, part, at, out, back) {
   };
 }
 
-export const LATER = { kokler, yolculuk };
+export const LATER = { kokler, yolculuk, rehineler };
