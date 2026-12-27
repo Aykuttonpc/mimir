@@ -1,5 +1,4 @@
 /* Aramanın kendi parçaları; renk ve boşluk kuralları docs/gorsel-dil.md */
-.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .callcard { display: contents; }
 .callbuttons { justify-content: center; }
 .callbar.live { flex-direction: column; }

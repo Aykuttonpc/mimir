@@ -175,11 +175,6 @@ fn serve(
                     "<script src=\"dom.js\">",
                     "<script src=\"bridge.js\"></script><script src=\"dom.js\">",
                 )
-                // Uygulamada köprü yerel; burada ağdan geçiyor.
-                .replace(
-                    "default-src 'none'",
-                    "default-src 'none'; connect-src 'self'",
-                )
                 .into_bytes(),
             )
         }
