@@ -22,6 +22,7 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Lock
@@ -68,6 +69,7 @@ fun ProfileTab(
     accessToken: String,
     isAdmin: Boolean,
     onChangePassword: () -> Unit,
+    onDeleteAccount: () -> Unit,
     onOpenDevices: () -> Unit,
     onOpenStory: () -> Unit,
     onOpenAdmin: (() -> Unit)?,
@@ -317,6 +319,12 @@ fun ProfileTab(
                         Icons.AutoMirrored.Filled.Logout,
                         "Çıkış",
                         onLogout,
+                        tint = MaterialTheme.colorScheme.error,
+                    )
+                    ActionRow(
+                        Icons.Filled.DeleteForever,
+                        "Hesabı sil",
+                        onDeleteAccount,
                         tint = MaterialTheme.colorScheme.error,
                     )
                 }

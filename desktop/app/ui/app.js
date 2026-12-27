@@ -63,13 +63,29 @@ async function checkVersion() {
 function outdated(version) {
   state.outdated = true;
   $('update-text').textContent = version
-    ? `Bu bilgisayardaki sürüm ${version.current} artık çalışmıyor. ${version.latest} sürümünü kur; mesajların ve oturumun yerinde kalır.`
+    ? `Bu bilgisayardaki sürüm ${version.current} artık çalışmıyor. ${version.latest} sürümüne geç; mesajların ve oturumun yerinde kalır.`
     : 'Bu bilgisayardaki sürüm artık çalışmıyor. Yenisini kur; mesajların ve oturumun yerinde kalır.';
   if ($('sheet').open) $('sheet').close();
   show('update');
 }
 
-$('update-go').addEventListener('click', () => invoke('download').catch(() => {}));
+$('update-go').addEventListener('click', async () => {
+  const go = $('update-go');
+  go.disabled = true;
+  go.textContent = 'Güncelleniyor…';
+  $('update-error').textContent = '';
+  $('update-other').hidden = true;
+  try {
+    await invoke('update');
+  } catch (e) {
+    $('update-error').textContent = message(e);
+    // İmzası tutmayan pakette elle kurma yolu gösterilmez.
+    $('update-other').hidden = e?.code === 'forged';
+    go.disabled = false;
+    go.textContent = 'Yeniden dene';
+  }
+});
+$('update-other').addEventListener('click', () => invoke('download').catch(() => {}));
 
 // ───── Giriş ─────
 
@@ -814,6 +830,32 @@ function passwordSheet() {
   current.focus();
 }
 
+function deleteAccountSheet() {
+  const password = el('input', { type: 'password', placeholder: 'Parolan', ariaLabel: 'Parolan', autocomplete: 'current-password', required: true, maxLength: 72 });
+  const error = el('p', { className: 'error' });
+  const go = el('button', { className: 'danger', textContent: 'Hesabımı kalıcı olarak sil' });
+  go.setAttribute('form', 'delete-form');
+  const form = el('form', {
+    id: 'delete-form', className: 'invite', on: {
+      submit: async (event) => {
+        event.preventDefault();
+        go.disabled = true;
+        error.textContent = '';
+        try {
+          await call('deleteAccount', { password: password.value });
+          await voice.leave().catch(() => {});
+          location.reload();
+        } catch (e) { error.textContent = message(e); go.disabled = false; }
+      },
+    },
+  }, password, error);
+  sheet('Hesabı sil',
+    el('p', { textContent: 'Bu işlem geri alınamaz. Profilin, arkadaşların, ders ve odak kayıtların, teslim edilmemiş mesajların ve bu bilgisayardaki bütün sohbetler silinir. Gruplardan çıkarsın; sahibi olduğun grup başka bir üyeye geçer.' }),
+    el('p', { className: 'quiet', textContent: 'Karşındakilerin cihazına ulaşmış mesajlar onlarda kalır; adın yerine “Silinmiş hesap” yazar. Sunucunun yedeklerindeki eski kayıtlar, yedekler yenilendikçe silinir.' }),
+    form, actions(go));
+  password.focus();
+}
+
 function friendsSheet() {
   sheet('Arkadaşların',
     state.friends.length ? null : el('p', { className: 'quiet', textContent: 'Henüz arkadaşın yok.' }),
@@ -904,7 +946,7 @@ $('open-account').addEventListener('click', async () => {
           location.reload();
         }),
       },
-    })));
+    }), el('button', { className: 'danger', textContent: 'Hesabı sil', on: { click: deleteAccountSheet } })));
 });
 
 // ───── Yönetim ─────

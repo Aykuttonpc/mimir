@@ -1,8 +1,8 @@
 name: deploy-api
 
 # Trigger: main'e push veya manual dispatch.
-# Veritabanı yedeği + VPS'te git pull + docker compose build + force-recreate + healthcheck.
-# Healthcheck fail → previous SHA tag'e otomatik rollback.
+# Yedek, derleme, sağlık denetimi ve geri dönüş sunucuda: api/deployment/yayinla.sh.
+# Yayın anahtarı yalnız api/deployment/mimir-yayin içindeki komutları çalıştırabilir.
 
 on:
   push:
@@ -22,129 +22,15 @@ permissions:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    environment: production
     timeout-minutes: 15
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - name: Setup SSH
+      - name: Deploy
         env:
-          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          YAYIN_SSH_KEY: ${{ secrets.YAYIN_SSH_KEY }}
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
-        run: |
-          set -e
-          [ -n "$SSH_KEY" ]  || { echo "❌ VPS_SSH_KEY secret boş"; exit 1; }
-          [ -n "$VPS_HOST" ] || { echo "❌ VPS_HOST secret boş"; exit 1; }
-          [ -n "$VPS_USER" ] || { echo "❌ VPS_USER secret boş"; exit 1; }
-          mkdir -p ~/.ssh
-          echo "$SSH_KEY" > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
-          echo "$VPS_HOST ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA6r1lcFJskWIz49w5nOpXHLML+FKlKhb1lvoutKfkO0" >> ~/.ssh/known_hosts
-          echo "✅ SSH setup ok (key=$(wc -c < ~/.ssh/deploy_key) bytes, host=$VPS_HOST)"
-
-      - name: Compute image tag
-        id: tag
-        run: echo "sha=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
-
-      - name: Capture previous SHA (rollback için)
-        id: prev
-        env:
-          TARGET: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
-        run: |
-          PREV=$(ssh -i ~/.ssh/deploy_key \
-            "$TARGET" \
-            "cd /opt/mimir/repo && git rev-parse --short HEAD")
-          echo "sha=$PREV" >> "$GITHUB_OUTPUT"
-          echo "Previous deployed SHA: $PREV"
-
-      - name: Back up database
-        env:
-          TARGET: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
-        run: |
-          ssh -i ~/.ssh/deploy_key \
-            "$TARGET" \
-            "TAG=${{ steps.tag.outputs.sha }} bash -s" <<'EOF'
-            set -euo pipefail
-            umask 077
-            mkdir -p /opt/mimir/yedek
-            cd /opt/mimir/yedek
-            f="yayin-$(date -u +%Y%m%d-%H%M%S)-$TAG.dump"
-            trap 'rm -f "$f.part"' EXIT
-            docker exec mimir-db sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > "$f.part"
-            # Okunamayan yedek yedek değildir; yayın burada dursun.
-            docker exec -i mimir-db pg_restore -l < "$f.part" | grep 'TABLE DATA' > /dev/null
-            mv "$f.part" "$f"
-            echo "Backup: $f ($(stat -c %s "$f") bytes)"
-            # Yalnızca bu adımın yedekleri döner; elle alınanlara dokunulmaz.
-            ls -1t yayin-*.dump | tail -n +21 | xargs -r rm --
-          EOF
-
-      - name: Pull + build + restart
-        id: deploy
-        env:
-          TARGET: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
-        run: |
-          ssh -i ~/.ssh/deploy_key \
-            "$TARGET" <<'EOF'
-            set -e
-            cd /opt/mimir/repo
-            git fetch origin main
-            git reset --hard origin/main
-
-            # Compose dosyası repo dışında manuel kopya — drift'i önle, repo'dakini overwrite et
-            sudo cp api/deployment/docker-compose.prod.yml /opt/mimir/docker-compose.prod.yml
-            sudo chown deploy:deploy /opt/mimir/docker-compose.prod.yml
-            install -D -m 644 api/deployment/indir/index.html /opt/mimir/apks/index.html
-
-            cd /opt/mimir
-            # WEB_TAG = commit SHA → image immutable, rollback için cached layer var
-            export WEB_TAG=${{ steps.tag.outputs.sha }}
-            sed -i "s/^WEB_TAG=.*/WEB_TAG=$WEB_TAG/" .env.prod || echo "WEB_TAG=$WEB_TAG" >> .env.prod
-
-            docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build --force-recreate api
-          EOF
-
-      - name: Healthcheck (60s grace)
-        id: health
-        env:
-          TARGET: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
-        run: |
-          for i in $(seq 1 12); do
-            sleep 5
-            STATUS=$(ssh -i ~/.ssh/deploy_key \
-              "$TARGET" \
-              "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:9001/health")
-            echo "Attempt $i: /health → $STATUS"
-            if [ "$STATUS" = "200" ]; then
-              echo "ok=true" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-          done
-          echo "ok=false" >> "$GITHUB_OUTPUT"
-          exit 1
-
-      - name: Eski imajları sil
-        continue-on-error: true
-        env:
-          TARGET: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
-        run: ssh -i ~/.ssh/deploy_key "$TARGET" bash -s -- api < api/scripts/eski-surum-sil.sh
-
-      - name: Rollback on failure
-        if: failure() && steps.prev.outputs.sha != '' && steps.deploy.outcome != 'skipped'
-        env:
-          TARGET: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
-        run: |
-          echo "❌ Healthcheck fail — rollback to ${{ steps.prev.outputs.sha }}"
-          ssh -i ~/.ssh/deploy_key \
-            "$TARGET" "PREV=${{ steps.prev.outputs.sha }} bash -s" <<'EOF'
-            set -e
-            [[ $PREV =~ ^[0-9a-f]{7,40}$ ]] || { echo "geçersiz sürüm"; exit 1; }
-            cd /opt/mimir/repo
-            git reset --hard "$PREV"
-            sudo cp api/deployment/docker-compose.prod.yml /opt/mimir/docker-compose.prod.yml
-            cd /opt/mimir
-            export WEB_TAG=${{ steps.prev.outputs.sha }}
-            sed -i "s/^WEB_TAG=.*/WEB_TAG=$WEB_TAG/" .env.prod
-            docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build --force-recreate api
-          EOF
+        run: araclar/sunucu.sh api "$GITHUB_SHA"

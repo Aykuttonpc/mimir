@@ -125,11 +125,26 @@ final class Session: ObservableObject {
     }
 
     func logout() async throws {
+        await leaveEverything()
+        try await core.run("logout")
+        signedOut()
+    }
+
+    /// Şifre yanlışsa süren arama ve oda bozulmaz; önce sunucu siler.
+    func deleteAccount(password: String) async throws {
+        try await core.run("deleteAccount", ["password": password])
+        await leaveEverything()
+        signedOut()
+    }
+
+    private func leaveEverything() async {
         await GroupCalls.shared.signOut()
         RoomHost.shared.signOut()
         await Push.shared.signOut()
         Avatars.shared.forget()
-        try await core.run("logout")
+    }
+
+    private func signedOut() {
         me = nil
         forgetPeople()
         blocked = []

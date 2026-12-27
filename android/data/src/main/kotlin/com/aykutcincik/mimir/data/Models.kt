@@ -70,6 +70,11 @@ data class ChangePasswordRequest(
     @SerialName("newPassword") val newPassword: String,
 )
 
+@Serializable
+data class DeleteAccountRequest(
+    @SerialName("password") val password: String,
+)
+
 // ─────────────────────── Admin ─────────────────────
 
 @Serializable

@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Mimir.Api.Contracts;
 using Mimir.Api.Data;
@@ -73,4 +74,13 @@ public class MeController : ControllerBase
         await _db.SaveChangesAsync(ct);
         return Ok(new FriendKeyDto(u.FriendKey!));
     }
+
+    // POST /api/me/delete — hesabı kalıcı siler; açık kalmış bir oturum tek başına yetmesin diye şifre ister
+    [HttpPost("delete")]
+    [EnableRateLimiting("auth-change-password")]
+    public async Task<IActionResult> Delete([FromBody] DeleteAccountRequest req, [FromServices] AccountDeletion deletion) =>
+        // İstemci bağlantıyı kesse de yarıda kalmaz.
+        await deletion.DeleteAsync(CurrentUserId, req.Password, CancellationToken.None) is { } error
+            ? BadRequest(new { error })
+            : NoContent();
 }

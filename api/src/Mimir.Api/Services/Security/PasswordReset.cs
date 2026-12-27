@@ -107,7 +107,7 @@ public class PasswordReset(
         var input = usernameOrEmail.Trim();
         var lower = input.ToLowerInvariant();
         return db.Users.FirstOrDefaultAsync(
-            u => (u.Username == input || u.Email == lower) && u.Status != UserStatus.Suspended, ct);
+            u => (u.Username == input || u.Email == lower) && u.Status != UserStatus.Suspended && u.Status != UserStatus.Deleted, ct);
     }
 
     // Kısa kod kullanıcıya bağlanır; iki kişinin aynı kodu birbirinin yerine geçmez.

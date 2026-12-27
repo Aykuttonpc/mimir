@@ -50,6 +50,7 @@ struct SettingsView: View {
                 }
                 Section {
                     Button("Çıkış yap", role: .destructive) { asksLogout = true }.foregroundStyle(Theme.error)
+                    NavigationLink("Hesabı sil") { DeleteAccountView() }.foregroundStyle(Theme.error)
                 }
             }
             .navigationTitle("Ayarlar")

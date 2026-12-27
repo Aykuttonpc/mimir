@@ -104,6 +104,7 @@ builder.Services.AddSingleton<IJwtService, JwtService>();
 builder.Services.AddSingleton<PasswordReset>();
 builder.Services.AddSingleton<SessionGate>();
 builder.Services.AddScoped<DeviceSessions>();
+builder.Services.AddScoped<AccountDeletion>();
 
 // Email: Smtp:Host varsa gerçek SMTP, yoksa console fallback (mock)
 var smtpHost = builder.Configuration["Smtp:Host"];
@@ -122,6 +123,7 @@ builder.Services.AddScoped<IFriendshipChecker, FriendshipChecker>();
 builder.Services.AddScoped<Mimir.Api.Services.Conversations.IConversationService,
     Mimir.Api.Services.Conversations.ConversationService>();
 builder.Services.AddScoped<Mimir.Api.Services.Conversations.GroupKeyService>();
+builder.Services.AddScoped<Mimir.Api.Services.Conversations.GroupMembership>();
 
 // FCM push (ADR-017) — signal-only. Singleton, eager-resolved aşağıda.
 builder.Services.AddSingleton<FcmDispatcher>();

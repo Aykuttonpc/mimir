@@ -10,6 +10,14 @@
       "csp": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ipc: http://ipc.localhost; form-action 'none'; base-uri 'none'"
     }
   },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDA4NjRCNEQ0RUYyMkFBQjcKUldTM3FpTHYxTFJrQ0lYeXk1dGxsdTlSK3gyQzRvZ2xmeXZOS2VrRGhiSkhSRkhtRU9RMTBBa2kK",
+      "endpoints": ["https://aykutonpc.com/mimir/app/pc-guncel.json"],
+      "requireSignedVersion": true,
+      "windows": { "installMode": "passive" }
+    }
+  },
   "bundle": {
     "active": true,
     "targets": ["deb", "rpm", "appimage", "nsis"],

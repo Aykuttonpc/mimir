@@ -22,19 +22,15 @@ permissions:
 jobs:
   set:
     runs-on: ubuntu-latest
+    environment: production
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Set minimum version
         env:
-          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
-          TARGET: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
+          YAYIN_SSH_KEY: ${{ secrets.YAYIN_SSH_KEY }}
           VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
           PLATFORM: ${{ inputs.platform }}
           VERSION: ${{ inputs.version }}
-        run: |
-          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "geçersiz sürüm"; exit 1; }
-          mkdir -p ~/.ssh
-          echo "$SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
-          echo "$VPS_HOST ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA6r1lcFJskWIz49w5nOpXHLML+FKlKhb1lvoutKfkO0" >> ~/.ssh/known_hosts
-          ssh -i ~/.ssh/deploy_key "$TARGET" bash -s -- "$PLATFORM" "$VERSION" true < api/scripts/app-version.sh
+        run: araclar/sunucu.sh surum "$PLATFORM" "$VERSION" true

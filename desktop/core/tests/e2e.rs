@@ -689,6 +689,36 @@ fn grup_yonetimi() {
 
 #[test]
 #[ignore = "çalışan bir sunucu ister"]
+fn hesap_silinir_grup_surer() {
+    let (ayse, burak) = (shared("ayse"), shared("burak"));
+    let (veda, store) = device("veda");
+    let group = veda.create_group("Veda", &[id(&ayse), id(&burak)], false).unwrap();
+    veda.send(&group, "gidiyorum").unwrap();
+    for c in [&ayse, &burak] {
+        c.sync().unwrap();
+        assert!(bodies(c, &group).contains(&"gidiyorum".to_owned()));
+    }
+
+    let wrong = env("MIMIR_TEST_PASSWORD").to_uppercase() + "x";
+    let refused = veda.delete_account(&wrong).unwrap_err();
+    assert!(refused.to_string().contains("parola"), "{refused}");
+    assert!(veda.me().is_some(), "yanlış parola oturumu kapattı");
+
+    veda.delete_account(&env("MIMIR_TEST_PASSWORD")).unwrap();
+    assert!(veda.me().is_none());
+    assert!(store.get::<String>("machine").unwrap().is_none(), "cihazdaki kimlik kaldı");
+    assert!(ayse.friends().unwrap().iter().all(|f| f.username != "veda"));
+
+    // Kalanlar sohbeti sürdürür; eski mesaj onlarda durur.
+    ayse.sync().unwrap();
+    ayse.send(&group, "biz buradayız").unwrap();
+    burak.sync().unwrap();
+    let seen = bodies(&burak, &group);
+    assert!(seen.contains(&"gidiyorum".to_owned()) && seen.contains(&"biz buradayız".to_owned()), "{seen:?}");
+}
+
+#[test]
+#[ignore = "çalışan bir sunucu ister"]
 fn profil_fotografi() {
     const JPEG: &str = "/9j/4AAHSkZJRgD/wAALCABAAEABAREA/9oACAEBAAA/AAECA//Z";
     // cem ile burak'ın arkadaşlığını başka bir sınama bitiriyor.

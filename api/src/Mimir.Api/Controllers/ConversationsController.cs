@@ -8,10 +8,7 @@ using Mimir.Api.Contracts;
 using Mimir.Api.Data;
 using Mimir.Api.Domain;
 using Mimir.Api.Hubs;
-using Mimir.Api.Services.Calls;
 using Mimir.Api.Services.Conversations;
-using Mimir.Api.Services.Photos;
-using Mimir.Api.Services.Pomodoro;
 using Mimir.Api.Services.Security;
 
 namespace Mimir.Api.Controllers;
@@ -32,9 +29,7 @@ public class ConversationsController : ControllerBase
     private readonly GroupKeyService _groupKeys;
     private readonly IFriendshipChecker _friends;
     private readonly IHubContext<DmHub> _hub;
-    private readonly PomodoroService _pomodoro;
-    private readonly GroupCallService _calls;
-    private readonly PhotoStore _photos;
+    private readonly GroupMembership _membership;
     private readonly ILogger<ConversationsController> _logger;
 
     public ConversationsController(
@@ -44,9 +39,7 @@ public class ConversationsController : ControllerBase
         GroupKeyService groupKeys,
         IFriendshipChecker friends,
         IHubContext<DmHub> hub,
-        PomodoroService pomodoro,
-        GroupCallService calls,
-        PhotoStore photos,
+        GroupMembership membership,
         ILogger<ConversationsController> logger)
     {
         _db = db;
@@ -55,9 +48,7 @@ public class ConversationsController : ControllerBase
         _groupKeys = groupKeys;
         _friends = friends;
         _hub = hub;
-        _pomodoro = pomodoro;
-        _calls = calls;
-        _photos = photos;
+        _membership = membership;
         _logger = logger;
     }
 
@@ -471,15 +462,7 @@ public class ConversationsController : ControllerBase
         if (target.Role == ConversationMemberRole.Owner && !isSelf)
             return BadRequest(new { error = "owner_cannot_leave_or_be_removed" });
 
-        if (!await LeaveAsync(id, userId, ct)) return await DeleteGroupAsync(id, ct);
-
-        // Önce arama: odadan ayrılma bildirimleri sürerken çıkarılan kişi dinlemeyi sürdürmesin.
-        _calls.RemoveUser(id, userId);
-        await _pomodoro.LeaveAsync(id, userId, ct);
-
-        // Çıkarılan kişi artık üye değildir ama bunu öğrenmesi gerekir.
-        await _hub.Clients.Groups([.. await _convs.GetLiveGroupsAsync(id, ct), $"user-{userId}"])
-            .SendAsync("ConversationMemberRemoved", new ConversationMemberRemovedEvent(id, userId), ct);
+        await _membership.RemoveAsync(id, userId, ct);
         return NoContent();
     }
 
@@ -492,7 +475,8 @@ public class ConversationsController : ControllerBase
         if (await _db.Conversations.AnyAsync(c => c.Id == id && c.Type != ConversationType.Group, ct))
             return BadRequest(new { error = "dm_cannot_be_modified" });
         if (actor.Role != ConversationMemberRole.Owner) return Forbid();
-        return await DeleteGroupAsync(id, ct);
+        await _membership.DeleteAsync(id, ct);
+        return NoContent();
     }
 
     // POST /api/conversations/{id}/read — mark all read up to now
@@ -518,65 +502,6 @@ public class ConversationsController : ControllerBase
     }
 
     // ────── helpers ──────
-
-    /// <summary>
-    /// Üyeyi gruptan ayırır; ayrılan sahipse sahiplik önce yöneticiye, yoksa en eski üyeye geçer.
-    /// Geriye kimse kalmayacaksa bir şey yapmaz ve false döner.
-    /// </summary>
-    private async Task<bool> LeaveAsync(Guid id, Guid userId, CancellationToken ct)
-    {
-        await using var tx = await _db.Database.BeginTransactionAsync(ct);
-        await LockAsync(id, ct);
-        // Kilit beklenirken roller değişmiş olabilir.
-        _db.ChangeTracker.Clear();
-        var members = await _db.ConversationMembers
-            .Where(m => m.ConversationId == id && m.LeftAt == null).ToListAsync(ct);
-        if (members.Find(m => m.UserId == userId) is not { } leaving) return true;
-
-        var others = members.Where(m => m.UserId != userId).ToList();
-        if (others.Count == 0) return false;
-        if (leaving.Role == ConversationMemberRole.Owner)
-        {
-            var heir = others.OrderBy(m => m.Role == ConversationMemberRole.Admin ? 0 : 1).ThenBy(m => m.JoinedAt).First();
-            heir.Role = ConversationMemberRole.Owner;
-            leaving.Role = ConversationMemberRole.Member;
-        }
-        leaving.LeftAt = DateTime.UtcNow;
-        await _db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
-        return true;
-    }
-
-    private async Task<IActionResult> DeleteGroupAsync(Guid id, CancellationToken ct)
-    {
-        // Odadakiler önce kaldırılır: odaktayken susturulmuş telefonlar öyle kalmasın.
-        var seated = await _db.PomodoroSeats.Where(s => s.ConversationId == id).Select(s => s.UserId).ToListAsync(ct);
-        foreach (var user in seated) await _pomodoro.LeaveAsync(id, user, ct);
-
-        List<Guid> members;
-        await using (var tx = await _db.Database.BeginTransactionAsync(ct))
-        {
-            await LockAsync(id, ct);
-            members = await _convs.GetMemberIdsAsync(id, ct);
-            await _photos.DropAsync(_db, p => p.ConversationId == id, ct);
-            // Mesaj ve üyelik tablolarının sohbete yabancı anahtarı yok; elle silinir.
-            await _db.Messages.Where(m => m.ConversationId == id).ExecuteDeleteAsync(ct);
-            await _db.ConversationMembers.Where(m => m.ConversationId == id).ExecuteDeleteAsync(ct);
-            await _db.Conversations.Where(c => c.Id == id).ExecuteDeleteAsync(ct);
-            await tx.CommitAsync(ct);
-        }
-
-        foreach (var user in members)
-        {
-            _calls.RemoveUser(id, user);
-            // Yayındaki istemciler "gruptan çıkarıldın" olayını tanır; ayrı bir silme olayını tanımazdı.
-            await _hub.Clients.Group($"user-{user}")
-                .SendAsync("ConversationMemberRemoved", new ConversationMemberRemovedEvent(id, user), CancellationToken.None);
-        }
-        return NoContent();
-    }
-
-    private Task LockAsync(Guid id, CancellationToken ct) => _groupKeys.LockAsync(id, ct);
 
     private string? TryDecryptPreview(Message m)
     {

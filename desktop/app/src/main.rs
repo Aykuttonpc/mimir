@@ -2,6 +2,7 @@
 
 #[cfg(target_os = "linux")]
 mod chime;
+mod guncelle;
 mod storage;
 
 use std::sync::atomic::AtomicBool;
@@ -17,7 +18,7 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent, State, UserAttentionType, Web
 use tauri_plugin_notification::NotificationExt;
 
 const SERVER: &str = "https://aykutonpc.com/mimir/";
-const DOWNLOADS: &str = "https://aykutonpc.com/mimir/app/";
+const RELEASES: &str = "https://github.com/Aykuttonpc/mimir/releases?q=pc-v";
 
 /// Yerel kayıt açılamadıysa pencere yine açılır ve nedenini gösterir.
 struct Core(Result<Open, String>);
@@ -83,10 +84,15 @@ fn reset(app: AppHandle, core: State<'_, Core>) -> Result<(), String> {
     Ok(())
 }
 
-/// Adres sunucudan alınmaz; yanıt değişse bile tarayıcı yalnızca kendi indirme sayfamızı açar.
+#[tauri::command]
+async fn update(app: AppHandle) -> Result<(), Value> {
+    guncelle::install(app).await
+}
+
+/// Kendi sunucumuzun sayfası değil: ele geçirilmişse kullanıcıyı imzasız pakete yollardı.
 #[tauri::command]
 fn download() -> Result<(), String> {
-    open::that_detached(DOWNLOADS).map_err(|e| e.to_string())
+    open::that_detached(RELEASES).map_err(|e| e.to_string())
 }
 
 /// Adresi arayüz vermez: çekirdek sunucudan alır ve iç ağ dışındakini eler.
@@ -186,6 +192,7 @@ fn main() {
             }
         }))
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let core = open_store(app.handle());
             if let Ok(Open { client, desk }) = core.clone() {
@@ -201,7 +208,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            call, voice, frame, fullscreen, reset, download, monitor, chime
+            call, voice, frame, fullscreen, reset, update, download, monitor, chime
         ])
         .build(tauri::generate_context!())
         .expect("pencere açılamadı")

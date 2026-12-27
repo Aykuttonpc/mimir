@@ -16,6 +16,7 @@ mimir-call = { path = "../call" }
 tauri = { version = "2.13", features = [] }
 tauri-plugin-notification = "2.8"
 tauri-plugin-single-instance = "2.5"
+tauri-plugin-updater = { version = "2.14", default-features = false, features = ["rustls-tls", "system-proxy"] }
 open = "5"
 getrandom = "0.3"
 serde_json = "1"
@@ -26,6 +27,9 @@ keyring = { version = "3.6", features = ["windows-native"] }
 [target.'cfg(target_os = "linux")'.dependencies]
 libloading = "0.9"
 keyring = { version = "3.6", features = ["sync-secret-service", "crypto-rust"] }
+
+[dev-dependencies]
+tauri = { version = "2.13", features = ["test"] }
 
 [build-dependencies]
 tauri-build = "2.8"

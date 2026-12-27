@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Sunucuda çalışır: bir platformun son sürümünü ve istenirse en düşük sürümünü yazar, API'yi yeniler.
-#   ssh … bash -s -- <android|ios|desktop> <sürüm> <true|false: zorunlu> [indirme adresi] < app-version.sh
+#   app-version.sh <android|ios|desktop> <sürüm> <true|false: zorunlu> [indirme adresi]
 set -euo pipefail
 platform=${1:?platform}; version=${2:?sürüm}; force=${3:?zorunlu}; url=${4:-}
 [[ $platform =~ ^(android|ios|desktop)$ ]] || { echo "bilinmeyen platform: $platform"; exit 1; }

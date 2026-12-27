@@ -23,6 +23,7 @@ pub fn dispatch(client: &Client, command: &str, args: &Value) -> Result<Value> {
         "forgotPassword" => out(client.forgot_password(&text("account")?)?),
         "resetPassword" => out(client.reset_password(&text("account")?, &text("code")?, &text("password")?)?),
         "logout" => out(client.logout()?),
+        "deleteAccount" => out(client.delete_account(&text("password")?)?),
         "deviceRemoved" => out(client.device_removed()?),
         "ownDevicesWaiting" => out(client.own_devices_waiting()?),
         "conversations" => out(client.conversations()?),
