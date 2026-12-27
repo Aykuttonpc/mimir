@@ -13,7 +13,7 @@ esac
 [ "$(cat webrtc/OZET 2>/dev/null || true)" = "$sum" ] && exit 0
 rm -rf webrtc webrtc.tmp && mkdir webrtc.tmp
 trap 'rm -rf webrtc.tmp' EXIT
-curl -fsSL --retry 3 -o webrtc.tmp/paket.zip \
+curl --proto '=https' -fsSL --retry 3 -o webrtc.tmp/paket.zip \
   "https://github.com/livekit/rust-sdks/releases/download/$tag/webrtc-$name.zip"
 echo "$sum  webrtc.tmp/paket.zip" | sha256sum -c - >/dev/null
 "$(command -v python3 || echo python)" -m zipfile -e webrtc.tmp/paket.zip webrtc.tmp

@@ -34,7 +34,7 @@ jobs:
       run:
         working-directory: ios
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Release version
         id: ver
@@ -42,7 +42,7 @@ jobs:
           perl -pi -e 's/(MARKETING_VERSION: "\d+\.\d+)\.\d+"/$1.$ENV{GITHUB_RUN_NUMBER}"/' project.yml
           echo "version=$(sed -nE 's/^ *MARKETING_VERSION: "([0-9.]+)".*/\1/p' project.yml)" >> "$GITHUB_OUTPUT"
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: desktop
       - name: Build shared core
@@ -140,7 +140,7 @@ jobs:
     env:
       VERSION: ${{ needs.testflight.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Wait until testers can install
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}

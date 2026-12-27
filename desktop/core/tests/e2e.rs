@@ -672,7 +672,11 @@ fn grup_yonetimi() {
         for _ in 0..7 {
             if !refused(&outcome) { break }
             std::thread::sleep(Duration::from_secs(10));
-            outcome = cem.change_password(from, to);
+            // Sınıra yeniden girişte takılmışsa parola çoktan değişmiştir.
+            outcome = match cem.login("cem", to) {
+                Err(Error::Refused(401, _)) => cem.change_password(from, to),
+                other => other.map(|_| ()),
+            };
         }
         outcome.unwrap();
     };
