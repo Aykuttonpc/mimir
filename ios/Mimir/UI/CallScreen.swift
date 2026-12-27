@@ -37,8 +37,11 @@ struct Notice: View {
                 .padding(.vertical, 10)
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
                 .padding()
-                .accessibilityHidden(true)
-                .allowsHitTesting(false)
+                .onTapGesture { calls.dismissNotice() }
+                .accessibilityHidden(!calls.noticeStays)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHint("Kapatır")
+                .allowsHitTesting(calls.noticeStays)
         }
     }
 }
@@ -46,10 +49,9 @@ struct Notice: View {
 private struct Lobby: View {
     let target: GroupCalls.Target
     @ObservedObject private var calls = GroupCalls.shared
-    @State private var busy = false
 
     var body: some View {
-        let people = calls.participants(target.id)
+        let people = calls.participants(target.id), busy = calls.joining != nil
         VStack(spacing: 16) {
             HStack {
                 CallButton(icon: "chevron.down", label: "Kapat") { calls.shown = nil }
@@ -57,20 +59,15 @@ private struct Lobby: View {
             }
             Spacer()
             Text(target.title).font(.title2.bold()).multilineTextAlignment(.center)
-            Text(people.isEmpty ? "Şu anda aramada kimse yok." : "Aramada \(people.count) kişi var")
-                .foregroundStyle(.secondary)
-            if !people.isEmpty { Text(people.map(\.username).joined(separator: ", ")).multilineTextAlignment(.center) }
+            Text(status(people.count, busy)).foregroundStyle(.secondary)
+            if !target.direct, !people.isEmpty { Text(people.map(\.username).joined(separator: ", ")).multilineTextAlignment(.center) }
             Spacer()
             if let other = calls.active { Text("Katılırsan \"\(other.title)\" aramasından ayrılırsın.").font(.footnote) }
             Text("Katılınca mikrofonun açılır, kameran kapalı başlar.").font(.footnote).foregroundStyle(.secondary)
             Button {
-                busy = true
-                Task {
-                    await calls.join(target.id, title: target.title)
-                    busy = false
-                }
+                Task { await calls.join(target.id, title: target.title, direct: target.direct) }
             } label: {
-                Label(people.isEmpty ? "Arama başlat" : "Aramaya katıl", systemImage: "phone.fill").frame(maxWidth: .infinity)
+                Label(people.isEmpty ? (target.direct ? "Ara" : "Arama başlat") : "Aramaya katıl", systemImage: "phone.fill").frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
@@ -78,6 +75,12 @@ private struct Lobby: View {
         }
         .padding()
         .onAppear { calls.refresh(target.id) }
+    }
+
+    private func status(_ count: Int, _ busy: Bool) -> String {
+        if busy { return "Bağlanılıyor…" }
+        if target.direct { return count == 0 ? "Sesli ya da görüntülü konuş" : "Arama sürüyor" }
+        return count == 0 ? "Şu anda aramada kimse yok." : "Aramada \(count) kişi var"
     }
 }
 
@@ -93,11 +96,13 @@ struct CallTile: Identifiable {
     var camera: RTCVideoTrack?
     var screen: RTCVideoTrack?
     var mirror = false
+    /// Aranıyor, henüz açmadı.
+    var absent = false
 
     var id: String { session }
 
     var description: String {
-        [name, status, muted ? "mikrofonu kapalı" : "mikrofonu açık", camera == nil ? nil : "kamerası açık",
+        [name, status, absent ? nil : muted ? "mikrofonu kapalı" : "mikrofonu açık", camera == nil ? nil : "kamerası açık",
          sharing ? "ekranını paylaşıyor" : nil, speaking ? "konuşuyor" : nil].compactMap { $0 }.joined(separator: ", ")
     }
 
@@ -123,10 +128,13 @@ private struct InCall: View {
 
     private var view: CallView { call.view ?? CallView() }
 
+    private var ringing: Bool { active.direct && !call.joining && view.peers.isEmpty }
+
     private var tiles: [CallTile] {
         let me = CallTile(session: GroupCallEngine.me, name: "Sen", own: true, muted: call.muted || call.held,
                           speaking: call.speaking.contains(GroupCallEngine.me), sharing: view.screen,
                           status: call.joining ? "bağlanıyor…" : nil, camera: view.camera ? camera.track : nil, mirror: camera.front)
+        if ringing { return [me, CallTile(session: "aranan", name: active.title, status: "aranıyor…", absent: true)] }
         return [me] + view.peers.map { peer in
             CallTile(session: peer.session, name: peer.username.isEmpty ? "Katılımcı" : peer.username, muted: peer.muted,
                      speaking: call.speaking.contains(peer.session), sharing: peer.screen, status: CallTile.status(peer.status),
@@ -182,7 +190,7 @@ private struct InCall: View {
             CallButton(icon: "chevron.down", label: "Küçült") { calls.shown = nil }
             VStack(alignment: .leading) {
                 Text(active.title).font(.headline).lineLimit(1)
-                Text(call.joining ? "bağlanıyor…" : "\(count) kişi").font(.caption).foregroundStyle(.secondary)
+                Text(call.joining ? "bağlanıyor…" : ringing ? "aranıyor…" : active.direct ? "görüşme sürüyor" : "\(count) kişi").font(.caption).foregroundStyle(.secondary)
             }
             .accessibilityElement(children: .combine)
             Spacer()
@@ -490,7 +498,7 @@ struct ActiveCallBar: View {
                     Image(systemName: calls.call.muted ? "mic.slash.fill" : "mic.fill").frame(minWidth: 32, minHeight: 32)
                 }
                 .accessibilityLabel(calls.call.muted ? "Mikrofonu aç" : "Mikrofonu kapat")
-                Button("Aç") { calls.open(active.conversationId, title: active.title) }
+                Button("Aç") { calls.open(active.conversationId, title: active.title, direct: active.direct) }
                     .font(.footnote.bold())
                     .accessibilityLabel("Arama ekranını aç")
                 Button("Ayrıl") { calls.leave() }

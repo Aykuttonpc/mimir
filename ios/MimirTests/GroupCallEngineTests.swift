@@ -181,6 +181,7 @@ final class GroupCallEngineTests: XCTestCase {
         let expected: [(BeatReply, CallEvent)] = [
             (.alive([]), .beatOk(ticket: 1, [])), (.refused(code: "camera_full"), .beatRefused(ticket: 1, code: "camera_full")),
             (.refused(code: "replaced"), .beatRefused(ticket: 1, code: "replaced")),
+            (.refused(code: "ended"), .beatRefused(ticket: 1, code: "ended")),
             (.gone, .beatGone(ticket: 1)), (.failed, .beatFailed(ticket: 1)),
         ]
         for (reply, event) in expected {
@@ -294,6 +295,15 @@ final class GroupCallEngineTests: XCTestCase {
         engine.roster([])
         XCTAssertTrue(engine.state.ended && media.closed)
         XCTAssertEqual(engine.state.reason, "Aramaya başka bir cihazından girdin, burada kapandı.")
+        XCTAssertEqual(rules.count, 1)
+    }
+
+    func testBitenBirebirAramaSebepsizKapanirVeGeriDonmez() async {
+        let engine = await joined(.hungUp)
+        engine.settled()
+        XCTAssertEqual(rules[0].events.last, .settled)
+        XCTAssertTrue(engine.state.ended && media.closed)
+        XCTAssertNil(engine.state.reason)
         XCTAssertEqual(rules.count, 1)
     }
 
