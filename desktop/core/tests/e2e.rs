@@ -56,7 +56,8 @@ fn raw(client: &Client, method: &str, path: &str, body: Value) -> (u16, Value) {
     (status, serde_json::from_str(&text).unwrap_or(Value::Null))
 }
 
-/// Tek akış: adımlar birbirinin bıraktığı durumu kullanır.
+/// Tek akış: adımlar birbirinin bıraktığı durumu kullanır. Hesaplarda başka cihaz
+/// olmamalı; sınamalar ada göre sıralandığı için adı ilk sırada kalmalı.
 #[test]
 #[ignore = "çalışan bir sunucu ister"]
 fn birebir_mesajlasma() {
@@ -500,7 +501,7 @@ fn grup_aramasi() {
 
 #[test]
 #[ignore = "çalışan bir sunucu ister"]
-fn birebir_arama_calar_ve_biter() {
+fn cagri_calar_ve_biter() {
     use mimir_client::background::{run, Update};
     let ayse = shared("ayse");
     let burak = shared("burak");

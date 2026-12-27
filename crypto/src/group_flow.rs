@@ -26,7 +26,7 @@ const ATTEMPTS: usize = 4;
 const SWITCHED: &str = "Bundan sonraki mesajlar uçtan uca şifreli. Önceki mesajlar şifresiz gönderildi.";
 const FROM_START: &str = "Mesajlar uçtan uca şifreli.";
 const SETTING_UP: &str = "Grubun şifrelemesi kuruluyor. Kuranın uygulaması bağlanınca tamamlanır; o zamana kadar mesaj gönderilemez.";
-const NOT_JOINED: &str = "Bu cihaz grubun anahtarını bekliyor. Gruptan biri mesaj yazınca eklenir.";
+const NOT_JOINED: &str = "Bu cihaz grubun anahtarını bekliyor. Grup yöneticisi ya da öteki cihazın açılınca kendiliğinden gelir.";
 const SOMEONE: &str = "Adı bilinmeyen biri";
 
 type Position = (u32, u64);

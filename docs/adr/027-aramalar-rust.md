@@ -93,6 +93,20 @@ Açma: önce sunucudan yer istenir, sonra yakalama başlar, sonra `state` gönde
 Kapatma: yakalama hemen durur, haber arkadan gider. Yeniden katılınca kamera ve ekran
 kapalı gelir: kullanıcının eylemi olmadan hiçbir yakalama başlamaz.
 
+## Birebir arama
+
+Arkadaşlar arasındaki arama aynı motoru ve aynı uçları kullanır; ayrı bir medya yolu yoktur.
+Farkı çalması ve iki kişiyle bitmesidir.
+
+- Arayan katılınca sunucu ötekine `CallRinging` yollar, uygulama kapalıysa uyandırma bildirimi
+  gönderir. Bildirim kimin aradığını söylemez; istemci `GET api/call/ringing` ile sorar.
+- `CallSettled` zili susturur: `answered`, `declined`, `cancelled`, `missed` (45 sn), `ended`.
+  `answered` yalnızca arananın cihazlarına gider.
+- Biten aramanın oturumu 404 `ended` alır ve yeniden katılmaz; yoksa karşı taraf yeniden çalardı.
+- Sunucuya ulaşılamasa da istemci zili kendi süresiyle susturur.
+- Android'in eski arama yolu uygulamadan kalktı. Sunucudaki karşılığı eski sürümler bitene kadar durur.
+- iPhone, bildirim anahtarı kurulana kadar yalnızca uygulama açıkken çalar.
+
 ## Yayının sesi
 
 - Paylaşan isterse bilgisayarından çıkan ses de gider; Mimir'in kendi çaldığı ses ayıklanır,

@@ -51,7 +51,7 @@ pub enum Error {
     NotFound,
     #[error("Grup henüz şifrelenemiyor. Uygulamasını güncellemesi beklenenler: {0}")]
     GroupNotReady(String),
-    #[error("Bu cihaz grubun anahtarını bekliyor. Gruptan biri mesaj yazınca eklenir.")]
+    #[error("Bu cihaz grubun anahtarını bekliyor. Grup yöneticisi ya da öteki cihazın açılınca kendiliğinden gelir.")]
     GroupNotJoined,
     #[error("Grup şifreleme hatası: {0}")]
     Group(#[from] mimir_crypto::GroupError),
