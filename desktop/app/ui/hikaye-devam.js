@@ -661,4 +661,82 @@ function flier(scene, part, at, out, back) {
   };
 }
 
-export const LATER = { kokler, yolculuk, rehineler, bas };
+const kuzgunlar = {
+  models: ['hikaye-taht', 'hikaye-odin', 'tur-kuzgun', 'hikaye-dunyalar', 'hikaye-bas'],
+  build(stage, parts) {
+    stage.place([0, 1, 3, 4, 5]);
+    const high = throne(stage, parts), odin = statue(parts.odin, ODIN), { scene } = stage;
+    sit(high, odin);
+    const head = new THREE.Group();
+    for (const name of ['bas', 'ot']) head.add(solid(parts.bas[name], carved(parts.bas[name])));
+    head.scale.setScalar(0.62);
+    head.position.set(1.18, 0.3, 1.0);
+    head.rotation.y = -0.25;
+    const lit = lampAt(scene, 0xffe0a8, 0, 3, [1.5, 1.4, 1.9]), dawn = new THREE.DirectionalLight(0xffb27a, 0);
+    dawn.position.set(6, 2.2, 3);
+    scene.add(head, dawn);
+    stage.solids.push({ at: [1.18, 0, 1], r: 0.45, tall: 0.7 });
+    const shoulder = (name, side) => { const [x, y, z] = parts.odin[name].pivot; return [x + 0.13 * side, y + 0.27, z + 0.07]; };
+    const huginn = flier(scene, parts.kuzgun, shoulder('kol-sag', -1), [[-0.9, 2.3, 1.6], [0.6, 3.0, 2.6], [2.6, 3.3, 0.6], [1.2, 3.6, -2.2], [-2.4, 4.0, -3.0], [-6, 5.2, -8], [-9, 7, -17]], [[-9, 6.5, -15], [-5, 4.4, -5], [-3.6, 3.4, 1.6], [-1.6, 2.7, 2.8], [-0.6, 2.1, 1.2]]);
+    const muninn = flier(scene, parts.kuzgun, shoulder('kol-sol', 1), [[0.8, 2.2, 1.7], [-0.8, 2.8, 3.0], [-2.8, 3.2, 1.0], [-1.4, 3.7, -2.0], [2.2, 4.3, -3.2], [6, 5.6, -8], [10, 7.2, -17]], [[10, 6.8, -15], [5.4, 4.6, -5], [3.8, 3.5, 1.8], [1.8, 2.8, 2.8], [0.7, 2.1, 1.2]]);
+
+    // Dünyanın üstü
+    stage.place([2]);
+    Object.assign(stage.view, { fov: 44, rise: 0.08 });
+    const day = openNight(stage, { sea: -2.2, fog: [12, 40], power: 1.7 }), world = stage.scene;
+    const lands = [['vanaheim', -9.5, 0.2, -1.2, 1.7, 0xd8e07a], ['asgard', -5.0, 1.5, -7.5, 1.9, GOLD], ['midgard', -1.6, -0.5, 1.9, 1.7, 0x7ec8ff], ['jotunheim', 3.4, 0.1, -3.2, 2.0, 0xc8d8f0], ['svartalfheim', 7.2, -0.6, 2.6, 1.6, 0xff9a4a], ['midgard', 11.8, -0.4, -0.4, 1.9, 0xffc070]].map(([name, x, y, z, size, color], i) => {
+      const node = new THREE.Group(), glint = parts.dunyalar[`${name}-isik`];
+      node.add(mesh(parts.dunyalar[name], carved(parts.dunyalar[name], { grain: 9, rim: color, edge: 0.3, tone: 1.2 })));
+      if (glint) node.add(mesh(glint, new THREE.MeshBasicMaterial({ vertexColors: true })));
+      node.position.set(x, y, z);
+      node.scale.setScalar(size);
+      node.rotation.y = i * 1.7;
+      const lamp = lampAt(world, color, 7, 5, [x, y + 1.9, z + 1]);
+      lamp.castShadow = false;
+      world.add(node);
+      stage.solids.push({ at: [x, y, z], r: 1.55 * size });
+      return { node, y, i };
+    });
+    const pair = [0, 1].map(() => raven(parts.kuzgun)), sky = [[[-14, 3.6, 2.6], [-8, 3.0, 2.4], [-3, 2.5, 3.6], [2, 3.0, 1.2], [7, 2.6, 0.6], [12, 2.8, 2.4], [18, 4.2, 1.6]], [[-14.6, 4.0, 1.2], [-9, 3.7, 1.0], [-4, 3.3, 1.8], [1, 3.7, 2.6], [6, 3.4, 2.0], [11, 3.5, 0.8], [17.4, 4.8, 3.0]]].map(curve);
+    for (const { node } of pair) { node.scale.setScalar(0.9); node.traverse(({ material }) => material?.isMeshStandardMaterial && material.color.set(0xb4c0de)); world.add(node); }
+    const seat = [0, 1, 3, 4, 5];
+    return {
+      limits: { near: 1.3, far: 10, low: 0.0, high: 1.05 },
+      spots: {
+        huginn: { at: [0, 0.3, 0], on: huginn.node, far: 1.7, up: 0.1, yaw: -0.5, steps: [0, 5] },
+        muninn: { at: [0, 0.3, 0], on: muninn.node, far: 1.7, up: 0.1, yaw: 0.5, steps: [0, 5] },
+        taht: { at: [0, 2.1, -0.3], far: 4.6, up: 0.1, yaw: 0.2, steps: seat },
+      },
+      shots: [
+        [[0, 1.4, 0, -0.55, 0.08, 4.4], [0, 1.6, 0.1, 0.32, 0.03, 2.2]],
+        [[0, 1.8, 0, 0.35, 0.02, 4.2], [0, 2.7, 0, 0.05, 0.02, 8.6]],
+        [[-8.2, 2.0, 0.6, 0.5, 0.26, 9], [8.2, 1.9, 0.6, -0.3, 0.22, 9]],
+        [[0, 2.3, 0, -0.9, 0.06, 7.6], [0, 1.6, 0.1, -0.35, 0.06, 3.4]],
+        [[0, 1.6, 0.1, 0.75, 0.05, 3.0], [0.2, 1.8, 0, 1.2, 0.1, 5.2]],
+        [[0.5, 1.2, 0.5, 0.75, 0.12, 5.4], [0.42, 1.25, 0.4, 0.1, 0.08, 4.2]],
+      ],
+      pose(since, now, { step, at, lengths }) {
+        if (step === 2) {
+          const x = Math.min(1, at / lengths[2]);
+          day.pose(now, 0.5);
+          pair.forEach((bird, i) => bird.follow(sky[i], 0.16 + 0.66 * x, now + i * 0.7, 6.4 + i * 0.5));
+          for (const { node, y, i } of lands) node.position.y = y + Math.sin(now * 0.5 + i * 1.9) * 0.05;
+          return;
+        }
+        const gone = since(1), back = since(3), worry = since(4), last = since(5), morning = ease(gone, -0.5, 4);
+        high.pose(now, 0.7 * (1 - morning));
+        dawn.intensity = 1.5 * morning;
+        // Dördüncü adım yeni bir sabahtır: Huginn döner, Muninn gecikir.
+        const late = worry > 0;
+        huginn.pose(now, late ? worry - 0.5 : back > 0 ? 99 : gone - 1.4, late ? worry - 8 : back - 0.6, late ? 5 : back > 0 ? 6 : 9);
+        muninn.pose(now, late ? worry - 0.9 : back > 0 ? 99 : gone - 2.4, last > 0 ? last - 0.5 : late ? -1 : back - 2.6, late ? 5 : back > 0 ? 6 : 9);
+        const wait = ease(worry, 6, 9) * (1 - ease(last, 0, 3)), listen = 1 - ease(gone, 0, 1.5);
+        odin.head.rotation.set(-0.12 * ease(gone, 2, 5) * (1 - ease(back, 4, 7)) + 0.04, listen * 0.22 * Math.sin(now * 0.45) + 0.42 * wait + 0.25 * ease(last, 4, 7) * Math.sin(now * 0.35), 0.10 * listen * Math.sin(now * 0.45));
+        odin.breathe(now, 1, GIVEN);
+        lit.intensity = 1.2 + 2.4 * ease(last, 0, 3);
+      },
+    };
+  },
+};
+
+export const LATER = { kokler, yolculuk, rehineler, bas, kuzgunlar };
