@@ -1,16 +1,16 @@
 # Tehdit modeli
 
-Durum: 2026-12-27. Birebir mesajı, arama sinyalini ve şifreliye çevrilmiş grubu anlatır.
-**Grup kendiliğinden şifreli değildir:** yönetici çevirene kadar grubun mesajlarını
-ve fotoğraflarını sunucu okuyabilir; sohbet ekranı bunu yazar. Çevrilmiş grubun
-sınırları ADR-028'dedir.
+Durum: 2026-12-27. Birebir mesajı, arama sinyalini ve şifreli grubu anlatır.
+Yeni grup baştan şifreli açılır. **Önceden ya da eski sürümle kurulmuş grup düzdür:**
+yönetici çevirene kadar mesajlarını ve fotoğraflarını sunucu okuyabilir; sohbet ekranı
+bunu yazar. Şifreli grubun sınırları ADR-028'dedir.
 
 ## Neyi koruyoruz
 
 - Birebir mesajın içeriğini: yalnızca iki kişinin onaylı cihazları okur.
-- Çevrilmiş grubun çevrildikten sonraki mesajlarını: o an grupta olan onaylı cihazlar
+- Şifreli grubun mesajlarını (sonradan çevrildiyse çevrildikten sonrakileri): o an grupta olan onaylı cihazlar
   okur. Çıkarılan sonrakini, eklenen öncekini okuyamaz. Kimse gruba görünmeden giremez.
-- Birebir ve çevrilmiş grupta gönderilen fotoğrafı: ayrı bir anahtarla şifrelenir, anahtar mesajın içindedir (ADR-031).
+- Birebir ve şifreli grupta gönderilen fotoğrafı: ayrı bir anahtarla şifrelenir, anahtar mesajın içindedir (ADR-031).
 - Mesajın kimden, hangi sohbete, hangi kimlikle yazıldığını: bunlar şifreli kısmın
   içindedir, alıcı sunucunun söylediğiyle karşılaştırır.
 - Aramanın kurulum bilgisini. Ses ve görüntü cihazlar arasında şifrelidir.
@@ -33,6 +33,10 @@ sınırları ADR-028'dedir.
 girerse bunu yalnızca güvenlik kodlarını yüz yüze ya da başka bir yoldan karşılaştırmak
 ortaya çıkarır. Karşılaştırmadıysanız sunucuya güvenmiş olursunuz. Sonradan eklenen
 cihaz ise kendiliğinden kabul edilmez; onaylanana kadar mesaj almaz.
+
+Bu, grup kurulurken seçilip henüz cihazı olmayan kişi için de geçerlidir: ilk cihazı
+belirince gruba kendiliğinden eklenir. Sunucu o anda sahte bir cihaz gösterirse grubun
+o andan sonraki mesajlarını okuyabilir. Sunucu, kuranın seçmediği birini ekletemez.
 
 **Üst veri.** Sunucu kimin kiminle, ne zaman, ne boyda yazdığını, arkadaş listesini,
 fotoğraf gönderildiğini,

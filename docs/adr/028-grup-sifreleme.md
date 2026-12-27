@@ -106,7 +106,7 @@ Ayrılan kişinin ya da silinen cihazın yaprağı ağaçta durdukça sunucu mes
 | Kayıp cihaz | Rehberden silinince ilk yazan üye yaprağını çıkarır. |
 
 **Sessiz üye olamaz.** İstemci, sunucunun üye listesine bakarak kişi eklemez;
-kişi eklemek için kullanıcının açık eylemi gerekir. Ekrandaki üye listesi MLS
+kişi eklemek için kullanıcının açık eylemi gerekir (grubu kurarken seçmek de budur). Ekrandaki üye listesi MLS
 ağacından gelir ve her değişiklik, onu imzalayan üyeyle birlikte gösterilir.
 Dış commit ve tek başına öneri (`Proposal`) reddedilir; GroupInfo yayımlanmaz.
 
@@ -139,7 +139,47 @@ Hiçbir cihaz grubu sürdüremiyorsa ya da yönetici isterse grup **yeni kuşakl
 baştan kurulur. İstemci daha yüksek kuşağı ancak grupta tanıdığı bir kişinin
 güvenilir cihazından gelirse kabul eder ve bunu gösterir. Düz metne dönüş yoktur.
 
+### Yeni grup baştan şifrelidir
+
+Yeni istemcinin kurduğu her grup (Pomodoro odası dahil) şifreli açılır; ayrı bir adım yoktur.
+
+1. İstemci grubun kimliğini kendisi seçer, niyetini (ad, seçilen kişiler) diske yazar
+   ve `POST /api/conversations/encrypted` ile açar. Sunucu grubu **0. kuşakta**, yani
+   anahtarı henüz kurulmamış ama şifreli olarak kaydeder: düz mesajı o andan sonra
+   herkesten `encryption_required` ile geri çevirir. Aynı istek yinelenirse ikinci grup açılmaz.
+2. İstemci hazır cihazlarla 1. kuşağı kurar. Kurulum yarıda kalırsa (ağ, kapanma)
+   sıradaki eşitleme diskteki niyetten sürdürür. O zamana kadar gruba kimse yazamaz ve
+   ekran "Grubun şifrelemesi kuruluyor" der.
+3. Kuran cihaz hiç dönmezse grubun yöneticisi başka bir cihazından "Şifrelemeyi baştan
+   kur" ile kurar.
+
+**Hazır olmayan üye grubu durdurmaz.** Eski sürüm kullanan, hiç giriş yapmamış ya da
+cihazı onay bekleyen kişi gruba alınır ama anahtarı almaz; ekranda adıyla "güncelleyince
+katılacak" yazar. Hazır olunca yetkili bir üyenin istemcisi onu kendiliğinden ekler;
+o sırada yazan olursa ekleme ilk mesajdan önce yapılır. Eklenmeden önceki mesajları okuyamaz.
+
+Bu, "sessiz üye olamaz" kuralını delmez. Beklenenlerin listesi sunucudan değil, kuranın
+ekranda seçtiği kişilerden gelir; imzalı commit'in içinde, bütün üyelere taşınır. Bir üye
+listeyi ilk kez gördüğü commit'ten alır, sonra yalnızca kısaltır: ne sunucu ne sonradan
+gelen bir commit ona ad ekleyebilir. Kişi katılınca, gruptan çıkınca ya da çıkarılınca
+listeden düşer; ekleme yine herkesin sohbetinde görünür. Kalan risk ilk tanışma riskidir:
+hiç görülmemiş kişinin ilk cihazına, birebirdeki gibi, güvenilir (ADR-024).
+
+Reddedilen yol: hazır olmayan varken grubu hiç kurmamak. Daha basitti, ama yayındaki
+sürümler güncellenene kadar neredeyse hiçbir grup kurulamazdı.
+
+Grup kurulduktan **sonra** eklenen kişi ise hazır olmalıdır; değilse adıyla söylenir ve eklenmez.
+
+Eski istemcinin kurduğu grup eskisi gibi düz açılır, o istemci bozulmaz. Eski istemci
+şifreli bir gruba alınırsa grubu görür, yazamaz ve okuyamaz; güncelleyince katılır.
+Eski sunucuda yeni uç yoktur: istemci "sunucu henüz şifreli grup açamıyor" der ve
+düz grup da açmaz.
+
 ### Düz gruptan geçiş
+
+Önceden kurulmuş ya da eski istemcinin kurduğu gruplar içindir. Geri dönüşü olmadığından
+kendiliğinden yapılmaz; hazır grupta sahibine ve yöneticisine sohbetin üstünde
+"Şifrelemeyi aç" düğmesi çıkar.
 
 1. Sunucu, bütün üyelerin bütün etkin cihazlarının anahtar paketi varsa grubu
    "hazır" gösterir; değilse kimi beklediğini söyler.
@@ -152,12 +192,10 @@ Geçişe kadar grupta "uçtan uca şifreli değil" yazar. Eski mesajlar yeniden
 şifrelenmez: sunucudan geçtikleri anda okunabilirlerdi, bu değişmez. Ekran metni:
 "Bundan sonraki mesajlar uçtan uca şifreli. Önceki mesajlar şifresiz gönderildi."
 
-Yeni grup da düz açılır: kuran kişi üyelerin hazır olduğunu bilemez, şifreli açmak
-güncellenmemiş üyeyi dışarıda bırakırdı. Hazır olunca aynı yolla çevrilir.
 Güncellenmemiş üye çevirmeyi engeller ve adıyla gösterilir; düz grupta yazmayı
 ve okumayı sürdürür.
 
-Fotoğrafın anahtarı mesaj gövdesindedir (ADR-031); çevrilmiş grupta gövdeyle
+Fotoğrafın anahtarı mesaj gövdesindedir (ADR-031); şifreli grupta gövdeyle
 birlikte şifrelenir, düz grupta sunucu onu görür.
 
 ## Sunucunun görmeye devam ettiği
@@ -179,6 +217,7 @@ birlikte şifrelenir, düz grupta sunucu onu görür.
   birbirinin mesajını çözemez; sızıntı değil, kesintidir.
 - Şifreli grubun üyesi eski sürümlü yeni bir cihazla girerse o cihaz grubu
   okuyamaz ve yazamaz; güncelleyince ve sahibi onaylayınca eklenir.
+- "Baştan kur", üye listesini sunucudan alır; bu yüzden kimlerle kurulduğu onaydan önce gösterilir.
 - Çalışma belleğindeki anahtarlar silinirken üzeri yazılmaz.
 - iOS ve Android ARM, OpenMLS'in "derlenir ama resmî desteklenmez" listesinde.
 
@@ -208,14 +247,14 @@ birlikte şifrelenir, düz grupta sunucu onu görür.
 ## Dağıtım sırası
 
 1. Sunucu (yalnızca ekleyen göç). Eski istemciler etkilenmez, hiçbir grup hazır değildir.
-   Yeni istemci eski sunucuda da çalışır; gruplar düz kalır.
+   Yeni istemci eski sunucuda da çalışır; var olan gruplar düz kalır, yeni grup kurulamaz.
 2. İstemciler; anahtar paketi yükler ve şifreli grubu okur. Her platformda
    yayımlanan ilk MLS'li sürüm, o platformun en düşük şifreli grup sürümüdür.
    Paket yükleyen cihaz "hazır" sayıldığından hiçbir istemci, üyelik bildirimlerini
    ve şifreleme durumunu gösteren ekranlar olmadan yayımlanmaz. Akış üç istemcide
    de ortaktır (`crypto/src/group_flow.rs`); platforma yalnızca ağ, depo ve ekran kalır.
-3. Bütün üyeleri güncellenen grup hazır olur ve çevrilir. Grup grup ilerler;
+3. Yeni gruplar o anda şifreli açılır. Eski grup, bütün üyeleri güncellenince çevrilir;
    en düşük sürümü zorlamak gerekmez, ama geçişi hızlandırır.
 
-Sunucu, şifreli grup varken eski sürüme döndürülmez: eski sunucu dönem
+Sunucu, şifreli grup varken (yani yeni istemciyle kurulan ilk gruptan sonra) eski sürüme döndürülmez: eski sunucu dönem
 denetlemez ve düz mesajı kabul eder. İstemciler yine de düz yazmaz.

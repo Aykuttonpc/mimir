@@ -30,7 +30,7 @@ görememesi ve teslim edileni silmesi (ADR-025) korunmalı.
 
 - Sunucu fotoğrafın boyunu, zamanını, kimden hangi sohbete gittiğini görür.
 - Şifreliye çevrilmemiş grupta anahtar sunucudan açık geçer; sunucu o fotoğrafı
-  açabilir. Çevrilmiş grupta anahtar da şifrelidir (ADR-028).
+  açabilir. Şifreli grupta anahtar da şifrelidir (ADR-028).
 - Fotoğraflar cihazda şifreli durur; yedeği yoktur.
 - Sunucuda kalıcı bir klasör gerekir (`Photos__Directory`). Bir kopya API için yeterlidir;
   birden çok sunucu ortak depo ister.
