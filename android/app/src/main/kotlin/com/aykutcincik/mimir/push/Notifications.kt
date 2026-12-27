@@ -122,7 +122,7 @@ object Notifications {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             ctx.getSystemService(NotificationManager::class.java)?.createNotificationChannel(
                 NotificationChannel(CHANNEL_ID_ROOM, "Pomodoro", NotificationManager.IMPORTANCE_HIGH).apply {
-                    description = "Mola başladı, odak başladı ve oturum planı"
+                    description = "Mola başladı, odak başladı, oturum planı ve zamanı gelen işler"
                     enableVibration(true)
                 }
             )

@@ -107,7 +107,7 @@ fun ChatScreen(
     onOpenGroupDetail: (() -> Unit)? = null,
     onStartCall: ((peerUserId: String) -> Unit)? = null,
     onOpenSecurity: ((peerUserId: String) -> Unit)? = null,
-    onOpenRoom: ((title: String, pomodoro: Boolean) -> Unit)? = null,
+    onOpenRoom: ((title: String, pomodoro: Boolean, plan: Boolean) -> Unit)? = null,
     onOpenGroupSecurity: ((title: String, encrypt: Boolean) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
@@ -431,10 +431,9 @@ fun ChatScreen(
                         }
                     }
                     val isRoom = pomodoro
-                    if (isGroup && isRoom != null && onOpenRoom != null) {
-                        IconButton(onClick = { onOpenRoom(groupName, isRoom) }) {
-                            if (isRoom) WellIcon("Pomodoro odası")
-                            else Icon(Icons.Filled.Call, contentDescription = "Grup araması", tint = MaterialTheme.colorScheme.primary)
+                    if (isGroup && isRoom == false && onOpenRoom != null) {
+                        IconButton(onClick = { onOpenRoom(groupName, false, false) }) {
+                            Icon(Icons.Filled.Call, contentDescription = "Grup araması", tint = MaterialTheme.colorScheme.primary)
                         }
                     }
                     if (isGroup && onOpenGroupDetail != null) {
@@ -457,6 +456,9 @@ fun ChatScreen(
         },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+            if (pomodoro == true && onOpenRoom != null) {
+                RoomTabs(onRoom = { onOpenRoom(groupName, true, false) }, onPlan = { onOpenRoom(groupName, true, true) })
+            }
             security.banner?.takeIf { isGroup }?.let { text ->
                 val encrypts = security.offersEncryption
                 SecurityBanner(

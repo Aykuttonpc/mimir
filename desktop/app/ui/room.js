@@ -24,6 +24,7 @@ class PomodoroRoom {
       this.known = null;
       this.root.classList.remove('ready');
       this.goal.value = '';
+      this.board.close();
     }
     this.id = id;
     this.#storyCard();
@@ -33,10 +34,21 @@ class PomodoroRoom {
     if (call && this.id === id) { this.participants = call.participants; this.renderCall(); }
   }
 
+  /** 'room' sayacı ve masaları, 'plan' panoyu gösterir. Oda ikisinde de açık kalır. */
+  show(view) {
+    const plan = view === 'plan';
+    this.root.dataset.view = plan ? 'plan' : 'room';
+    this.stage.hidden = this.side.hidden = plan;
+    this.board.show(plan);
+    (plan ? this.board.panel : this.stage).append(this.callSlot);
+    if (plan) this.#lower(); else if (this.id) this.#raise();
+  }
+
   close() {
     this.id = null;
     this.finale.stop();
     this.story.close();
+    this.board.close();
     this.#lower();
   }
 
@@ -99,20 +111,28 @@ class PomodoroRoom {
     this.controls = el('div', { className: 'controls' });
     this.seats = el('div', { className: 'seats' });
     this.goal = el('input', { maxLength: 120, placeholder: 'Bu turda ne bitireceksin?', ariaLabel: 'Bu turun hedefi' });
-    this.goalForm = el('form', { className: 'goal', on: { submit: (e) => { e.preventDefault(); this.goal.blur(); this.#act('goal', { goal: this.goal.value }); } } },
-      this.goal, el('button', { textContent: 'Yaz' }));
+    this.goalForm = el('form', { className: 'goal', on: { submit: async (e) => {
+      e.preventDefault();
+      const goal = this.goal.value.trim();
+      if (!goal) return this.goal.focus();
+      this.goal.blur();
+      if (await this.#act('goal', { goal, addCard: true })) this.goal.value = '';
+    } } }, this.goal, el('button', { textContent: 'Yaz' }), button('Panodan seç', () => this.board.choose()));
+    this.goalForm.lastChild.type = 'button';
     this.goalAsk = el('div', { className: 'goal ask' });
     this.cheers = el('div', { className: 'cheers' }, ...Object.entries(PomodoroRoom.CHEERS).map(([emoji, name]) =>
       el('button', { title: name, ariaLabel: `${name} gönder`, on: { click: () => this.#act('cheer', { emoji }) } }, icon(emoji))));
     this.callSlot = el('div', { className: 'callslot' });
     this.levels = new LevelPanel(this.host, async (minutes) => await this.#act('dailyGoal', { minutes }) ? '' : this.error.textContent);
-    this.lessons = new LessonPanel(this.host, async (action, value) => {
+    const quietly = async (action, value) => {
       const saved = await this.#act(action, value);
       const error = this.error.textContent;
-      // Hata listenin yanında yazar; sayacın altında ikinci kez görünmesin.
+      // Hata işlemin yapıldığı yerde yazar; sayacın altında ikinci kez görünmesin.
       this.#say('');
       return saved ? '' : error || 'Kaydedilemedi, yeniden dene.';
-    });
+    };
+    this.lessons = new LessonPanel(this.host, quietly);
+    this.board = new RoomBoard(this.host, quietly, this.lessons.node);
     this.race = el('ol', { className: 'race' });
     this.goalBar = el('div', { className: 'groupgoal' });
     this.podium = this.#podium();
@@ -135,13 +155,13 @@ class PomodoroRoom {
     this.story.onleave = () => { this.#storyCard(); if (this.id) this.#raise(); };
     this.finale = new RoundEnd(this.root, this.story, () => (this.call.active ?? this.call).conversationId === this.id ? this.callSlot : null);
     this.root.classList.add('room');
-    this.root.replaceChildren(
-      el('section', { className: 'stage' }, this.sky, this.dial, this.controls, this.error, this.levels.news, this.seats, this.goalForm, this.goalAsk, this.cheers, this.callSlot),
-      el('section', { className: 'side' }, this.lessons.node, this.levels.node, this.storySlot,
+    this.stage = el('section', { className: 'stage' }, this.sky, this.board.due, this.dial, this.controls, this.error, this.levels.news, this.seats, this.goalForm, this.goalAsk, this.cheers, this.callSlot);
+    this.side = el('section', { className: 'side' }, this.lessons.node, this.levels.node, this.storySlot,
         el('h3', { textContent: 'Haftalık yarış' }), this.podium, this.race, this.goalBar, this.trophy,
         el('h3', { textContent: 'Sıradaki oturum' }), this.plan,
-        el('h3', { textContent: 'Odada neler oldu' }), this.feed, this.tools, el('div', { className: 'tools' }, this.bell)),
-      this.dialog, this.finale.said);
+        el('h3', { textContent: 'Odada neler oldu' }), this.feed, this.tools, el('div', { className: 'tools' }, this.bell));
+    this.root.replaceChildren(this.board.node, this.stage, this.side, this.board.panel,
+      this.dialog, ...this.board.dialogs, this.finale.said);
   }
 
   #storyCard() { this.storySlot.replaceChildren(this.story.entry()); }
@@ -198,17 +218,22 @@ class PomodoroRoom {
 
     const mine = s.seats.find((p) => p.userId === this.host.me.id);
     const resting = s.phase === 'ShortBreak' || s.phase === 'LongBreak';
-    this.goalForm.hidden = !s.seated || resting;
-    if (document.activeElement !== this.goal) this.goal.value = mine?.goal ?? '';
-    this.goalAsk.hidden = !(resting && mine?.goal);
+    // Hedef konmuşsa kutu yerine kendisi ve "Yaptım" görünür; tur bitmeden de işaretlenebilir.
+    this.goalForm.hidden = !s.seated || resting || !!mine?.goal;
+    this.goalAsk.hidden = !mine?.goal;
     this.goalAsk.replaceChildren(el('span', { textContent: `Hedefin: ${mine?.goal ?? ''}` }),
       ...(mine?.goalDone == null
-        ? [button('Bitti ✅', () => this.#act('goalResult', { done: true }), 'primary'), button('Bitmedi', () => this.#act('goalResult', { done: false }))]
-        : [el('strong', { textContent: mine.goalDone ? 'Bitirdin. Kuyudan bir yudum hak ettin.' : 'Sonraki tura kaldı' })]));
+        ? [button('Yaptım ✅', () => this.#act('goalResult', { done: true }), 'primary'),
+          resting ? button('Bitmedi', () => this.#act('goalResult', { done: false })) : button('Değiştir', () => this.board.choose())]
+        : [el('strong', { textContent: mine.goalDone ? 'Bitirdin. Kuyudan bir yudum hak ettin.' : 'Sonraki tura kaldı' }),
+          resting ? null : button('Yeni hedef', () => this.board.choose())].filter(Boolean)));
     this.cheers.hidden = !s.seated;
     this.tools.hidden = !s.canManage;
     this.tools.lastChild.hidden = !s.isAdmin;
 
+    this.board.render(this.id, s);
+    // Yayını tam ekran izleyenin ya da hikâyedeki kişinin önüne soru çıkmasın.
+    if (!this.call.full && !StoryPlayer.open && !this.dialog.open) this.board.offer();
     this.renderCall();
     this.#renderRace();
     this.#renderPlan();
@@ -295,7 +320,7 @@ class PomodoroRoom {
 
   /** 3B sahne yalnızca oda açıkken yaşar; kurulamazsa hiçbir şey eksilmez, resimler görünür. */
   async #raise() {
-    if (this.scene || this.raising || this.flat || StoryPlayer.open || document.body.classList.contains('phone')) return;
+    if (this.scene || this.raising || this.flat || this.root.dataset.view === 'plan' || StoryPlayer.open || document.body.classList.contains('phone')) return;
     this.raising = true;
     let scene;
     try {
@@ -348,24 +373,9 @@ class PomodoroRoom {
   static get silent() { return localStorage.getItem('oda-sessiz') === '1'; }
 
   /** Odak başlarken yükselen, mola başlarken alçalan üç nota; bakmadan ayırt edilir. */
-  async #chime(focus) {
+  #chime(focus) {
     if (PomodoroRoom.silent) return;
-    // Linux paketindeki pencere motoru ses çalamaz; orada sesi uygulamanın kendisi çalar.
-    if (await this.host.chime?.(focus).catch(() => false)) return;
-    try {
-      const audio = this.audio ??= new AudioContext();
-      audio.resume();
-      const notes = focus ? [523, 659, 784] : [784, 659, 523];
-      [...notes, ...notes].forEach((hz, i) => {
-        const tone = audio.createOscillator(), gain = audio.createGain(), at = audio.currentTime + i * 0.2 + (i > 2 ? 0.4 : 0);
-        tone.frequency.value = hz;
-        gain.gain.setValueAtTime(0.25, at);
-        gain.gain.exponentialRampToValueAtTime(0.001, at + 0.5);
-        tone.connect(gain).connect(audio.destination);
-        tone.start(at);
-        tone.stop(at + 0.5);
-      });
-    } catch { /* Ses çalınamazsa ekran ve bildirim yeter. */ }
+    chimes(this.host, focus);
   }
 
   #bell() {

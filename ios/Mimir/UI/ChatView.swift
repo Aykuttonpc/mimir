@@ -53,7 +53,12 @@ struct ChatView: View {
                 if let last { proxy.scrollTo(last, anchor: .bottom) }
             }
         }
-        .safeAreaInset(edge: .top) { if let warning { banner(warning) } }
+        .safeAreaInset(edge: .top) {
+            VStack(spacing: 0) {
+                if pomodoro { tabs }
+                if let warning { banner(warning) }
+            }
+        }
         .safeAreaInset(edge: .bottom) { composer }
         .navigationTitle(renamed ?? title)
         .navigationBarTitleDisplayMode(.inline)
@@ -66,10 +71,6 @@ struct ChatView: View {
             } else {
                 Button { GroupCalls.shared.open(conversationId, title: title) } label: { Image(systemName: "phone") }
                     .accessibilityLabel("Grup araması")
-                if pomodoro {
-                    NavigationLink(value: RoomTarget(id: conversationId, title: title)) { Image("Kuyu") }
-                        .accessibilityLabel("Pomodoro odası")
-                }
                 Button { showsSecurity = true } label: {
                     Image(systemName: groupLock)
                 }
@@ -119,6 +120,28 @@ struct ChatView: View {
         return trust == "changed"
             ? "\(title) başka bir cihaza geçmiş. Güvenlik kodunu karşılaştırıp onaylamadan mesaj gönderilmez."
             : "\(title) onaylamadığın bir cihaz kullanıyor. O cihazdan gelenler onayını bekliyor."
+    }
+
+    /// Oda ve Planlama'da aynı sekmeleri ortak sayfa çizer.
+    private var tabs: some View {
+        HStack(spacing: 0) {
+            NavigationLink(value: RoomTarget(id: conversationId, title: title)) { tab("Oda") }
+            tab("Sohbet", selected: true)
+                .foregroundStyle(.primary)
+                .accessibilityAddTraits(.isSelected)
+            NavigationLink(value: RoomTarget(id: conversationId, title: title, plan: true)) { tab("Planlama") }
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .background(.bar)
+    }
+
+    private func tab(_ name: String, selected: Bool = false) -> some View {
+        Text(name)
+            .font(.subheadline.weight(selected ? .semibold : .regular))
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
+            .overlay(alignment: .bottom) { if selected { Rectangle().fill(.tint).frame(height: 2) } }
     }
 
     private func banner(_ text: String) -> some View {

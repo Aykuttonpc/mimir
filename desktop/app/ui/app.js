@@ -30,6 +30,8 @@ const host = {
   chime: (focus) => invoke('chime', { focus }),
   get me() { return state.me; },
   title: (id) => state.conversations.find((c) => c.id === id)?.title ?? '',
+  tab: (tab) => selectTab(tab),
+  due: (count) => dueBadge($('tab-plan'), count),
   sheet: (title, ...children) => sheet(title, ...children),
   closeSheet: () => $('sheet').close(),
 };
@@ -38,6 +40,7 @@ $('in-call').append(voice.card);
 $('sharing').replaceWith(Object.assign(voice.sharing, { id: 'sharing', hidden: true }));
 $('call-stage').replaceWith(voice.stage);
 document.body.append(voice.said);
+const ring = new CallRing(host, voice, (id) => openChat(id));
 const room = new PomodoroRoom($('room'), host, voice);
 const chatPhotos = new ChatPhotos(host, {
   target: () => (state.me && state.open && !$('talk').hidden ? state.open : null),
@@ -209,6 +212,8 @@ async function enter() {
   renderList();
   checkOwnDevices();
   loadPeople();
+  // Pencere açılmadan gelen arama haberi kaçmış olabilir.
+  call('ringingCalls').then((calls) => ring.update({ type: 'ringing', calls })).catch(() => {});
   await loadPhotos(false);
   loadPhotos();
 }
@@ -219,6 +224,7 @@ async function loadPeople() {
   try {
     [state.friends, state.requests] = await Promise.all([call('friends'), call('friendRequests')]);
     renderList();
+    renderCall();
     if (state.open) renderMessages();
   } catch { /* Bağlantı yokken sohbetler yine açılır; kişiler sonraki bağlantıda gelir. */ }
 }
@@ -340,7 +346,7 @@ $('search').addEventListener('input', renderList);
 async function openChat(id) {
   const chat = state.conversations.find((c) => c.id === id);
   if (!chat) return;
-  if (state.open?.id !== id) { $('draft').value = ''; stopEditing(); }
+  if (state.open?.id !== id) { host.due(0); $('draft').value = ''; stopEditing(); }
   state.open = chat;
   state.trust = null;
   state.guard = null;
@@ -355,11 +361,9 @@ async function openChat(id) {
   if (chat.direct && chat.peer) checkTrust(chat);
   else checkGroup(chat);
   selectTab(chat.pomodoro ? state.tab : 'chat');
-  if (!chat.direct) {
-    const reply = await call('groupCall', { conversationId: id }).catch(() => null);
-    if (reply) { state.calls.set(id, reply.participants); renderCall(); renderList(); }
-    loadMembers(id);
-  }
+  const reply = await call('groupCall', { conversationId: id }).catch(() => null);
+  if (reply) { state.calls.set(id, reply.participants); renderCall(); renderList(); }
+  if (!chat.direct) loadMembers(id);
 }
 
 /** Arkadaşın olmayan üyelerin adı yalnızca grubun ayrıntısında yazar. */
@@ -399,23 +403,27 @@ function selectTab(tab) {
   const { id, title, pomodoro } = state.open;
   if (pomodoro) state.tab = tab;
   $('tabs').hidden = !pomodoro;
-  $('tab-room').setAttribute('aria-current', String(tab === 'room'));
-  $('tab-chat').setAttribute('aria-current', String(tab === 'chat'));
-  $('room').hidden = tab !== 'room';
-  $('talk').hidden = tab === 'room';
-  if (tab === 'room') room.open(id, title);
-  else { room.close(); $('messages').scrollTop = $('messages').scrollHeight; $('draft').focus(); }
+  for (const name of ['room', 'chat', 'plan']) $(`tab-${name}`).setAttribute('aria-current', String(tab === name));
+  $('room').hidden = tab === 'chat';
+  $('talk').hidden = tab !== 'chat';
+  if (tab !== 'chat') {
+    if (room.id !== id) room.open(id, title);
+    room.show(tab);
+  } else { room.close(); $('messages').scrollTop = $('messages').scrollHeight; $('draft').focus(); }
   renderCall();
 }
 $('tab-room').addEventListener('click', () => selectTab('room'));
 $('tab-chat').addEventListener('click', () => selectTab('chat'));
+$('tab-plan').addEventListener('click', () => selectTab('plan'));
 
 function renderCall() {
   const chat = state.open;
   const inRoom = !$('room').hidden;
   if (inRoom) room.renderCall();
-  $('call-slot').hidden = !chat || chat.direct || inRoom;
-  if (!$('call-slot').hidden) mount($('call-slot'), callBar(voice, state.calls.get(chat.id) ?? [], chat.id, chat.title));
+  // Birebir arama yalnızca arkadaşlar arasındadır; süren arama her durumda kapatılabilsin.
+  const callable = chat && (!chat.direct || voice.active?.conversationId === chat.id || state.friends.some((f) => f.userId === chat.peer));
+  $('call-slot').hidden = !callable || inRoom;
+  if (!$('call-slot').hidden) mount($('call-slot'), callBar(voice, state.calls.get(chat.id) ?? [], chat.id, chat.title, chat.direct));
   voice.render(chat?.id === voice.active?.conversationId);
   // Başka sohbete geçince de arama elinin altında kalsın.
   $('in-call').hidden = !voice.active && !voice.cardNote.textContent;
@@ -950,6 +958,7 @@ listen('update', async ({ payload }) => {
   if (payload.type === 'online' && state.outdated) return location.reload();
   if (!state.me) return;
   voice.update(payload);
+  ring.update(payload);
   room.update(payload);
   switch (payload.type) {
     case 'online': $('net').textContent = ''; loadPeople(); loadPhotos(); break;

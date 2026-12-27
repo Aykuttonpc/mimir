@@ -15,6 +15,7 @@ tamamlar. Kurallar az ve odada tek ekranda okunur olmalı.
 | Puan | 1 odak dakikası 1 puan. Günde en çok 12 saat sayılır. |
 | Günlük hedef | Kişi seçer (15–600 dakika). Tamamlanınca günde bir kez hedefin beşte biri kadar bonus. |
 | Haftalık grup hedefi | Odanın var olan hedefi. Tamamlanınca o hafta odada en az 25 dakika çalışan herkese 60 puan, kişi başına haftada bir kez. |
+| Pano kartı | Üzerinde en az 10 dakika çalışılan kart bitince 10 puan, günde en çok 5 kart (ADR-034). |
 | Seri | En az 15 dakika çalışılan art arda günler. Bugün bitmeden bozulmaz. |
 | Rozet | Yedi tane, her simgeye bir tane. |
 

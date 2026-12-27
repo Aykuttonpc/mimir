@@ -407,7 +407,7 @@ class EkranResimleriTest {
             ChatScreen(
                 accessToken = ANAHTAR, currentUserId = BEN, conversationId = sohbet, displayName = ad, isGroup = grup,
                 realtime = baglanti, onBack = {}, onOpenGroupDetail = {}, onStartCall = {}, onOpenSecurity = {},
-                onOpenRoom = { _, _ -> },
+                onOpenRoom = { _, _, _ -> },
             )
         }
         // Gerçek bağlantı kurulmaz; ekran bağlanmış hâliyle görünsün diye olay elle verilir.

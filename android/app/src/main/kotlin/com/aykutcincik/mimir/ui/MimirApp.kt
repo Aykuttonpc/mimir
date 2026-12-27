@@ -95,7 +95,7 @@ sealed interface AuthDetail {
     data object ChangePassword : AuthDetail
     data object Call : AuthDetail   // Sprint #12 — fullscreen call UI (CallManager state'inden render)
     data object NewGroup : AuthDetail
-    data class Room(val conversationId: String, val title: String) : AuthDetail
+    data class Room(val conversationId: String, val title: String, val plan: Boolean = false) : AuthDetail
     /** [back]: arama ekranından geri dönülecek yer. [join]: kullanıcı katılmayı zaten istedi. */
     data class GroupCall(val conversationId: String, val title: String, val back: AuthDetail?, val join: Boolean = false) : AuthDetail
     data class GroupDetail(val conversationId: String) : AuthDetail
@@ -422,8 +422,8 @@ private fun AuthedScaffold(
                                     }
                                 }
                             } else null,
-                            onOpenRoom = { title, pomodoro ->
-                                val next = if (pomodoro) AuthDetail.Room(detail.conversationId, title)
+                            onOpenRoom = { title, pomodoro, plan ->
+                                val next = if (pomodoro) AuthDetail.Room(detail.conversationId, title, plan)
                                 else AuthDetail.GroupCall(detail.conversationId, title, back = detail)
                                 onUpdate(state.copy(detail = next))
                             },
@@ -490,6 +490,7 @@ private fun AuthedScaffold(
                     is AuthDetail.Room -> RoomScreen(
                         conversationId = detail.conversationId,
                         title = detail.title,
+                        plan = detail.plan,
                         onBack = { onUpdate(state.copy(detail = AuthDetail.Chat(detail.conversationId, detail.title, isGroup = true))) },
                     )
                     is AuthDetail.GroupCall -> key(detail.conversationId) {

@@ -126,6 +126,7 @@ class LevelPanel {
         'Odada geçen her odak dakikası 1 puan. Mola sayılmaz. Süreyi sunucu ölçer, günde en çok 12 saat sayılır.',
         'Günlük hedefini tamamladığın gün, hedefinin beşte biri kadar bonus alırsın.',
         `Grup haftalık hedefini tamamlayınca o hafta en az 25 dakika çalışan herkes ${weekBonus} puan alır. Birkaç grupta olsan da haftada bir kez.`,
+        'Panodaki bir işin üzerinde en az 10 dakika çalışıp bitirirsen 10 puan alırsın, günde en çok 5 iş.',
         'En az 15 dakika çalıştığın her gün serini uzatır, bir gün boş geçersen seri sıfırlanır. Seri ve rozetler puan vermez.',
         'Puanın birikir, seviyen düşmez. Seviyen bütün odalarda aynıdır, eski çalışmaların da sayılır.',
         'Grup arkadaşların seviyeni ve serini görür. Hedefin ve rozet listen yalnızca sana görünür.',
