@@ -6,6 +6,7 @@ use std::sync::{Mutex, MutexGuard};
 
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
+use mimir_crypto::StatePart;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
@@ -16,7 +17,7 @@ use crate::{Error, Result};
 pub struct Stored {
     pub sender: String,
     pub body: String,
-    /// "sending" | "sent" | "failed" | "received" | "unreadable"
+    /// "sending" | "sent" | "failed" | "received" | "unreadable" | "notice"
     pub status: String,
     pub edited: bool,
     /// Uygulanan son içeriğin, gönderenin yazdığı zamanı: eski düzenleme yenisini ezmesin.
@@ -124,6 +125,35 @@ impl Store {
             .query_row("SELECT value FROM kv WHERE key = ?1", [key], |r| r.get(0))
             .optional()?;
         blob.map(|b| self.open_sealed(key, &b)).transpose()
+    }
+
+    /// Grup durumunun parçaları. Değer zaten şifreli ve adına bağlıdır; ikinci kez şifrelenmez.
+    pub fn parts(&self) -> Result<Vec<StatePart>> {
+        let db = self.db();
+        let mut statement = db.prepare("SELECT substr(key, 5), value FROM kv WHERE key LIKE 'mls:%'")?;
+        let rows = statement.query_map([], |r| {
+            let value: Vec<u8> = r.get(1)?;
+            Ok(StatePart { name: r.get(0)?, value: Some(String::from_utf8_lossy(&value).into_owned()) })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Hepsi ya da hiçbiri: anahtar paketi silinip davetle gelen grup yazılmadan kalmasın.
+    pub fn save_parts(&self, parts: &[StatePart]) -> Result<()> {
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        for part in parts {
+            let key = format!("mls:{}", part.name);
+            match &part.value {
+                Some(value) => tx.execute(
+                    "INSERT OR REPLACE INTO kv (key, value) VALUES (?1, ?2)",
+                    params![key, value.as_bytes()],
+                )?,
+                None => tx.execute("DELETE FROM kv WHERE key = ?1", [key])?,
+            };
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     pub fn remove(&self, key: &str) -> Result<()> {

@@ -77,7 +77,8 @@ struct FriendsView: View {
             }
             .navigationTitle("Arkadaşlar")
             .navigationDestination(item: $openChat) { chat in
-                ChatView(conversationId: chat.conversationId, title: chat.title, peer: chat.peer, direct: true, pomodoro: false)
+                ChatView(conversationId: chat.conversationId, title: chat.title, peer: chat.peer, direct: true, pomodoro: false,
+                         startsEncrypted: true)
             }
             .alert("Arkadaşlıktan çıkar", isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }),
                    presenting: leaving) { friend in

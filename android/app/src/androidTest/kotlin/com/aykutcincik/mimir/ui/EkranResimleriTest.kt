@@ -164,7 +164,7 @@ class EkranResimleriTest {
         ac {
             Sekmede("Messages") {
                 SecurityBanner(
-                    text = "Hesabına yeni bir cihaz eklendi. Sen değilsen hemen kaldır.", action = "İncele", onClick = {},
+                    text = "Hesabında onayını bekleyen bir cihaz var. O cihaz senin mesajlarını şimdilik alamıyor.", action = "İncele", onClick = {},
                 )
                 ChatListScreen(accessToken = ANAHTAR, onOpenChat = { _, _, _ -> }, onNewChat = {})
             }
@@ -342,7 +342,6 @@ class EkranResimleriTest {
     @Test
     fun cihazlarim() {
         oturumAc()
-        // Kendi listesi önce boş görülmeli; sonradan eklenen cihaz ancak o zaman onay bekler.
         veri.cihazlar[BEN] = listOf("cihaz-k7m2qx" to CryptoMachine.create(BEN))
         ac { SecurityScreen(userId = BEN, username = null, onBack = {}) }
         bekle("Bu cihaz")

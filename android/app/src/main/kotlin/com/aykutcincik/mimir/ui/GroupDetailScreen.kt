@@ -45,6 +45,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.aykutcincik.mimir.Apis
+import com.aykutcincik.mimir.crypto.E2ee
+import com.aykutcincik.mimir.crypto.E2eeException
+import com.aykutcincik.mimir.crypto.MessageBox
+import com.aykutcincik.mimir.crypto.NeedsApprovalException
 import com.aykutcincik.mimir.data.ApiResult
 import com.aykutcincik.mimir.data.ConversationDetailDto
 import com.aykutcincik.mimir.data.ConversationMemberDto
@@ -66,6 +70,8 @@ fun GroupDetailScreen(
     conversationId: String,
     onBack: () -> Unit,
     onLeft: () -> Unit,
+    onOpenSecurity: ((title: String) -> Unit)? = null,
+    onReview: ((userId: String, username: String) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val msgApi = remember(accessToken) { Apis.messaging(accessToken) }
@@ -89,6 +95,31 @@ fun GroupDetailScreen(
             is ApiResult.Failure -> errorText = "Bağlantı hatası: ${r.cause.message}"
         }
         loading = false
+    }
+
+    fun decide(done: suspend () -> Unit, onApproval: suspend () -> Unit = {}, work: suspend () -> Unit) {
+        scope.launch {
+            try {
+                work()
+                done()
+            } catch (e: NeedsApprovalException) {
+                errorText = e.message
+                onApproval()
+            } catch (e: E2eeException) {
+                errorText = e.message
+            }
+        }
+    }
+
+    /** Onay bekleyen, eklenecek kişi değil gruptaki biri de olabilir. */
+    suspend fun review(friend: FriendDto) {
+        val waiting = try {
+            E2ee.security(friend.userId).devices.any { !it.trusted }
+        } catch (_: E2eeException) {
+            false
+        }
+        if (waiting) onReview?.invoke(friend.userId, friend.username)
+        else onOpenSecurity?.invoke(detail?.name ?: "Grup")
     }
 
     LaunchedEffect(conversationId) { reload() }
@@ -189,6 +220,24 @@ fun GroupDetailScreen(
                     )
                 }
             }
+            if (onOpenSecurity != null) {
+                val encrypted = E2ee.isGroupEncrypted(conversationId)
+                Surface(
+                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                    shape = MaterialTheme.shapes.medium,
+                    onClick = { onOpenSecurity(d.name ?: "Grup") },
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                        Text("Şifreleme", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            if (encrypted) "Uçtan uca şifreli" else "Uçtan uca şifreli değil",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (encrypted) MaterialTheme.colorScheme.tertiary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
             Spacer(Modifier.size(16.dp))
 
             // Members
@@ -254,13 +303,11 @@ fun GroupDetailScreen(
         AddMemberDialog(
             accessToken = accessToken,
             existingIds = existingIds,
-            onAdd = { userId ->
-                scope.launch {
-                    when (val r = msgApi.addMember(conversationId, userId)) {
-                        is ApiResult.Success -> { addOpen = false; reload() }
-                        is ApiResult.Error -> errorText = "Eklenemedi (HTTP ${r.code}) ${r.errorKey ?: ""}"
-                        is ApiResult.Failure -> errorText = "Bağlantı: ${r.cause.message}"
-                    }
+            onAdd = { friend ->
+                // Hata iletinin arkasında kalmasın diye pencere önce kapanır.
+                addOpen = false
+                decide(done = { reload() }, onApproval = { review(friend) }) {
+                    MessageBox.withGroups { it.addMembers(conversationId, listOf(friend.userId)) }
                 }
             },
             onDismiss = { addOpen = false },
@@ -285,13 +332,7 @@ fun GroupDetailScreen(
             confirmButton = {
                 TextButton(onClick = {
                     leaveConfirm = false
-                    scope.launch {
-                        when (val r = msgApi.removeMember(conversationId, currentUserId)) {
-                            is ApiResult.Success -> onLeft()
-                            is ApiResult.Error -> errorText = "Ayrılınamadı (HTTP ${r.code}) ${r.errorKey ?: ""}"
-                            is ApiResult.Failure -> errorText = "Bağlantı: ${r.cause.message}"
-                        }
-                    }
+                    decide(done = { onLeft() }) { MessageBox.leave(accessToken, currentUserId, conversationId) }
                 }) { Text("Ayrıl") }
             },
             dismissButton = { TextButton(onClick = { leaveConfirm = false }) { Text("Vazgeç") } },
@@ -330,12 +371,8 @@ fun GroupDetailScreen(
             confirmButton = {
                 TextButton(onClick = {
                     removeConfirm = null
-                    scope.launch {
-                        when (val r = msgApi.removeMember(conversationId, targetRemove.userId)) {
-                            is ApiResult.Success -> reload()
-                            is ApiResult.Error -> errorText = "Çıkarılamadı (HTTP ${r.code})"
-                            is ApiResult.Failure -> errorText = "Bağlantı: ${r.cause.message}"
-                        }
+                    decide(done = { reload() }, onApproval = { onOpenSecurity?.invoke(detail?.name ?: "Grup") }) {
+                        MessageBox.withGroups { it.removeMember(conversationId, targetRemove.userId) }
                     }
                 }) { Text("Çıkar") }
             },
@@ -427,7 +464,7 @@ private fun MemberRow(
 private fun AddMemberDialog(
     accessToken: String,
     existingIds: Set<String>,
-    onAdd: (String) -> Unit,
+    onAdd: (FriendDto) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -459,7 +496,7 @@ private fun AddMemberDialog(
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = MaterialTheme.shapes.medium,
-                            onClick = { onAdd(f.userId) },
+                            onClick = { onAdd(f) },
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),

@@ -36,7 +36,8 @@ fn id(client: &Client) -> String {
 }
 
 fn bodies(client: &Client, conversation: &str) -> Vec<String> {
-    client.messages(conversation, None).unwrap().into_iter().map(|m| m.body).collect()
+    let all = client.messages(conversation, None).unwrap().into_iter();
+    all.filter(|m| m.status != "notice").map(|m| m.body).collect()
 }
 
 fn raw(client: &Client, method: &str, path: &str, body: Value) -> (u16, Value) {
@@ -128,16 +129,24 @@ fn birebir_mesajlasma() {
     assert_eq!((blocked.received, blocked.blocked), (0, vec![id(&ayse)]));
     burak.send(&chat, "eski telefona").unwrap();
     assert_eq!(ayse.sync().unwrap().received, 1, "bekleyen mesaj ötekileri durdurmamalı");
-    assert!(ayse.sync().unwrap().blocked.contains(&id(&ayse)), "kendi yeni cihazı da onay bekler");
+    ayse.sync().unwrap();
+    assert!(!bodies(&ayse, &chat).contains(&"yeni bilgisayardan".to_owned()), "onaysız cihaz öbürüne kopya göndermemeli");
 
-    let own = ayse.security(&id(&ayse)).unwrap();
-    let new = own.devices.iter().find(|d| !d.trusted).expect("onay bekleyen cihaz");
+    // İki cihaz da öbürünü tanımaz; ikisinde aynı kod görünür ve her birinde bir onay yeter.
+    let waiting = |c: &Client| c.security(&id(c)).unwrap().devices.into_iter().find(|d| !d.trusted).expect("onay bekleyen cihaz");
+    let (new, old) = (waiting(&ayse), waiting(&laptop));
+    assert!(ayse.own_devices_waiting().unwrap() && laptop.own_devices_waiting().unwrap());
+    assert!(new.code.is_some() && new.code == old.code, "{:?} {:?}", new.code, old.code);
     ayse.approve_own_device(&new.device_id, &new.curve25519).unwrap();
+    laptop.approve_own_device(&old.device_id, &old.curve25519).unwrap();
+    assert!(!ayse.own_devices_waiting().unwrap() && !laptop.own_devices_waiting().unwrap());
     assert_eq!(burak.security(&id(&ayse)).unwrap().trust, "trusted");
     assert_eq!(burak.sync().unwrap().received, 1);
     assert!(bodies(&burak, &chat).contains(&"yeni bilgisayardan".to_owned()));
+    laptop.send(&chat, "artık ikimizdeyiz").unwrap();
+    burak.sync().unwrap();
     ayse.sync().unwrap();
-    assert!(bodies(&ayse, &chat).contains(&"yeni bilgisayardan".to_owned()));
+    assert!(bodies(&ayse, &chat).contains(&"artık ikimizdeyiz".to_owned()));
     burak.send(&chat, "ikinize de").unwrap();
     laptop.sync().unwrap();
     ayse.sync().unwrap();
@@ -270,15 +279,15 @@ fn pomodoro_odasi() {
     let burak = shared("burak");
     let cem = shared("cem");
     let room = ayse.create_group("Çalışma", &[id(&burak)], true).unwrap();
-    let plain = ayse.create_group("Sohbet", &[id(&burak)], false).unwrap();
+    let ordinary = ayse.create_group("Sohbet", &[id(&burak)], false).unwrap();
     let find = |c: &Client, id: &str| c.conversations().unwrap().into_iter().find(|v| v.id == id).unwrap();
     burak.refresh_conversations().unwrap();
-    assert!(find(&burak, &room).pomodoro && !find(&burak, &plain).pomodoro);
+    assert!(find(&burak, &room).pomodoro && !find(&burak, &ordinary).pomodoro);
 
     let act = |c: &Client, action: &str, value: Value| c.room(&room, action, value);
     let state = |c: &Client| act(c, "state", Value::Null).unwrap();
     assert!(act(&cem, "state", Value::Null).is_err(), "üye olmayan odayı göremez");
-    assert!(ayse.room(&plain, "join", Value::Null).is_err(), "sıradan grupta oda yoktur");
+    assert!(ayse.room(&ordinary, "join", Value::Null).is_err(), "sıradan grupta oda yoktur");
     assert!(act(&burak, "start", Value::Null).is_err(), "odada oturmayan başlatamaz");
 
     act(&burak, "join", Value::Null).unwrap();
@@ -298,7 +307,7 @@ fn pomodoro_odasi() {
     ayse.send(&room, "sessiz").unwrap();
     assert_eq!(burak.sync().unwrap().received, 0);
     assert_eq!(bodies(&burak, &room), ["sessiz"]);
-    ayse.send(&plain, "sesli").unwrap();
+    ayse.send(&ordinary, "sesli").unwrap();
     assert_eq!(burak.sync().unwrap().received, 1);
 
     // Yetki
@@ -487,6 +496,26 @@ fn grup_aramasi() {
     ayse.leave_call(&group, first).unwrap();
     stop.store(true, Ordering::Relaxed);
     worker.join().unwrap();
+}
+
+#[test]
+#[ignore = "çalışan bir sunucu ister"]
+fn duz_grup_calismayi_surdurur() {
+    let ayse = shared("ayse");
+    let burak = shared("burak");
+    let body = json!({ "type": "Group", "name": "Düz", "memberIds": [id(&burak)] });
+    let (_, made) = raw(&ayse, "POST", "api/conversations", body);
+    let chat = made["id"].as_str().unwrap().to_owned();
+    ayse.refresh_conversations().unwrap();
+    burak.refresh_conversations().unwrap();
+    let first = ayse.send(&chat, "merhaba").unwrap();
+    burak.sync().unwrap();
+    burak.send(&chat, "selam").unwrap();
+    ayse.sync().unwrap();
+    ayse.edit(&first, "merhaba!").unwrap();
+    burak.sync().unwrap();
+    assert_eq!(bodies(&ayse, &chat), ["merhaba!", "selam"]);
+    assert_eq!(bodies(&burak, &chat), ["merhaba!", "selam"]);
 }
 
 /// Kötü niyetli bir üye ne grubu bozabilir ne de kuyruğu taşırabilir.

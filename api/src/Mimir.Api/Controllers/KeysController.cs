@@ -2,10 +2,12 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Mimir.Api.Contracts;
 using Mimir.Api.Data;
 using Mimir.Api.Domain;
+using Mimir.Api.Hubs;
 using Mimir.Api.Services.Security;
 
 namespace Mimir.Api.Controllers;
@@ -22,7 +24,18 @@ public class KeysController : ControllerBase
     private const int MaxOneTimeKeysPerDevice = 200;
 
     private readonly MimirDbContext _db;
-    public KeysController(MimirDbContext db) { _db = db; }
+    private readonly DeviceSessions _sessions;
+    private readonly IHubContext<DmHub> _hub;
+
+    public KeysController(MimirDbContext db, DeviceSessions sessions, IHubContext<DmHub> hub)
+    {
+        _db = db;
+        _sessions = sessions;
+        _hub = hub;
+    }
+
+    // Hesabın açık istemcileri yeni cihaz uyarısını sıradaki mesajı beklemeden göstersin.
+    private Task AnnounceAsync(Guid me) => _hub.Clients.Group($"user-{me}").SendAsync("DevicesChanged");
 
     private Guid CurrentUserId =>
         Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub"), out var id)
@@ -46,6 +59,22 @@ public class KeysController : ControllerBase
         var label = (req.Label ?? "").Trim();
         var now = DateTime.UtcNow;
 
+        await using var tx = await _db.Database.BeginTransactionAsync(ct);
+        await _sessions.LockAsync(me, ct);
+        var session = SessionGate.SessionOf(User);
+        if (await _sessions.IsRemovedAsync(me, curve, ed, ct))
+        {
+            var closed = new Dictionary<Guid, string>();
+            if (session is { } id) closed[id] = UserSession.DeviceRemoved;
+            await _sessions.CloseAsync(closed, ct);
+            await tx.CommitAsync(ct);
+            _sessions.Drop(me, closed);
+            return StatusCode(StatusCodes.Status410Gone, new { error = UserSession.DeviceRemoved });
+        }
+
+        // Kilidi beklerken kaldırılan cihaz, eldeki belirteciyle yeni bir anahtar da kaydedemez.
+        if (await _sessions.IsClosedAsync(session, ct)) return Unauthorized(new { error = UserSession.SignedOut });
+
         var existing = await _db.CryptoDevices.FirstOrDefaultAsync(d => d.Curve25519Key == curve, ct);
         if (existing is not null)
         {
@@ -55,6 +84,8 @@ public class KeysController : ControllerBase
             existing.Signature = req.Signature;
             existing.LastSeenAt = now;
             await _db.SaveChangesAsync(ct);
+            await _sessions.BindAsync(me, session, curve, ct);
+            await tx.CommitAsync(ct);
             return Ok(await ToOwnDto(existing, ct));
         }
 
@@ -68,6 +99,9 @@ public class KeysController : ControllerBase
         };
         _db.CryptoDevices.Add(device);
         await _db.SaveChangesAsync(ct);
+        await _sessions.BindAsync(me, session, curve, ct);
+        await tx.CommitAsync(ct);
+        await AnnounceAsync(me);
         return Ok(await ToOwnDto(device, ct));
     }
 
@@ -86,15 +120,21 @@ public class KeysController : ControllerBase
         return Ok(devices);
     }
 
-    // DELETE /api/keys/devices/{deviceId} — cihazı ve anahtarlarını kaldır
+    // DELETE /api/keys/devices/{deviceId} — cihazı kaldır; aynı anahtarla geri dönemez, oturumu kapanır
     [HttpDelete("devices/{deviceId:guid}")]
     public async Task<IActionResult> RemoveDevice(Guid deviceId, CancellationToken ct)
     {
         var me = CurrentUserId;
-        var removed = await _db.CryptoDevices
-            .Where(d => d.Id == deviceId && d.UserId == me)
-            .ExecuteDeleteAsync(ct);
-        return removed == 0 ? NotFound() : NoContent();
+        await using var tx = await _db.Database.BeginTransactionAsync(ct);
+        await _sessions.LockAsync(me, ct);
+        var device = await _db.CryptoDevices.AsNoTracking()
+            .FirstOrDefaultAsync(d => d.Id == deviceId && d.UserId == me, ct);
+        if (device is null) return NotFound();
+        var closed = await _sessions.RemoveAsync(device, SessionGate.SessionOf(User), ct);
+        await tx.CommitAsync(ct);
+        _sessions.Drop(me, closed);
+        await AnnounceAsync(me);
+        return NoContent();
     }
 
     // POST /api/keys/devices/{deviceId}/approval — yeni cihazımı eski bir cihazım onayladı
@@ -105,19 +145,30 @@ public class KeysController : ControllerBase
     {
         var me = CurrentUserId;
         var approver = req.Ed25519.TrimEnd('=');
+        await using var tx = await _db.Database.BeginTransactionAsync(ct);
+        await _sessions.LockAsync(me, ct);
         var device = await _db.CryptoDevices.FirstOrDefaultAsync(d => d.Id == deviceId && d.UserId == me, ct);
         if (device is null) return NotFound();
 
-        if (device.Ed25519Key == approver ||
-            !await _db.CryptoDevices.AnyAsync(d => d.UserId == me && d.Ed25519Key == approver, ct))
+        var by = await _db.CryptoDevices.AsNoTracking()
+            .FirstOrDefaultAsync(d => d.UserId == me && d.Ed25519Key == approver, ct);
+        if (by is null || by.Id == device.Id)
             return BadRequest(new { error = "unknown_approver" });
         if (!Ed25519Verifier.Verify(approver,
                 $"mimir-approve:{me}:{device.Curve25519Key}:{device.Ed25519Key}", req.Signature))
             return BadRequest(new { error = "invalid_signature" });
 
-        device.ApprovedByEd25519 = approver;
-        device.ApprovalSignature = req.Signature;
-        await _db.SaveChangesAsync(ct);
+        // İki cihaz birbirini onaylar; eskisine duyulan güveni taşıyan imzayı yenisininki ezmesin.
+        var established = by.CreatedAt >= device.CreatedAt && device.ApprovedByEd25519 is { } previous &&
+            await _db.CryptoDevices.AnyAsync(d => d.UserId == me && d.Ed25519Key == previous, ct);
+        if (!established)
+        {
+            device.ApprovedByEd25519 = approver;
+            device.ApprovalSignature = req.Signature;
+            await _db.SaveChangesAsync(ct);
+        }
+        await tx.CommitAsync(ct);
+        await AnnounceAsync(me);
         return NoContent();
     }
 

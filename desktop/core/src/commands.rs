@@ -23,6 +23,8 @@ pub fn dispatch(client: &Client, command: &str, args: &Value) -> Result<Value> {
         "forgotPassword" => out(client.forgot_password(&text("account")?)?),
         "resetPassword" => out(client.reset_password(&text("account")?, &text("code")?, &text("password")?)?),
         "logout" => out(client.logout()?),
+        "deviceRemoved" => out(client.device_removed()?),
+        "ownDevicesWaiting" => out(client.own_devices_waiting()?),
         "conversations" => out(client.conversations()?),
         "refreshConversations" => {
             client.refresh_conversations()?;
@@ -63,11 +65,18 @@ pub fn dispatch(client: &Client, command: &str, args: &Value) -> Result<Value> {
             let members: Vec<String> = arg(args, "members")?;
             out(client.create_group(&text("name")?, &members, arg(args, "pomodoro")?)?)
         }
-        "group" => out(client.group(&text("conversationId")?)?),
-        "renameGroup" => out(client.rename_group(&text("conversationId")?, &text("name")?)?),
-        "addMember" => out(client.add_member(&text("conversationId")?, &text("userId")?)?),
+        "groupSecurity" => out(client.group_security(&text("conversationId")?)?),
+        "encryptGroup" => out(client.encrypt_group(&text("conversationId")?)?),
+        "resetGroup" => out(client.reset_group(&text("conversationId")?)?),
+        "addMembers" => {
+            let users: Vec<String> = arg(args, "userIds")?;
+            out(client.add_members(&text("conversationId")?, &users)?)
+        }
         "removeMember" => out(client.remove_member(&text("conversationId")?, &text("userId")?)?),
         "leaveGroup" => out(client.leave_group(&text("conversationId")?)?),
+        "group" => out(client.group(&text("conversationId")?)?),
+        "renameGroup" => out(client.rename_group(&text("conversationId")?, &text("name")?)?),
+        "addMember" => out(client.add_members(&text("conversationId")?, &[text("userId")?])?),
         "deleteGroup" => out(client.delete_group(&text("conversationId")?)?),
         "removeFriend" => out(client.remove_friend(&text("userId")?)?),
         "changePassword" => out(client.change_password(&text("current")?, &text("new")?)?),
@@ -101,11 +110,14 @@ pub fn error_json(error: &Error) -> Value {
     let code = match error {
         Error::Network => "network",
         Error::SignedOut => "signedOut",
+        Error::DeviceRemoved => "deviceRemoved",
         Error::UpgradeRequired => "upgradeRequired",
         Error::OtherAccount => "otherAccount",
         Error::NeedsApproval => "needsApproval",
         Error::PhotoGone => "gone",
         Error::NoDevices => "noDevices",
+        Error::GroupNotReady(_) => "groupNotReady",
+        Error::GroupNotJoined => "groupNotJoined",
         // Arama, yer dolu ile oturum düştü ayrımını koddan yapar.
         Error::Refused(_, code) if matches!(code.as_str(), "camera_full" | "screen_busy") => code,
         Error::Refused(404, code) if code == "replaced" => code,

@@ -25,6 +25,15 @@
     <p class="quiet">Düğme açılmazsa tarayıcına yaz: aykutonpc.com/mimir/app/</p>
   </main>
 
+  <main id="removed" class="center" hidden>
+    <img class="well" src="odul/kuyu-buyuk.webp" alt="" draggable="false">
+    <h1 class="mark">Bu cihaz hesabından kaldırıldı</h1>
+    <p>Hesabının başka bir cihazı bu bilgisayarı kaldırdı. Buradan mesaj alınıp gönderilemez.</p>
+    <p class="quiet">Eski mesajların bu bilgisayarda duruyor ama artık açılamıyor. Yeniden girmek için önce onları silmelisin; bilgisayar hesabına yeni bir cihaz olarak eklenir. Kaldıran sen değilsen parolanı değiştir.</p>
+    <p id="removed-error" class="error" role="alert"></p>
+    <button id="removed-wipe" class="danger">Mesajları sil ve yeniden gir</button>
+  </main>
+
   <main id="login" class="center" hidden>
     <img class="well" src="odul/kuyu-buyuk.webp" alt="" draggable="false">
     <form id="login-form">
@@ -73,6 +82,7 @@
         <span id="net" class="net" role="status"></span>
         <button id="open-account" class="icon" title="Hesap ve cihazlar" aria-label="Hesap ve cihazlar"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8a9.2 9.2 0 1 0 0 18.4a9.2 9.2 0 1 0 0-18.4zM12 6.6a3.2 3.2 0 1 0 0 6.4a3.2 3.2 0 1 0 0-6.4zM5.8 18.6c1-2.4 3.4-3.6 6.2-3.6s5.2 1.2 6.2 3.6"/></svg></button>
       </header>
+      <div id="own-device" class="banner" role="status" hidden><span>Hesabında onayını bekleyen bir cihaz var. O cihaz senin mesajlarını şimdilik alamıyor.</span><button id="own-device-go">İncele</button></div>
       <input id="search" type="search" placeholder="Ara (Ctrl+K)" aria-label="Sohbet ya da kişi ara">
       <nav id="list" aria-label="Sohbetler ve kişiler"></nav>
       <div id="in-call" class="in-call" hidden></div>
@@ -113,6 +123,7 @@
   <script src="tur.js"></script>
   <script src="levels.js"></script>
   <script src="lessons.js"></script>
+  <script src="group.js"></script>
   <script src="foto.js"></script>
   <script src="app.js"></script>
 </body>

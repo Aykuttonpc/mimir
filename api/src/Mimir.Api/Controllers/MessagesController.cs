@@ -29,6 +29,7 @@ public class MessagesController : ControllerBase
     private readonly IMessageCrypto _crypto;
     private readonly IHubContext<DmHub> _hub;
     private readonly IConversationService _conversations;
+    private readonly GroupKeyService _groupKeys;
     private readonly IPushDispatcher _push;
     private readonly PomodoroService _pomodoro;
     private readonly RoomPulse _pulse;
@@ -40,6 +41,7 @@ public class MessagesController : ControllerBase
         IMessageCrypto crypto,
         IHubContext<DmHub> hub,
         IConversationService conversations,
+        GroupKeyService groupKeys,
         IPushDispatcher push,
         PomodoroService pomodoro,
         RoomPulse pulse,
@@ -50,6 +52,7 @@ public class MessagesController : ControllerBase
         _crypto = crypto;
         _hub = hub;
         _conversations = conversations;
+        _groupKeys = groupKeys;
         _push = push;
         _pomodoro = pomodoro;
         _pulse = pulse;
@@ -76,8 +79,22 @@ public class MessagesController : ControllerBase
     private async Task<string?> RejectionAsync(Guid conversationId, string content, CancellationToken ct)
     {
         var direct = await _db.Conversations.AnyAsync(c => c.Id == conversationId && c.Type == ConversationType.Dm, ct);
-        if (direct) return MessageLimits.IsSealed(content) ? null : "encryption_required";
+        if (direct)
+            return MessageLimits.IsSealed(content) && !GroupEnvelope.IsGroup(content) ? null : "encryption_required";
         return MessageLimits.IsDirectEnvelope(content) ? "direct_envelope_in_group" : null;
+    }
+
+    // Grubun şifreleme kuralı; çağıranın işlemi içinde, üyelik değişikliğine karşı kilitli.
+    private async Task<IActionResult?> RefuseAsync(Guid conversationId, string content, CancellationToken ct)
+    {
+        if (await _db.Conversations.AnyAsync(c => c.Id == conversationId && c.Type == ConversationType.Dm, ct))
+            return null;
+        await _groupKeys.LockForSendAsync(conversationId, ct);
+        var refusal = await _groupKeys.CheckAsync(conversationId, CurrentUserId, CurrentDeviceId, content, ct);
+        if (refusal is null) return null;
+        return refusal.Permanent
+            ? BadRequest(new { error = refusal.Error })
+            : Conflict(new { error = refusal.Error, generation = refusal.Generation, epoch = refusal.Epoch });
     }
 
     // GET /api/messages/{conversationId}?before=...&limit=50
@@ -202,6 +219,8 @@ public class MessagesController : ControllerBase
                     : Conflict(new { error = "id_in_use" });
         }
 
+        await using var tx = await _db.Database.BeginTransactionAsync(ct);
+        if (await RefuseAsync(conversationId, req.Content, ct) is { } refused) return refused;
         var cipher = _crypto.Encrypt(req.Content);
         var msg = new Message
         {
@@ -215,6 +234,7 @@ public class MessagesController : ControllerBase
         _db.Messages.Add(msg);
         await _conversations.QueueDeliveryAsync(msg.Id, conversationId, except: null, ct);
         await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
         await _conversations.TouchActivityAsync(conversationId, ct);
 
         var dto = new MessageDto(msg.Id, conversationId, me, req.Content,
@@ -263,6 +283,8 @@ public class MessagesController : ControllerBase
 
         if (await RejectionAsync(msg.ConversationId, req.Content, ct) is { } reason)
             return BadRequest(new { error = reason });
+        await using var tx = await _db.Database.BeginTransactionAsync(ct);
+        if (await RefuseAsync(msg.ConversationId, req.Content, ct) is { } refused) return refused;
 
         msg.Iv = cipher.Iv;
         msg.Ciphertext = cipher.Ciphertext;
@@ -270,6 +292,7 @@ public class MessagesController : ControllerBase
         msg.EditedAt = now;
         await _conversations.QueueDeliveryAsync(msg.Id, msg.ConversationId, except: Origin, ct);
         await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
 
         var ev = new MessageEditedEvent(msg.Id, msg.ConversationId, req.Content, now, me);
         await _hub.Clients.Groups(await _conversations.GetLiveGroupsAsync(msg.ConversationId, ct)).SendAsync("MessageEdited", ev, ct);

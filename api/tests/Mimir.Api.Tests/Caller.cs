@@ -130,7 +130,7 @@ public sealed class Caller : IDisposable
         switch ((int?)node["type"])
         {
             case 1:
-                var ev = new Event((string)node["target"]!, node["arguments"]![0]!, at);
+                var ev = new Event((string)node["target"]!, node["arguments"]!.AsArray().FirstOrDefault() ?? new JsonObject(), at);
                 if (OnEvent is { } sink) sink(ev);
                 else lock (_events) _events.Add(ev);
                 break;

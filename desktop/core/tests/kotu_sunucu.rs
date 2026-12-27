@@ -133,7 +133,7 @@ fn serve(stream: TcpStream, world: &Shared) -> std::io::Result<()> {
     reader.read_line(&mut line)?;
     let mut parts = line.split(' ').map(str::to_owned);
     let (method, path) = (parts.next().unwrap_or_default(), parts.next().unwrap_or_default());
-    let mut length = 0;
+    let (mut length, mut chunked) = (0, false);
     loop {
         let mut header = String::new();
         reader.read_line(&mut header)?;
@@ -143,6 +143,11 @@ fn serve(stream: TcpStream, world: &Shared) -> std::io::Result<()> {
         if let Some(n) = header.to_ascii_lowercase().strip_prefix("content-length:") {
             length = n.trim().parse().unwrap();
         }
+        chunked |= header.to_ascii_lowercase().starts_with("transfer-encoding: chunked");
+    }
+    // Gövdesiz istek de parçalı gelir; okunmadan kapatılan bağlantı sıfırlanır.
+    if chunked {
+        length = "0\r\n\r\n".len();
     }
     let mut body = vec![0; length];
     reader.read_exact(&mut body)?;
@@ -550,4 +555,21 @@ fn fotografin_alindisi_inince_verilir() {
     client.fetch_photos().unwrap();
     assert_eq!(waiting(), 0);
     assert!(matches!(client.photo("f1"), Err(mimir_client::Error::PhotoGone)));
+}
+
+/// İlk girişte sunucunun hesabımıza eklediği cihaz, biz onaylamadan yazdıklarımızı alamaz.
+#[test]
+fn ilk_giriste_gosterilen_kendi_cihazina_onaysiz_kopya_gitmez() {
+    let (client, world) = world();
+    let berk = device(&world, BERK);
+    list(&world, BERK, &berk);
+    let hayalet = CryptoMachine::create(BEN.into());
+    list(&world, BEN, &hayalet);
+    // Aynı hesap, yeni cihaz: rehberde baştan beri başka bir cihaz görünüyor.
+    client.logout().unwrap();
+    client.login("ben", "x").unwrap();
+    client.send(SOHBET, "gizli").unwrap();
+    let sent = world.lock().unwrap().sent[0].1["content"].as_str().unwrap().to_owned();
+    assert!(sent.contains(&berk.identity_keys().curve25519));
+    assert!(!sent.contains(&hayalet.identity_keys().curve25519));
 }

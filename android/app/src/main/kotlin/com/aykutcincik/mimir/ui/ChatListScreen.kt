@@ -110,7 +110,8 @@ fun ChatListScreen(
                         else -> c.copy(
                             lastMessageContent = com.aykutcincik.mimir.crypto.ffi.bodyPreview(last.content).take(80),
                             lastMessageAt = last.createdAt,
-                            lastMessageFromMe = last.senderId == currentUserId,
+                            // Üye değişikliği satırı kimsenin mesajı değildir.
+                            lastMessageFromMe = last.senderId == currentUserId && !last.id.startsWith("notice:"),
                             unreadCount = summary.unread,
                         )
                     }

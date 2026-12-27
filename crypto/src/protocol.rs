@@ -128,8 +128,8 @@ pub fn is_sealed(content: &str) -> bool {
 
 #[uniffi::export]
 impl CryptoMachine {
-    /// Rehber yanıtını işler. İmzası tutmayan cihaz yok sayılır. Kullanıcı ilk kez
-    /// görülüyorsa cihazları sabitlenir; sonradan çıkan cihaz, güvenilen bir cihazın
+    /// Rehber yanıtını işler; imzası tutmayan cihaz yok sayılır. İlk görülen kişinin cihazları
+    /// sabitlenir. Kendi hesabımızdaki her cihaz ve sonradan çıkanlar, güvenilen bir cihazın
     /// onayı yoksa kullanıcı kabul edene kadar bekler.
     pub fn update_directory(&self, user_id: String, devices: Vec<DirectoryDevice>) -> PeerTrust {
         let user = normalize(&user_id);
@@ -158,7 +158,8 @@ impl CryptoMachine {
                 None => known.push(KnownDevice {
                     curve25519: d.curve25519.clone(),
                     ed25519: d.ed25519.clone(),
-                    trusted: first_contact,
+                    // Kendi cihazlarımızı tanırız: sunucunun ilk girişte eklediği biri kopya alamasın.
+                    trusted: first_contact && !own,
                     active: true,
                 }),
             }
@@ -205,31 +206,46 @@ impl CryptoMachine {
         Ok(state.device.sign(&message))
     }
 
-    /// İki tarafın ekranında aynı çıkması gereken 60 haneli güvenlik kodu. Onay
-    /// bekleyen cihazlar da katılır: kod, onaydan önce karşılaştırılmak içindir.
+    /// Bu cihaz ile hesabımızdaki başka bir cihazın ekranında aynı çıkması gereken kod.
+    /// Yalnızca ikisinin anahtarına bağlıdır; bekleyen üçüncü bir cihaz sonucu değiştirmez.
+    pub fn own_device_code(&self, curve25519: String) -> Option<String> {
+        let state = self.lock();
+        let other = state
+            .peers
+            .get(&state.user_id)?
+            .iter()
+            .find(|k| k.active && k.curve25519 == curve25519)?;
+        let own = state.device.identity_keys();
+        let mut pair = [
+            (own.curve25519, own.ed25519),
+            (other.curve25519.clone(), other.ed25519.clone()),
+        ];
+        pair.sort();
+        digits(&("mimir-own-device:1", &state.user_id, &pair))
+    }
+
+    /// İki tarafın ekranında aynı çıkması gereken 60 haneli güvenlik kodu. Karşı tarafın
+    /// bekleyen cihazları da katılır, bizimkiler ancak onaylanınca: ikimize birden
+    /// gösterilen sahte bir cihaz kodları farklı çıkarır.
     pub fn safety_number(&self, peer_user_id: String) -> Option<String> {
         let state = self.lock();
         let peer = normalize(&peer_user_id);
-        let theirs = active_keys(state.peers.get(&peer)?);
+        let theirs = active_keys(state.peers.get(&peer)?, false);
         if theirs.is_empty() {
             return None;
         }
-        let mut mine = state.peers.get(&state.user_id).map(active_keys).unwrap_or_default();
+        let mut mine = state
+            .peers
+            .get(&state.user_id)
+            .map(|k| active_keys(k, true))
+            .unwrap_or_default();
         let own = state.device.identity_keys();
         mine.push((own.curve25519, own.ed25519));
         mine.sort();
 
         let mut sides = [(state.user_id.clone(), mine), (peer, theirs)];
         sides.sort();
-        let input = serde_json::to_vec(&("mimir-safety:1", &sides)).ok()?;
-        let digest = Sha512::digest(input);
-        let groups: Vec<String> = digest
-            .chunks_exact(5)
-            .take(12)
-            .map(|c| c.iter().fold(0u64, |n, b| (n << 8) | u64::from(*b)) % 100_000)
-            .map(|n| format!("{n:05}"))
-            .collect();
-        Some(groups.join(" "))
+        digits(&("mimir-safety:1", &sides))
     }
 
     /// Göndermeden önce oturum açılması gereken güvenilir cihazlar.
@@ -445,10 +461,22 @@ fn trust_of(known: &[KnownDevice]) -> PeerTrust {
     }
 }
 
-fn active_keys(known: &Vec<KnownDevice>) -> Vec<(String, String)> {
+/// 12 öbek hâlinde 60 haneli özet.
+fn digits(input: &impl Serialize) -> Option<String> {
+    let digest = Sha512::digest(serde_json::to_vec(input).ok()?);
+    let groups: Vec<String> = digest
+        .chunks_exact(5)
+        .take(12)
+        .map(|c| c.iter().fold(0u64, |n, b| (n << 8) | u64::from(*b)) % 100_000)
+        .map(|n| format!("{n:05}"))
+        .collect();
+    Some(groups.join(" "))
+}
+
+fn active_keys(known: &[KnownDevice], only_trusted: bool) -> Vec<(String, String)> {
     let mut keys: Vec<_> = known
         .iter()
-        .filter(|k| k.active)
+        .filter(|k| k.active && (k.trusted || !only_trusted))
         .map(|k| (k.curve25519.clone(), k.ed25519.clone()))
         .collect();
     keys.sort();

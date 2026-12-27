@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import com.aykutcincik.mimir.crypto.DeviceRemoval
 import com.aykutcincik.mimir.crypto.E2ee
 import com.aykutcincik.mimir.crypto.E2eeException
 import com.aykutcincik.mimir.crypto.MessageBox
@@ -65,6 +66,7 @@ sealed interface Screen {
     data object Bootstrap : Screen
     data class ForceUpdate(val current: String, val min: String, val downloadUrl: String) : Screen
     data object Login : Screen
+    data class DeviceRemoved(val userId: String) : Screen
     data object Register : Screen
     data object ResetPassword : Screen
     data class EmailSent(val email: String) : Screen
@@ -97,7 +99,12 @@ sealed interface AuthDetail {
     /** [back]: arama ekranından geri dönülecek yer. [join]: kullanıcı katılmayı zaten istedi. */
     data class GroupCall(val conversationId: String, val title: String, val back: AuthDetail?, val join: Boolean = false) : AuthDetail
     data class GroupDetail(val conversationId: String) : AuthDetail
-    data class Security(val peerUserId: String, val peerUsername: String, val back: Chat) : AuthDetail
+    /** [peerUsername] boşsa kendi cihazlarımız. */
+    data class Security(val peerUserId: String, val peerUsername: String?, val back: AuthDetail) : AuthDetail
+    /** [encrypt]: sohbetteki çağrıdan gelindi, şifrelemeyi açma onayı hemen sorulur. */
+    data class GroupSecurity(
+        val conversationId: String, val title: String, val back: AuthDetail, val encrypt: Boolean = false,
+    ) : AuthDetail
     data object Devices : AuthDetail
 }
 
@@ -136,6 +143,9 @@ fun MimirApp() {
             }
         }
 
+        // Yukarıdaki dinleyici ekranı açar ve kalan oturumu temizler.
+        if (DeviceRemoval.load(ctx) != null) return@LaunchedEffect
+
         val saved = storage.load()
         if (saved == null) {
             screen = Screen.Login
@@ -154,6 +164,8 @@ fun MimirApp() {
                         min = info?.minSupportedVersion ?: "0.0.0",
                         downloadUrl = info?.downloadUrl ?: "",
                     )
+                } else if (DeviceRemoval.userId.value != null) {
+                    return@LaunchedEffect
                 } else if (r.code == 401 || r.code == 403) {
                     TokenKeeper.clear(ctx)
                     screen = Screen.Login
@@ -165,6 +177,16 @@ fun MimirApp() {
             is ApiResult.Failure -> screen = saved.toScreen()
             null -> screen = Screen.Login
         }
+    }
+
+    val removedUser by DeviceRemoval.userId.collectAsState()
+    LaunchedEffect(removedUser) {
+        val userId = removedUser ?: return@LaunchedEffect
+        GroupCalls.signOut()
+        RoomHost.signOut()
+        screen = Screen.DeviceRemoved(userId)
+        TokenKeeper.clear(ctx)
+        E2ee.close()
     }
 
     // Ekran, temizlik bitmeden girişe dönmez; yoksa hemen yapılan yeni giriş de silinirdi.
@@ -181,7 +203,7 @@ fun MimirApp() {
             RoomHost.signOut()
             Avatars.signOut()
             E2ee.close()
-            screen = Screen.Login
+            screen = DeviceRemoval.userId.value?.let { Screen.DeviceRemoved(it) } ?: Screen.Login
         }
     }
 
@@ -195,6 +217,16 @@ fun MimirApp() {
             currentVersion = s.current,
             minVersion = s.min,
             downloadUrl = s.downloadUrl,
+        )
+        is Screen.DeviceRemoved -> DeviceRemovedScreen(
+            onErase = {
+                screen = Screen.Bootstrap
+                scope.launch {
+                    Avatars.erase(ctx)
+                    DeviceRemoval.erase(ctx, s.userId)
+                    screen = Screen.Login
+                }
+            },
         )
         is Screen.Login -> LoginScreen(
             onLoggedIn = { auth ->
@@ -273,6 +305,7 @@ private fun AuthedScaffold(
                         is AuthDetail.Room -> d.conversationId
                         is AuthDetail.GroupCall -> d.conversationId
                         is AuthDetail.GroupDetail -> d.conversationId
+                        is AuthDetail.GroupSecurity -> d.conversationId
                         else -> null
                     }
                     if (open == gone) onUpdate(current.copy(detail = null))
@@ -284,6 +317,16 @@ private fun AuthedScaffold(
                 is RealtimeClient.RealtimeEvent.Connected -> {
                     RoomHost.online()
                     GroupCalls.online()
+                }
+                // Açık sohbet kendisi eşitler; kapalıyken de anahtar geride kalmasın.
+                is RealtimeClient.RealtimeEvent.GroupKeysChanged ->
+                    launch { MessageBox.sync(ctx.applicationContext, state.accessToken, state.userId) }
+                is RealtimeClient.RealtimeEvent.DevicesChanged -> launch {
+                    try {
+                        E2ee.refreshOwnDevices()
+                    } catch (e: E2eeException) {
+                        // Bir sonraki bağlanışta rehber zaten yeniden okunur.
+                    }
                 }
                 else -> {}
             }
@@ -386,12 +429,29 @@ private fun AuthedScaffold(
                             onOpenSecurity = { peerId ->
                                 onUpdate(state.copy(detail = AuthDetail.Security(peerId, detail.displayName, detail)))
                             },
+                            onOpenGroupSecurity = { title, encrypt ->
+                                onUpdate(
+                                    state.copy(
+                                        detail = AuthDetail.GroupSecurity(detail.conversationId, title, detail, encrypt),
+                                    )
+                                )
+                            },
                         )
                     }
                     is AuthDetail.Security -> SecurityScreen(
                         userId = detail.peerUserId,
                         username = detail.peerUsername,
                         onBack = { onUpdate(state.copy(detail = detail.back)) },
+                    )
+                    is AuthDetail.GroupSecurity -> GroupSecurityScreen(
+                        currentUserId = state.userId,
+                        conversationId = detail.conversationId,
+                        title = detail.title,
+                        onBack = { onUpdate(state.copy(detail = detail.back)) },
+                        onReview = { id, name ->
+                            onUpdate(state.copy(detail = AuthDetail.Security(id, name, detail.copy(encrypt = false))))
+                        },
+                        startsEncrypting = detail.encrypt,
                     )
                     AuthDetail.Devices -> SecurityScreen(
                         userId = state.userId,
@@ -445,6 +505,14 @@ private fun AuthedScaffold(
                         conversationId = detail.conversationId,
                         onBack = { onUpdate(state.copy(detail = AuthDetail.Chat(detail.conversationId, "", true))) },
                         onLeft = { onUpdate(state.copy(detail = null)) },
+                        onOpenSecurity = { title ->
+                            onUpdate(
+                                state.copy(detail = AuthDetail.GroupSecurity(detail.conversationId, title, detail))
+                            )
+                        },
+                        onReview = { id, name ->
+                            onUpdate(state.copy(detail = AuthDetail.Security(id, name, detail)))
+                        },
                     )
                 }
             }
@@ -473,7 +541,7 @@ private fun AuthedScaffold(
         groupCall?.let { active -> ActiveCallBanner(active) { openGroupCall(active) } }
         if (ownDeviceWaiting) {
             SecurityBanner(
-                text = "Hesabına yeni bir cihaz eklendi. Sen değilsen hemen kaldır.",
+                text = "Hesabında onayını bekleyen bir cihaz var. O cihaz senin mesajlarını şimdilik alamıyor.",
                 action = "İncele",
                 onClick = { onUpdate(state.copy(detail = AuthDetail.Devices)) },
             )

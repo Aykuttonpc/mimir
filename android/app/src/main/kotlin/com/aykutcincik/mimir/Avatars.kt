@@ -69,6 +69,14 @@ object Avatars {
 
     suspend fun signOut() = withContext(Dispatchers.IO) { busy.withLock { wipe() } }
 
+    /** Oturum hiç açılmadıysa da klasörü siler. */
+    suspend fun erase(ctx: Context) = withContext(Dispatchers.IO) {
+        busy.withLock {
+            folder = File(ctx.applicationContext.filesDir, "avatars")
+            wipe()
+        }
+    }
+
     private fun wipe() {
         api?.close()
         api = null

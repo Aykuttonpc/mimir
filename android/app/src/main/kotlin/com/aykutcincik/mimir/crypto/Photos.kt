@@ -3,6 +3,7 @@ package com.aykutcincik.mimir.crypto
 import com.aykutcincik.mimir.Apis
 import com.aykutcincik.mimir.crypto.ffi.BodyKind
 import com.aykutcincik.mimir.crypto.ffi.CryptoException
+import com.aykutcincik.mimir.crypto.ffi.Item
 import com.aykutcincik.mimir.crypto.ffi.ItemKind
 import com.aykutcincik.mimir.crypto.ffi.PhotoNote
 import com.aykutcincik.mimir.crypto.ffi.bodyKind
@@ -171,8 +172,8 @@ object PhotoBox {
         val api = Apis.messaging(accessToken)
         try {
             val body = upload(api, conversationId, draft)
-            val content = MessageBox.seal(ItemKind.MESSAGE, conversationId, peerUserId, isGroup, draft.id, body, now)
-            val sent = when (val r = api.sendMessage(conversationId, draft.id, content)) {
+            val item = Item(ItemKind.MESSAGE, conversationId, draft.id, body, now)
+            val sent = when (val r = MessageBox.post(item, peerUserId, isGroup) { api.sendMessage(conversationId, draft.id, it) }) {
                 is ApiResult.Success -> r.value
                 // Önceki deneme ulaşmış ama yanıtı kaybolmuş.
                 is ApiResult.Error -> if (r.code == 409) {
