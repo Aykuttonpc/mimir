@@ -137,6 +137,8 @@ struct Device: Decodable, Identifiable {
     let label: String
     let trusted: Bool
     let thisDevice: Bool
+    /// Kendi öbür cihazımla ortak kod; iki ekranda aynıysa araya giren yoktur.
+    let code: String?
     var id: String { deviceId }
 }
 

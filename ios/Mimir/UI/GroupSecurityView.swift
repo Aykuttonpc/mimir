@@ -45,7 +45,12 @@ struct GroupSecurityView: View {
                 if startsEncrypting, let view, view.canEncrypt, view.waiting.isEmpty { asksEncrypt = true }
             }
             .sheet(item: $approving, onDismiss: { Task { await load() } }) { member in
-                SecurityView(peer: member.userId, title: member.username)
+                // Kendi cihazımda karşılaştırılan, kişi kodu değil iki cihazın ortak kodudur.
+                if member.userId == session.me?.id {
+                    OwnDevicesView()
+                } else {
+                    SecurityView(peer: member.userId, title: member.username)
+                }
             }
         }
     }
@@ -57,8 +62,7 @@ struct GroupSecurityView: View {
                 Text(note(member, in: view)).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
-            // Kendi yeni cihazın Ayarlar'dan onaylanır; orada başkasının güvenlik kodu yoktur.
-            if member.needsApproval && member.userId != session.me?.id {
+            if member.needsApproval {
                 Button("İncele") { approving = member }.buttonStyle(.bordered)
             }
         }
@@ -67,7 +71,7 @@ struct GroupSecurityView: View {
     private func note(_ member: SecuredMember, in view: GroupSecurity) -> String {
         if member.left { return "Gruptan ayrıldı. Sıradaki mesajdan önce anahtar yenilenir." }
         if member.needsApproval {
-            return member.userId == session.me?.id ? "Yeni cihazını Ayarlar'dan onayla" : "Cihazı onayını bekliyor"
+            return member.userId == session.me?.id ? "Öbür cihazın onayını bekliyor" : "Cihazı onayını bekliyor"
         }
         if member.waiting { return "Uygulamasını güncelleyince katılacak" }
         if view.encrypted {
