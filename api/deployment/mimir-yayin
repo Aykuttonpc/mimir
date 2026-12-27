@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Yayın anahtarının sunucuda yapabildiği her şey budur; authorized_keys satırı:
+#   restrict,command="/usr/local/sbin/mimir-yayin" ssh-ed25519 … mimir-yayin
+# Yayın akışı bu dosyayı değiştiremez, elle kurulur: sudo install -o root -g root -m 755 mimir-yayin /usr/local/sbin/
+set -euo pipefail
+export PATH=/usr/local/bin:/usr/bin:/bin
+
+kok=/opt/mimir
+surum='[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}'
+en_buyuk=$((400 * 1024 * 1024))
+
+hata() { echo "mimir-yayin: $1" >&2; exit 2; }
+gerek() { [[ "$1" =~ ^($2)$ ]] || hata "geçersiz $3"; }
+
+read -r komut a b c fazla <<<"${SSH_ORIGINAL_COMMAND:-}" || true
+[[ -z "${fazla:-}" ]] || hata "fazla değer"
+
+case "${komut:-}" in
+  # Yalnız main'deki ve çalışandan yeni bir commit: eski, açığı bilinen sürüme dönülemez.
+  api)
+    gerek "$a" '[0-9a-f]{40}' commit
+    [[ -z "$b" ]] || hata "fazla değer"
+    exec 8>"$kok/.yayin.lock"
+    flock 8
+    cd "$kok/repo"
+    git fetch -q origin main
+    git merge-base --is-ancestor "$a" origin/main || hata "commit main'de değil"
+    onceki=$(git rev-parse HEAD)
+    git merge-base --is-ancestor "$onceki" "$a" || hata "çalışan sürümden eski"
+    git reset -q --hard "$a"
+    exec bash api/deployment/yayinla.sh "$onceki"
+    ;;
+  dosya)
+    gerek "$a" "mimir-$surum\.apk|mimir-pc-$surum\.(exe|AppImage|deb|rpm)|pc-guncel\.json" "dosya adı"
+    [[ -z "$b" ]] || hata "fazla değer"
+    gelen=$(mktemp "$kok/.gelen.XXXXXX")
+    trap 'rm -f "$gelen"' EXIT
+    head -c $((en_buyuk + 1)) >"$gelen"
+    boy=$(stat -c %s "$gelen")
+    ((boy > 0 && boy <= en_buyuk)) || hata "dosya boş ya da çok büyük"
+    chmod 644 "$gelen"
+    mv -f -- "$gelen" "$kok/apks/$a"
+    echo "alındı: $a ($boy bayt)"
+    ;;
+  bagla)
+    gerek "$b" "$surum" sürüm
+    [[ -z "$c" ]] || hata "fazla değer"
+    cd "$kok/apks"
+    case "$a" in
+      android) ciftler=("mimir.apk mimir-$b.apk") ;;
+      desktop) ciftler=("mimir-windows.exe mimir-pc-$b.exe" "mimir-linux.AppImage mimir-pc-$b.AppImage"
+        "mimir-linux.deb mimir-pc-$b.deb" "mimir-linux.rpm mimir-pc-$b.rpm") ;;
+      *) hata "geçersiz platform" ;;
+    esac
+    for cift in "${ciftler[@]}"; do [[ -f "${cift#* }" ]] || hata "${cift#* } yok"; done
+    for cift in "${ciftler[@]}"; do ln -sfn "${cift#* }" "${cift% *}"; done
+    ;;
+  surum)
+    gerek "$a" 'android|ios|desktop' platform
+    gerek "$b" "$surum" sürüm
+    gerek "$c" 'true|false' zorunluluk
+    adres=()
+    [[ "$a" != android ]] || adres=("https://aykutonpc.com/mimir/app/mimir-$b.apk")
+    [[ "$a" != desktop ]] || adres=("https://aykutonpc.com/mimir/app/")
+    exec bash "$kok/repo/api/scripts/app-version.sh" "$a" "$b" "$c" "${adres[@]}"
+    ;;
+  temizle)
+    gerek "$a" 'android|desktop' platform
+    [[ -z "$b" ]] || hata "fazla değer"
+    exec bash "$kok/repo/api/scripts/eski-surum-sil.sh" "$a"
+    ;;
+  saglik)
+    for _ in {1..12}; do
+      kod=$(curl -s -m 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:9001/health || true)
+      echo "/health → $kod"
+      [[ "$kod" != 200 ]] || exit 0
+      sleep 5
+    done
+    exit 1
+    ;;
+  *) hata "bilinmeyen komut" ;;
+esac

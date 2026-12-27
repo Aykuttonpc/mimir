@@ -33,6 +33,7 @@ permissions:
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
+    environment: production
     timeout-minutes: 25
     defaults:
       run:
@@ -107,64 +108,21 @@ jobs:
         if: always()
         run: rm -f signing.properties "$RUNNER_TEMP/mimir-release.p12"
 
-      - name: Setup SSH
+      # Sabit bağlantı (aykutonpc.com/mimir/apk) hep son sürümü göstersin, eski sürümler kapansın.
+      - name: Publish APK
         env:
-          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          YAYIN_SSH_KEY: ${{ secrets.YAYIN_SSH_KEY }}
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
-        run: |
-          set -e
-          [ -n "$SSH_KEY" ]  || { echo "❌ VPS_SSH_KEY secret boş"; exit 1; }
-          [ -n "$VPS_HOST" ] || { echo "❌ VPS_HOST secret boş"; exit 1; }
-          [ -n "$VPS_USER" ] || { echo "❌ VPS_USER secret boş"; exit 1; }
-          mkdir -p ~/.ssh
-          echo "$SSH_KEY" > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
-          echo "$VPS_HOST ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA6r1lcFJskWIz49w5nOpXHLML+FKlKhb1lvoutKfkO0" >> ~/.ssh/known_hosts
-          echo "✅ SSH setup ok (key=$(wc -c < ~/.ssh/deploy_key) bytes, host=$VPS_HOST)"
-
-      - name: Upload APK to VPS
-        env:
-          TARGET: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
-          SURUM: ${{ steps.ver.outputs.version }}
-        run: |
-          VERSION="$SURUM"
-          REMOTE_APK="/opt/mimir/apks/mimir-${VERSION}.apk"
-          ssh -i ~/.ssh/deploy_key "$TARGET" \
-            "sudo mkdir -p /opt/mimir/apks && sudo chown deploy:deploy /opt/mimir/apks"
-          scp -i ~/.ssh/deploy_key app/build/outputs/apk/release/app-release.apk \
-            "$TARGET:$REMOTE_APK"
-          # Sabit bağlantı (aykutonpc.com/mimir/apk) hep son sürümü göstersin.
-          ssh -i ~/.ssh/deploy_key "$TARGET" \
-            "ln -sfn mimir-${VERSION}.apk /opt/mimir/apks/mimir.apk"
-          echo "📤 Uploaded → $REMOTE_APK"
-
-      - name: Update versions (eski sürümler kapanır)
-        env:
-          TARGET: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
           SURUM: ${{ steps.ver.outputs.version }}
           FORCE: ${{ inputs.force || 'true' }}
         run: |
-          VERSION="$SURUM"
-          ssh -i ~/.ssh/deploy_key "$TARGET" \
-            bash -s -- android "$VERSION" "$FORCE" \
-            "https://aykutonpc.com/mimir/app/mimir-${VERSION}.apk" < ../api/scripts/app-version.sh
-          ssh -i ~/.ssh/deploy_key "$TARGET" bash -s -- android < ../api/scripts/eski-surum-sil.sh \
-            || echo "::warning::Eski sürümler silinemedi"
-
-      - name: Healthcheck
-        env:
-          TARGET: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
-        run: |
-          for i in $(seq 1 12); do
-            sleep 5
-            STATUS=$(ssh -i ~/.ssh/deploy_key "$TARGET" \
-              "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:9001/health")
-            echo "Attempt $i: /health → $STATUS"
-            [ "$STATUS" = "200" ] && exit 0
-          done
-          echo "❌ Healthcheck timeout"
-          exit 1
+          sunucu=../araclar/sunucu.sh
+          $sunucu dosya "mimir-$SURUM.apk" < app/build/outputs/apk/release/app-release.apk
+          $sunucu bagla android "$SURUM"
+          $sunucu surum android "$SURUM" "$FORCE"
+          $sunucu temizle android || echo "::warning::Eski sürümler silinemedi"
+          $sunucu saglik
 
       - name: Upload APK as workflow artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

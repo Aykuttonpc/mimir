@@ -91,6 +91,11 @@ jobs:
         run: |
           sudo apt-get install -y pulseaudio pulseaudio-utils xvfb
           desktop/call/sanal-aygit.sh
+      # Sahte, değiştirilmiş ya da eski paket kurulmamalı.
+      - name: Update signature tests
+        if: runner.os == 'Linux'
+        working-directory: desktop
+        run: cargo test --locked -p mimir-desktop
       - name: Build
         working-directory: desktop/app
         run: npx --yes @tauri-apps/cli@2.13.1 build --bundles ${{ matrix.bundles }} -- --locked
@@ -123,6 +128,7 @@ jobs:
     if: github.event_name == 'push' || inputs.release
     needs: build
     runs-on: ubuntu-latest
+    environment: production
     permissions:
       contents: write
     steps:
@@ -137,34 +143,34 @@ jobs:
           find out -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.exe' \) -exec mv -t . {} +
           sha256sum *.deb *.rpm *.AppImage *.exe > SHA256SUMS
           echo "version=$version" >> "$GITHUB_ENV"
-      - name: Upload to server
+      # İmza burada atılır, sunucuda değil: sunucu ele geçirilse de sahte paket imzalanamaz.
+      - name: Sign
         env:
-          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
-          TARGET: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
-          VPS_HOST: ${{ secrets.VPS_HOST }}
+          PC_GUNCELLEME_ANAHTARI: ${{ secrets.PC_GUNCELLEME_ANAHTARI }}
         run: |
-          mkdir -p ~/.ssh
-          echo "$SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
-          echo "$VPS_HOST ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA6r1lcFJskWIz49w5nOpXHLML+FKlKhb1lvoutKfkO0" >> ~/.ssh/known_hosts
-          put() {
-            scp -i ~/.ssh/deploy_key "$1" "$TARGET:/opt/mimir/apks/mimir-pc-$version.$3"
-            ssh -i ~/.ssh/deploy_key "$TARGET" "chmod 644 /opt/mimir/apks/mimir-pc-$version.$3 && ln -sfn mimir-pc-$version.$3 /opt/mimir/apks/$2.$3"
-          }
-          put *.exe mimir-windows exe
-          put *.AppImage mimir-linux AppImage
-          put *.deb mimir-linux deb
-          put *.rpm mimir-linux rpm
+          sudo apt-get update -q && sudo apt-get install -yq minisign
+          desktop/imzala.sh "$version" *.exe *.AppImage *.deb *.rpm
+      - name: Publish to server
+        env:
+          YAYIN_SSH_KEY: ${{ secrets.YAYIN_SSH_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          sunucu=araclar/sunucu.sh
+          for uzanti in exe AppImage deb rpm; do
+            $sunucu dosya "mimir-pc-$version.$uzanti" < *."$uzanti"
+          done
+          $sunucu bagla desktop "$version"
           for file in mimir-windows.exe mimir-linux.AppImage mimir-linux.deb mimir-linux.rpm; do
             curl -sfIo /dev/null "https://aykutonpc.com/mimir/app/$file" || { echo "indirilemiyor: $file"; exit 1; }
           done
-          ssh -i ~/.ssh/deploy_key "$TARGET" bash -s -- desktop "$version" true \
-            https://aykutonpc.com/mimir/app/ < api/scripts/app-version.sh
-          ssh -i ~/.ssh/deploy_key "$TARGET" bash -s -- desktop < api/scripts/eski-surum-sil.sh \
-            || echo "::warning::Eski sürümler silinemedi"
+          $sunucu dosya pc-guncel.json < pc-guncel.json
+          $sunucu surum desktop "$version" true
+          $sunucu temizle desktop || echo "::warning::Eski sürümler silinemedi"
       - name: GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "pc-v$version" --title "Mimir PC $version" --target "$GITHUB_SHA" \
             --notes "Linux ve Windows için Mimir. Uçtan uca şifreli birebir mesajlar, gruplar, pomodoro odası, görüntülü grup araması ve ekran paylaşımı. Windows dosyası imzasızdır, SmartScreen uyarı gösterir." \
-            *.deb *.rpm *.AppImage *.exe SHA256SUMS
+            *.deb *.rpm *.AppImage *.exe *.minisig SHA256SUMS
