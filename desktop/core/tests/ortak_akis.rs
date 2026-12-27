@@ -299,7 +299,19 @@ fn android_yolu_pc_ile_ayni_grupta_konusur() {
     let (pelin, rana) = (person("pelin"), person("rana"));
     let selim = App::login("selim");
     let (rana_id, selim_id) = (rana.me().unwrap().id, selim.phone.user.clone());
-    let chat = pelin.create_group("Karışık", &[rana_id.clone(), selim_id.clone()], false).unwrap();
+    // Şifrelemeden habersiz eski istemcinin kurduğu düz grup
+    let agent: ureq::Agent = ureq::Agent::config_builder().build().into();
+    let made: Value = agent
+        .post(format!("{}api/conversations", env("MIMIR_TEST_URL")))
+        .header("Authorization", format!("Bearer {}", pelin.access_token().unwrap()))
+        .header("X-App-Version", "9.9.9")
+        .send_json(json!({ "type": "Group", "name": "Karışık", "memberIds": [rana_id, selim_id] }))
+        .unwrap()
+        .body_mut()
+        .read_json()
+        .unwrap();
+    let chat = made["id"].as_str().unwrap().to_owned();
+    pelin.refresh_conversations().unwrap();
     pelin.send(&chat, "düz").unwrap();
 
     // PC çevirir, telefon davetle girer
@@ -339,11 +351,9 @@ fn android_yolu_pc_ile_ayni_grupta_konusur() {
     ends(read(&pelin, &chat), &["rana yok", "ikimiz"]);
 
     // Telefonun kurduğu grup: üye ekler, çıkarır, baştan kurar
-    let body = json!({ "type": "Group", "name": "Telefonun", "memberIds": [pelin.me().unwrap().id] }).to_string();
-    let made = selim.phone.http("POST", "api/conversations", Some(body)).unwrap();
-    let own = made["id"].as_str().unwrap().to_owned();
+    let own = selim.engine.create("Telefonun".into(), vec![pelin.me().unwrap().id], false).unwrap();
     pelin.refresh_conversations().unwrap();
-    selim.engine.encrypt(own.clone()).unwrap();
+    assert_eq!(selim.engine.security(own.clone()).unwrap().text, "Mesajlar uçtan uca şifreli.");
     selim.send(&own, "kurdum");
     ends(read(&pelin, &own), &["kurdum"]);
     selim.engine.add_members(own.clone(), vec![rana_id.clone()]).unwrap();

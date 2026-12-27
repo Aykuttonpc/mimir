@@ -149,6 +149,11 @@ impl Client {
         self.decide(|flow| flow.security(conversation))
     }
 
+    /// Yeni grup baştan şifreli açılır; hazır olmayan üye sonradan katılır.
+    pub fn create_group(&self, name: &str, members: &[String], pomodoro: bool) -> Result<String> {
+        self.decide(|flow| flow.create(name, members, pomodoro))
+    }
+
     /// Grubu geri dönüşsüz olarak şifreliye çevirir.
     pub fn encrypt_group(&self, conversation: &str) -> Result<()> {
         self.decide(|flow| flow.encrypt(conversation))

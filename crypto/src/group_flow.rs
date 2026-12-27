@@ -11,6 +11,8 @@ use openmls_traits::random::OpenMlsRand;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::group::Draft;
+use crate::protocol::normalize;
 use crate::{
     group_header, ClaimedPackage, CryptoMachine, GroupChange, GroupDevice, GroupError, GroupMachine, Item, LeafStatus,
     OpenedItem, OutgoingCommit, StatePart,
@@ -22,6 +24,8 @@ const POOL_LOW: u32 = 10;
 const CHECK_TTL: Duration = Duration::from_secs(60);
 const ATTEMPTS: usize = 4;
 const SWITCHED: &str = "Bundan sonraki mesajlar uçtan uca şifreli. Önceki mesajlar şifresiz gönderildi.";
+const FROM_START: &str = "Mesajlar uçtan uca şifreli.";
+const SETTING_UP: &str = "Grubun şifrelemesi kuruluyor. Kuranın uygulaması bağlanınca tamamlanır; o zamana kadar mesaj gönderilemez.";
 const NOT_JOINED: &str = "Bu cihaz grubun anahtarını bekliyor. Gruptan biri mesaj yazınca eklenir.";
 const SOMEONE: &str = "Adı bilinmeyen biri";
 
@@ -112,6 +116,8 @@ pub struct GroupMember {
     pub needs_approval: bool,
     /// Üye listesinde yok ama anahtarı hâlâ var; sıradaki mesajdan önce anahtar yenilenir.
     pub left: bool,
+    /// Gruba alındı ama eklenebilecek cihazı yok; uygulamasını güncelleyince kendiliğinden katılır.
+    pub waiting: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, uniffi::Record)]
@@ -163,6 +169,8 @@ struct ServerState {
     ready: bool,
     blockers: Vec<Blocker>,
     can_reset: bool,
+    #[serde(default)]
+    from_start: bool,
 }
 
 #[derive(Deserialize)]
@@ -229,7 +237,9 @@ fn settled(error: &FlowError) -> bool {
 fn tolerate<T>(outcome: Result<T>) -> Result<Option<T>> {
     match outcome {
         Ok(value) => Ok(Some(value)),
-        Err(FlowError::Refused { .. } | FlowError::Group { .. } | FlowError::NeedsApproval) => Ok(None),
+        Err(
+            FlowError::Refused { .. } | FlowError::Group { .. } | FlowError::NeedsApproval | FlowError::NotJoined,
+        ) => Ok(None),
         Err(e) => Err(e),
     }
 }
@@ -244,6 +254,10 @@ struct Memory {
     /// Cihazı onay bekleyen kişiler.
     blocked: BTreeSet<String>,
     draining: bool,
+    /// Bekleyenleri eklerken eşitleme kendini yeniden çağırmasın.
+    admitting: bool,
+    /// Eklenmesi bir kez denenmiş cihazlar; onay bekleyen cihaz her eşitlemede yeniden denenmesin.
+    tried: BTreeSet<String>,
 }
 
 /// Bir oturumun grup durumu.
@@ -261,7 +275,9 @@ impl GroupCore {
 
     /// Yeni onaylanan kendi cihazımız ya da yeni güvenilen biri sıradaki mesajı beklemesin.
     pub fn recheck(&self) {
-        self.memory().checked.clear();
+        let mut memory = self.memory();
+        memory.checked.clear();
+        memory.tried.clear();
     }
 
     pub fn with<'a>(&'a self, host: &'a dyn GroupHost) -> GroupFlow<'a> {
@@ -363,11 +379,53 @@ impl GroupFlow<'_> {
         for id in before.iter().filter(|id| !listed.iter().any(|g| g.conversation_id == **id)) {
             self.groups().forget(id.clone());
         }
+        for (id, draft) in self.groups().drafts() {
+            match listed.iter().find(|g| g.conversation_id == id) {
+                // Gönderilmiş kuruluş aşağıda çözülür.
+                Some(group) if group.generation == 0 => {
+                    if !self.creating(&id) {
+                        tolerate(self.establish(&id, &draft))?;
+                    }
+                }
+                // Kurulmuş ya da sunucuya hiç ulaşmamış.
+                _ => self.groups().set_draft(&id, None),
+            }
+        }
         self.save()?;
         for id in self.groups().pending_conversations() {
             tolerate(self.resolve(&id))?;
         }
+        self.admit_waiting()?;
         Ok(self.core.memory().blocked.iter().cloned().collect())
+    }
+
+    /// Yöneticinin istemcisi, uygulamasını güncelleyen üyeyi kimsenin yazmasını beklemeden ekler.
+    /// Öbür üyeler aynı işi yazarken yapar; hepsi birden davransa paketler boşa harcanırdı.
+    fn admit_waiting(&self) -> Result<()> {
+        if std::mem::replace(&mut self.core.memory().admitting, true) {
+            return Ok(());
+        }
+        let outcome = self.groups().conversations().iter().try_for_each(|id| tolerate(self.admit(id)).map(|_| ()));
+        self.core.memory().admitting = false;
+        outcome
+    }
+
+    fn admit(&self, id: &str) -> Result<()> {
+        let invited = self.groups().invited(id);
+        let unannounced = self.groups().unannounced(id);
+        if invited.is_empty() && !unannounced {
+            return Ok(());
+        }
+        let state = self.state(id)?;
+        let mut ready: Vec<_> =
+            state.missing.into_iter().filter(|d| invited.contains(&d.user_id)).map(|d| d.curve25519).collect();
+        ready.retain(|curve| !self.core.memory().tried.contains(curve));
+        // Canlı grupta bu yetki yalnızca yöneticidedir.
+        if state.joined && state.can_reset && (!ready.is_empty() || unannounced) {
+            tolerate(self.maintain(id, true))?;
+            self.core.memory().tried.extend(ready);
+        }
+        Ok(())
     }
 
     fn follow(&self, group: &Listed) -> Result<()> {
@@ -488,7 +546,9 @@ impl GroupFlow<'_> {
         if !matches!(outcome, Err(GroupError::UnknownDevice | GroupError::UntrustedDevice)) {
             return Ok(outcome?);
         }
-        let members = self.state(id)?.members;
+        // Ekleyen kişi bu arada ayrılmış olabilir; anahtarı yenilenene kadar ağaçta durur.
+        let state = self.state(id)?;
+        let members: BTreeSet<_> = state.members.into_iter().chain(state.gone.into_iter().map(|d| d.user_id)).collect();
         for user in &members {
             self.refresh_quietly(user, true)?;
         }
@@ -681,6 +741,7 @@ impl GroupFlow<'_> {
         for user in changed {
             self.refresh_quietly(user, true)?;
         }
+        let absent: Vec<_> = groups.invited(id).into_iter().filter(|u| !state.members.contains(u)).collect();
         let rejoining: Vec<_> = state.rejoining.iter().map(|d| d.curve25519.clone()).collect();
         let plan = || groups.plan(id.to_owned(), state.members.clone(), rejoining.clone());
         let mut todo = plan()?;
@@ -712,6 +773,7 @@ impl GroupFlow<'_> {
                 .iter()
                 .filter(|d| !state.members.contains(&d.user_id))
                 .map(|d| d.user_id.clone())
+                .chain(absent)
                 .collect();
             let outcome = match self.change(id, packages, todo.remove.clone(), left.clone()) {
                 Err(FlowError::Group {
@@ -758,6 +820,7 @@ impl GroupFlow<'_> {
         let encrypted = pinned || state.as_ref().is_some_and(|s| s.encrypted);
         let leaves = self.groups().members(conversation.to_owned()).unwrap_or_default();
         let joined = encrypted && !leaves.is_empty() && state.as_ref().is_some_and(|s| s.joined);
+        let invited = self.groups().invited(conversation);
         let member = |user: &str, username: String, left: bool| GroupMember {
             devices: leaves.iter().filter(|l| l.user_id == user).count() as u32,
             needs_approval: !left
@@ -768,6 +831,7 @@ impl GroupFlow<'_> {
             user_id: user.to_owned(),
             username,
             left,
+            waiting: !left && invited.contains(user) && !leaves.iter().any(|l| l.user_id == user),
         };
         let mut members: Vec<_> = people.iter().map(|p| member(&p.user_id, p.username.clone(), false)).collect();
         // Mesajı kimin okuyabildiğini sunucunun listesi değil, doğrulanmış ağaç söyler.
@@ -785,8 +849,12 @@ impl GroupFlow<'_> {
             .flat_map(|s| &s.blockers)
             .map(|b| GroupBlocker { username: b.username.clone(), label: b.label.clone() })
             .collect();
+        let late = joined_names(members.iter().filter(|m| m.waiting && !m.needs_approval).map(|m| m.username.clone()));
         let text = if joined {
-            SWITCHED.to_owned()
+            let mode = if state.as_ref().is_some_and(|s| s.from_start) { FROM_START } else { SWITCHED };
+            if late.is_empty() { mode.to_owned() } else { format!("{mode} Güncelleyince katılacak: {late}.") }
+        } else if state.as_ref().is_some_and(|s| s.encrypted && s.generation == 0) {
+            SETTING_UP.to_owned()
         } else if encrypted {
             NOT_JOINED.to_owned()
         } else if state.is_none() {
@@ -806,6 +874,65 @@ impl GroupFlow<'_> {
             members,
             text,
         })
+    }
+
+    /// Yeni grubu baştan şifreli açar. Sunucuda grup, anahtarı kurulmadan önce de düz mesaj
+    /// almaz; kurulum yarıda kalırsa sıradaki eşitleme ya da ilk mesaj tamamlar.
+    pub fn create(&self, name: &str, users: &[String], pomodoro: bool) -> Result<String> {
+        let users = users.iter().map(|u| normalize(u)).filter(|u| *u != self.me()).collect();
+        let draft = Draft { name: name.trim().to_owned(), users, pomodoro };
+        // Yanıtı kaybolan istek aynı kimlikle yinelenir; ikinci bir grup açılmaz.
+        let same = self.groups().drafts().into_iter().find(|(_, d)| *d == draft);
+        let id = same.map_or_else(new_id, |(id, _)| Ok(id))?;
+        self.groups().set_draft(&id, Some(draft.clone()));
+        self.save()?;
+        let body = json!({ "id": id, "name": draft.name, "memberIds": draft.users, "pomodoro": pomodoro });
+        if let Err(e) = self.send("POST", "api/conversations/encrypted", Some(body)) {
+            if settled(&e) {
+                self.groups().set_draft(&id, None);
+                self.save()?;
+            }
+            return Err(match e {
+                // Eski sunucu bu ucu tanımaz; düz gruba düşülmez.
+                FlowError::Refused { status: 404 | 405, .. } => {
+                    FlowError::Refused { status: 404, code: "encrypted_groups_unsupported".into() }
+                }
+                e => e,
+            });
+        }
+        // Grup açıldı; buradan sonraki aksaklık onu geri almaz.
+        if self.establish(&id, &draft).is_ok() {
+            let _ = self.maintain(&id, true);
+        }
+        let _ = self.host.refresh_conversations();
+        Ok(id)
+    }
+
+    /// Grubun ilk anahtarını kurar. Cihazı hazır olmayan kişi kurulumu durdurmaz, bekleyenler
+    /// listesine yazılır.
+    fn establish(&self, id: &str, draft: &Draft) -> Result<()> {
+        self.groups().pin_encrypted(id.to_owned());
+        let state = self.state(id)?;
+        if state.generation == 0 {
+            let members: Vec<_> = state.members.into_iter().filter(|u| draft.users.contains(u) || *u == self.me()).collect();
+            self.found_with(id, 1, members)?;
+        }
+        self.groups().set_draft(id, None);
+        self.save()
+    }
+
+    /// Hazır cihazlarla kurar; hiç cihazı eklenemeyenler gruba sonradan alınır.
+    fn found_with(&self, id: &str, generation: u32, members: Vec<String>) -> Result<()> {
+        let mut devices = Vec::new();
+        for user in &members {
+            self.refresh_quietly(user, true)?;
+            devices.extend(self.trusted(user));
+        }
+        let packages = self.groups().usable(self.claim(&devices)?);
+        let me = self.me();
+        let absent = |u: &String| *u != me && !packages.iter().any(|p| p.user_id == *u);
+        let invited = members.into_iter().filter(absent).collect();
+        self.found(id, generation, packages, invited)
     }
 
     /// Grubu geri dönüşsüz olarak şifreliye çevirir. Bütün üyelerin bütün cihazları güvenilir olmalı.
@@ -830,27 +957,34 @@ impl GroupFlow<'_> {
         if packages.len() != devices.len() {
             return Err(FlowError::Refused { status: 409, code: "device_list_changed".into() });
         }
-        self.found(conversation, 1, packages)
+        self.found(conversation, 1, packages, BTreeSet::new())
     }
 
     /// Anahtarı kimsede kalmayan ya da bozulan grubu yeni anahtarla baştan kurar.
     pub fn reset(&self, conversation: &str) -> Result<()> {
+        let unfinished = self.groups().drafts().contains_key(conversation);
         self.sync()?;
         let state = self.state(conversation)?;
+        if unfinished && state.joined {
+            return Ok(());
+        }
         if !state.encrypted || !state.can_reset {
             return Err(FlowError::Refused { status: 403, code: String::new() });
         }
-        let mut devices = Vec::new();
-        for user in &state.members {
-            self.refresh_quietly(user, true)?;
-            devices.extend(self.trusted(user));
-        }
-        let packages = self.claim(&devices)?;
-        self.found(conversation, state.generation + 1, packages)
+        self.found_with(conversation, state.generation + 1, state.members)?;
+        // Duyuru gecikse de kurulum tamamdır; sıradaki eşitleme yineler.
+        let _ = self.maintain(conversation, true);
+        Ok(())
     }
 
-    fn found(&self, id: &str, generation: u32, packages: Vec<ClaimedPackage>) -> Result<()> {
-        self.groups().prepare_create(new_id()?, id.to_owned(), generation, packages)?;
+    fn found(
+        &self,
+        id: &str,
+        generation: u32,
+        packages: Vec<ClaimedPackage>,
+        invited: BTreeSet<String>,
+    ) -> Result<()> {
+        self.groups().prepare_group(new_id()?, id, generation, packages, Some(invited))?;
         self.save()?;
         self.resolve(id)
     }
@@ -971,6 +1105,9 @@ impl GroupFlow<'_> {
     /// İmzayla doğrulanmış her üyelik değişikliğini sohbete yazar: sunucu sessizce kimseyi ekletemez.
     fn note(&self, change: &GroupChange, created_at: Option<String>) -> Result<()> {
         tolerate(self.people(&change.conversation_id))?;
+        let first = (change.generation, change.epoch) == (1, 1);
+        let from_start =
+            first && tolerate(self.state(&change.conversation_id))?.is_some_and(|state| state.from_start);
         let names = self.host.names()?;
         let me = self.me();
         let name = |user: &String| -> String {
@@ -979,7 +1116,7 @@ impl GroupFlow<'_> {
             }
             names.get(user).cloned().unwrap_or_else(|| SOMEONE.into())
         };
-        let Some(body) = describe(change, &me, name) else { return Ok(()) };
+        let Some(body) = describe(change, from_start, &me, name) else { return Ok(()) };
         self.host.note(GroupNotice {
             id: format!("notice:{}:{}:{}", change.conversation_id, change.generation, change.epoch),
             conversation_id: change.conversation_id.clone(),
@@ -1003,13 +1140,13 @@ fn joined_names(names: impl Iterator<Item = String>) -> String {
     names.collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>().join(", ")
 }
 
-fn describe(change: &GroupChange, me: &str, name: impl Fn(&String) -> String) -> Option<String> {
+fn describe(change: &GroupChange, from_start: bool, me: &str, name: impl Fn(&String) -> String) -> Option<String> {
     let list = |users: &[String]| users.iter().map(&name).collect::<Vec<_>>().join(", ");
     let by = name(&change.by.user_id);
     let mut lines = Vec::new();
     if change.epoch == 1 {
         if change.generation == 1 {
-            lines.push(SWITCHED.to_owned());
+            lines.push(if from_start { FROM_START } else { SWITCHED }.to_owned());
         } else {
             lines.push(format!("Grubun şifrelemesi yeni anahtarla baştan kuruldu. Kuran: {by}."));
         }
@@ -1099,6 +1236,10 @@ impl GroupEngine {
 
     pub fn security(&self, conversation_id: String) -> Result<GroupSecurityView> {
         self.flow().security(&conversation_id)
+    }
+
+    pub fn create(&self, name: String, user_ids: Vec<String>, pomodoro: bool) -> Result<String> {
+        self.flow().create(&name, &user_ids, pomodoro)
     }
 
     pub fn encrypt(&self, conversation_id: String) -> Result<()> {

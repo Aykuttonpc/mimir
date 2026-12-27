@@ -36,7 +36,8 @@ fn id(client: &Client) -> String {
 }
 
 fn bodies(client: &Client, conversation: &str) -> Vec<String> {
-    client.messages(conversation, None).unwrap().into_iter().map(|m| m.body).collect()
+    let all = client.messages(conversation, None).unwrap().into_iter();
+    all.filter(|m| m.status != "notice").map(|m| m.body).collect()
 }
 
 fn raw(client: &Client, method: &str, path: &str, body: Value) -> (u16, Value) {
@@ -270,15 +271,15 @@ fn pomodoro_odasi() {
     let burak = shared("burak");
     let cem = shared("cem");
     let room = ayse.create_group("Çalışma", &[id(&burak)], true).unwrap();
-    let plain = ayse.create_group("Sohbet", &[id(&burak)], false).unwrap();
+    let ordinary = ayse.create_group("Sohbet", &[id(&burak)], false).unwrap();
     let find = |c: &Client, id: &str| c.conversations().unwrap().into_iter().find(|v| v.id == id).unwrap();
     burak.refresh_conversations().unwrap();
-    assert!(find(&burak, &room).pomodoro && !find(&burak, &plain).pomodoro);
+    assert!(find(&burak, &room).pomodoro && !find(&burak, &ordinary).pomodoro);
 
     let act = |c: &Client, action: &str, value: Value| c.room(&room, action, value);
     let state = |c: &Client| act(c, "state", Value::Null).unwrap();
     assert!(act(&cem, "state", Value::Null).is_err(), "üye olmayan odayı göremez");
-    assert!(ayse.room(&plain, "join", Value::Null).is_err(), "sıradan grupta oda yoktur");
+    assert!(ayse.room(&ordinary, "join", Value::Null).is_err(), "sıradan grupta oda yoktur");
     assert!(act(&burak, "start", Value::Null).is_err(), "odada oturmayan başlatamaz");
 
     act(&burak, "join", Value::Null).unwrap();
@@ -298,7 +299,7 @@ fn pomodoro_odasi() {
     ayse.send(&room, "sessiz").unwrap();
     assert_eq!(burak.sync().unwrap().received, 0);
     assert_eq!(bodies(&burak, &room), ["sessiz"]);
-    ayse.send(&plain, "sesli").unwrap();
+    ayse.send(&ordinary, "sesli").unwrap();
     assert_eq!(burak.sync().unwrap().received, 1);
 
     // Yetki
@@ -494,7 +495,10 @@ fn grup_aramasi() {
 fn duz_grup_calismayi_surdurur() {
     let ayse = shared("ayse");
     let burak = shared("burak");
-    let chat = ayse.create_group("Düz", &[id(&burak)], false).unwrap();
+    let body = json!({ "type": "Group", "name": "Düz", "memberIds": [id(&burak)] });
+    let (_, made) = raw(&ayse, "POST", "api/conversations", body);
+    let chat = made["id"].as_str().unwrap().to_owned();
+    ayse.refresh_conversations().unwrap();
     burak.refresh_conversations().unwrap();
     let first = ayse.send(&chat, "merhaba").unwrap();
     burak.sync().unwrap();

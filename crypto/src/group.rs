@@ -206,6 +206,17 @@ struct Payload {
 struct Note {
     #[serde(default)]
     left: BTreeSet<String>,
+    /// Kurucunun seçtiği ama henüz cihazı eklenemeyen kişiler. Listeyi sunucu değil üyeler taşır.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    invited: Option<BTreeSet<String>>,
+}
+
+/// Baştan şifreli açılan ama anahtarı henüz kurulmamış grup; yarıda kesilen kurulum bundan sürer.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Draft {
+    pub name: String,
+    pub users: BTreeSet<String>,
+    pub pomodoro: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -229,6 +240,8 @@ struct Keys {
     /// anahtarları baştan başlar ve yinelenirdi; bundan eskisi kabul edilmez.
     #[serde(default)]
     left: BTreeMap<String, (u32, u64)>,
+    #[serde(default)]
+    drafts: BTreeMap<String, Draft>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -242,6 +255,12 @@ struct Head {
     /// Bu cihaz yeniden eklenmeyi istedi; aynı kuşaktan davet kabul edilir.
     rejoining: bool,
     signers: Vec<LeafKey>,
+    /// `Note::invited`; bilinmiyorsa boş. Bir kez öğrenilince yalnızca kısalır.
+    #[serde(default)]
+    invited: Option<BTreeSet<String>>,
+    /// Davetle girenler kuruluş commit'ini görmez; bekleyenler listesi ikinci commit'le duyurulur.
+    #[serde(default)]
+    announce: bool,
 }
 
 /// Yaprağın imza anahtarı ve geçerli olduğu dönemler. Kitaplık eski dönemin anahtarını
@@ -255,6 +274,11 @@ struct LeafKey {
 }
 
 impl Head {
+    /// Sunucuda üye görünürse cihazları eklenebilecek kişiler.
+    fn welcome_users(&self) -> BTreeSet<&String> {
+        self.users.iter().chain(self.invited.iter().flatten()).collect()
+    }
+
     fn track(&mut self, leaves: Vec<Leaf>, epoch: u64) {
         for s in self.signers.iter_mut().filter(|s| s.until.is_none()) {
             if !leaves.iter().any(|l| l.device == s.device && l.ed25519 == s.ed25519) {
@@ -283,6 +307,8 @@ impl Head {
 struct Pending {
     out: OutgoingCommit,
     users: BTreeSet<String>,
+    #[serde(default)]
+    invited: Option<BTreeSet<String>>,
 }
 
 #[derive(Clone)]
@@ -481,7 +507,8 @@ impl GroupMachine {
     pub fn is_encrypted(&self, conversation_id: String) -> bool {
         let id = normalize(&conversation_id);
         let inner = self.lock();
-        inner.keys.pinned.contains_key(&id) || inner.groups.contains_key(&id)
+        let keys = &inner.keys;
+        keys.pinned.contains_key(&id) || keys.drafts.contains_key(&id) || inner.groups.contains_key(&id)
     }
 
     /// Sunucu sohbeti şifreli gösterdi; anahtar henüz gelmemiş olsa da sabitlenir.
@@ -519,7 +546,7 @@ impl GroupMachine {
     }
 
     /// Yazmadan önce gereken bakım. Rehber önce tazelenmiş olmalı. `member_users` sunucunun
-    /// üye listesidir; yalnızca çıkarmak için kullanılır, buradan kimse eklenmez.
+    /// üye listesidir; grubun kendisinin tanımadığı kimse buradan eklenmez.
     /// `rejoining` yeniden eklenmek isteyen cihazların Curve25519 anahtarlarıdır.
     pub fn plan(
         &self,
@@ -538,7 +565,10 @@ impl GroupMachine {
             add: Vec::new(),
             remove: Vec::new(),
             waiting: Vec::new(),
-            refresh: now() - group.head.refreshed_at > REFRESH_AFTER,
+            // Beklenen kişi kendisi ayrıldıysa liste imzalı olarak kısalmalı, sunucu onu geri getiremesin.
+            refresh: now() - group.head.refreshed_at > REFRESH_AFTER
+                || group.head.announce
+                || group.head.invited.iter().flatten().any(|u| !members.contains(u)),
         };
         let mut present = BTreeSet::new();
         for leaf in leaves(&mls)? {
@@ -558,7 +588,7 @@ impl GroupMachine {
                 present.insert(device);
             }
         }
-        for user in group.head.users.intersection(&members) {
+        for user in group.head.welcome_users().into_iter().filter(|u| members.contains(*u)) {
             for known in identity.peers.get(user).into_iter().flatten() {
                 let device =
                     GroupDevice { user_id: user.clone(), curve25519: known.curve25519.clone() };
@@ -581,48 +611,7 @@ impl GroupMachine {
         generation: u32,
         packages: Vec<ClaimedPackage>,
     ) -> Result<OutgoingCommit> {
-        let id = normalize(&conversation_id);
-        if id.is_empty() || id.contains(':') || generation == 0 {
-            return Err(GroupError::Rejected);
-        }
-        let mut inner = self.lock();
-        if inner.creating.contains_key(&id) {
-            return Err(GroupError::CommitPending);
-        }
-        if inner.keys.pinned.get(&id).is_some_and(|g| *g >= generation) {
-            return Err(GroupError::AlreadyMember);
-        }
-        let identity = self.identity.lock();
-        let provider = Provider::new(Entries::new());
-        let signer = DeviceSigner(&identity);
-        let mls = MlsGroup::builder()
-            .with_group_id(group_id(&id, generation))
-            .ciphersuite(SUITE)
-            .with_capabilities(capabilities())
-            .with_wire_format_policy(PURE_CIPHERTEXT_WIRE_FORMAT_POLICY)
-            .padding_size(PADDING)
-            .max_past_epochs(PAST_EPOCHS)
-            .use_ratchet_tree_extension(true)
-            .sender_ratchet_configuration(ratchet_config())
-            .build(&provider, &signer, credential(&identity))
-            .map_err(|_| GroupError::Failed)?;
-        let mut group = Group {
-            head: Head {
-                conversation: id.clone(),
-                generation,
-                users: BTreeSet::from([identity.user_id.clone()]),
-                refreshed_at: now(),
-                pending: None,
-                rejoining: false,
-                signers: Vec::new(),
-            },
-            entries: Entries::new(),
-        };
-        let out =
-            build_commit(&mut group, &identity, provider, mls, commit_id, packages, &[], &[])?;
-        inner.creating.insert(id.clone(), group);
-        inner.touch(true, &id);
-        Ok(out)
+        self.prepare_group(commit_id, &conversation_id, generation, packages, None)
     }
 
     /// Cihaz ekleyen, çıkaran ya da (ikisi de boşsa) yalnızca bu cihazın anahtarını yenileyen
@@ -843,6 +832,8 @@ impl GroupMachine {
                 pending: None,
                 rejoining: false,
                 signers: Vec::new(),
+                invited: current.filter(|g| g.head.generation == generation).and_then(|g| g.head.invited),
+                announce: false,
             },
             entries: Entries::new(),
         };
@@ -1023,6 +1014,98 @@ impl GroupMachine {
         // Durum yalnızca işlem bitince yerine konur; zehirli kilitte de tutarlıdır.
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
+
+    /// `prepare_create`; `invited` cihazı henüz eklenemeyen ama kurucunun seçtiği kişilerdir.
+    pub(crate) fn prepare_group(
+        &self,
+        commit_id: String,
+        conversation_id: &str,
+        generation: u32,
+        packages: Vec<ClaimedPackage>,
+        invited: Option<BTreeSet<String>>,
+    ) -> Result<OutgoingCommit> {
+        let id = normalize(conversation_id);
+        if id.is_empty() || id.contains(':') || generation == 0 {
+            return Err(GroupError::Rejected);
+        }
+        let mut inner = self.lock();
+        if inner.creating.contains_key(&id) {
+            return Err(GroupError::CommitPending);
+        }
+        if inner.keys.pinned.get(&id).is_some_and(|g| *g >= generation) {
+            return Err(GroupError::AlreadyMember);
+        }
+        let identity = self.identity.lock();
+        let provider = Provider::new(Entries::new());
+        let signer = DeviceSigner(&identity);
+        let mls = MlsGroup::builder()
+            .with_group_id(group_id(&id, generation))
+            .ciphersuite(SUITE)
+            .with_capabilities(capabilities())
+            .with_wire_format_policy(PURE_CIPHERTEXT_WIRE_FORMAT_POLICY)
+            .padding_size(PADDING)
+            .max_past_epochs(PAST_EPOCHS)
+            .use_ratchet_tree_extension(true)
+            .sender_ratchet_configuration(ratchet_config())
+            .build(&provider, &signer, credential(&identity))
+            .map_err(|_| GroupError::Failed)?;
+        let mut group = Group {
+            head: Head {
+                conversation: id.clone(),
+                generation,
+                users: BTreeSet::from([identity.user_id.clone()]),
+                refreshed_at: now(),
+                pending: None,
+                rejoining: false,
+                signers: Vec::new(),
+                announce: invited.as_ref().is_some_and(|i| !i.is_empty()),
+                invited,
+            },
+            entries: Entries::new(),
+        };
+        let out =
+            build_commit(&mut group, &identity, provider, mls, commit_id, packages, &[], &[])?;
+        inner.creating.insert(id.clone(), group);
+        inner.touch(true, &id);
+        Ok(out)
+    }
+
+    pub(crate) fn invited(&self, conversation: &str) -> BTreeSet<String> {
+        let inner = self.lock();
+        inner.group(conversation).ok().and_then(|g| g.head.invited.clone()).unwrap_or_default()
+    }
+
+    /// Bekleyenler listesi henüz duyurulmadı.
+    pub(crate) fn unannounced(&self, conversation: &str) -> bool {
+        self.lock().group(conversation).is_ok_and(|g| g.head.announce)
+    }
+
+    /// Bozuk paket yalnızca kendi sahibini dışarıda bıraksın diye önceden ayıklanır.
+    pub(crate) fn usable(&self, packages: Vec<ClaimedPackage>) -> Vec<ClaimedPackage> {
+        let identity = self.identity.lock();
+        let provider = Provider::new(Entries::new());
+        let good = |p: &ClaimedPackage| {
+            let device = GroupDevice { user_id: normalize(&p.user_id), curve25519: p.curve25519.clone() };
+            check_package(&identity, &provider, &device, &p.content).is_ok()
+        };
+        packages.into_iter().filter(good).collect()
+    }
+
+    pub(crate) fn drafts(&self) -> BTreeMap<String, Draft> {
+        self.lock().keys.drafts.clone()
+    }
+
+    pub(crate) fn set_draft(&self, conversation: &str, draft: Option<Draft>) {
+        let id = normalize(conversation);
+        let mut inner = self.lock();
+        let changed = match draft {
+            Some(draft) => inner.keys.drafts.insert(id, draft).is_none(),
+            None => inner.keys.drafts.remove(&id).is_some(),
+        };
+        if changed {
+            inner.touch_keys();
+        }
+    }
 }
 
 impl Inner {
@@ -1185,9 +1268,11 @@ fn build_commit(
         added.push(device);
     }
     // Aynı commit'te hem çıkarılıp hem eklenen kişi ayrılmış sayılmaz.
-    let note = Note {
-        left: left.iter().filter(|u| !added.iter().any(|d| d.user_id == **u)).cloned().collect(),
-    };
+    let comes = |u: &String| added.iter().any(|d| d.user_id == *u);
+    let left: BTreeSet<_> = left.iter().filter(|u| !comes(u)).cloned().collect();
+    let still = |u: &&String| !comes(u) && !left.contains(*u);
+    let invited = group.head.invited.as_ref().map(|list| list.iter().filter(still).cloned().collect());
+    let note = Note { left, invited };
     let mut users: BTreeSet<_> = group.head.users.difference(&note.left).cloned().collect();
     users.extend(added.iter().map(|d| d.user_id.clone()));
 
@@ -1218,17 +1303,20 @@ fn build_commit(
         added,
         removed,
         users_added: users.difference(&group.head.users).cloned().collect(),
-        users_removed: group.head.users.difference(&users).cloned().collect(),
+        // Cihazı hiç eklenememiş kişi de çıkarılabilir.
+        users_removed: note.left.iter().cloned().collect(),
     };
     group.store(provider, &mls)?;
-    group.head.pending = Some(Pending { out: out.clone(), users });
+    group.head.pending = Some(Pending { out: out.clone(), users, invited: note.invited });
     Ok(out)
 }
 
 fn merge_pending(group: &mut Group, identity: &Identity, existed: bool) -> Result<GroupChange> {
-    let Pending { out, users } = group.head.pending.take().ok_or(GroupError::NoGroup)?;
+    let Pending { out, users, invited } = group.head.pending.take().ok_or(GroupError::NoGroup)?;
     let (provider, mut mls) = group.load()?;
     mls.merge_pending_commit(&provider).map_err(|_| GroupError::Failed)?;
+    group.head.invited = invited;
+    group.head.announce &= out.epoch == 0;
     let before = std::mem::replace(&mut group.head.users, users);
     let after = &group.head.users;
     let change = GroupChange {
@@ -1239,7 +1327,7 @@ fn merge_pending(group: &mut Group, identity: &Identity, existed: bool) -> Resul
         added: out.added,
         removed: out.removed,
         users_added: after.difference(&before).cloned().collect(),
-        users_removed: before.difference(after).cloned().collect(),
+        users_removed: out.users_removed,
         joined: false,
         reset: out.epoch == 0 && existed,
         removed_me: false,
@@ -1294,12 +1382,24 @@ fn receive_commit(group: &mut Group, identity: &Identity, commit: &str) -> Resul
     let removed_me = staged.self_removed();
     mls.merge_staged_commit(&provider, *staged).map_err(|_| GroupError::Failed)?;
     let mut users = group.head.users.clone();
+    let mut gone = Vec::new();
     if !removed_me {
         let now_in: BTreeSet<_> = unique_leaves(&mls)?.into_iter().map(|l| l.device.user_id).collect();
         users.retain(|u| now_in.contains(u) || !note.left.contains(u));
+        let was = |u: &&String| group.head.users.contains(*u) || group.head.invited.iter().any(|i| i.contains(*u));
+        gone.extend(note.left.iter().filter(|u| !now_in.contains(*u)).filter(was).cloned());
+        // İlk görülen liste alınır, sonrakiler onu yalnızca kısaltabilir.
+        let known = match (group.head.invited.take(), note.invited) {
+            (Some(mine), Some(theirs)) => Some(mine.intersection(&theirs).cloned().collect()),
+            (mine, theirs) => mine.or(theirs),
+        };
+        group.head.invited = known.map(|list: BTreeSet<String>| {
+            list.into_iter().filter(|u| !now_in.contains(u) && !note.left.contains(u)).collect()
+        });
         users.extend(now_in);
     } else {
         users.remove(&identity.user_id);
+        gone.push(identity.user_id.clone());
     }
     let change = GroupChange {
         conversation_id: group.head.conversation.clone(),
@@ -1309,7 +1409,7 @@ fn receive_commit(group: &mut Group, identity: &Identity, commit: &str) -> Resul
         added,
         removed,
         users_added: users.difference(&group.head.users).cloned().collect(),
-        users_removed: group.head.users.difference(&users).cloned().collect(),
+        users_removed: gone,
         joined: false,
         reset: false,
         removed_me,

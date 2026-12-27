@@ -56,13 +56,6 @@ struct SignalRow {
 }
 
 impl Client {
-    pub fn create_group(&self, name: &str, members: &[String], pomodoro: bool) -> Result<String> {
-        let body = json!({ "type": "Group", "name": name, "memberIds": members, "pomodoro": pomodoro });
-        let reply: Value = self.api.call("POST", "api/conversations", Some(body))?;
-        self.refresh_conversations()?;
-        Ok(reply["id"].as_str().ok_or(Error::NotFound)?.to_owned())
-    }
-
     /// Üyeleri ve rolleriyle grubun ayrıntısı.
     pub fn group(&self, conversation: &str) -> Result<Value> {
         self.api.call("GET", &format!("api/conversations/{conversation}"), None)

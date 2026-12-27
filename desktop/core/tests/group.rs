@@ -69,6 +69,19 @@ fn raw(client: &Client, method: &str, path: &str, body: Value) -> (u16, Value) {
     (status, serde_json::from_str(&text).unwrap_or(Value::Null))
 }
 
+/// Şifrelemeden habersiz eski istemcinin yaptığı gibi düz grup kurar.
+fn plain_group(client: &Client, name: &str, members: &[String]) -> String {
+    let body = json!({ "type": "Group", "name": name, "memberIds": members });
+    let (status, reply) = raw(client, "POST", "api/conversations", body);
+    assert!(matches!(status, 200 | 201), "{status}: {reply}");
+    client.refresh_conversations().unwrap();
+    reply["id"].as_str().unwrap().to_owned()
+}
+
+fn friend(client: &Client, name: &str) -> String {
+    client.friends().unwrap().into_iter().find(|f| f.username == name).unwrap().user_id
+}
+
 fn refused(reply: (u16, Value), status: u16, code: &str) {
     assert_eq!((reply.0, reply.1["error"].as_str().unwrap_or("")), (status, code), "{}", reply.1);
 }
@@ -89,7 +102,7 @@ fn grup_sifrelenir_uyeler_degisir() {
     let (ece, ece_store) = device("ece");
     let (firat, _) = device("firat");
     let gul_id = deniz.friends().unwrap().into_iter().find(|f| f.username == "gul").unwrap().user_id;
-    let chat = deniz.create_group("Dörtlü", &[id(&ece), id(&firat), gul_id.clone()], false).unwrap();
+    let chat = plain_group(&deniz, "Dörtlü", &[id(&ece), id(&firat), gul_id.clone()]);
 
     // gul hiç giriş yapmadı: grup çevrilemez, bugünkü gibi düz metinle çalışır.
     let view = deniz.group_security(&chat).unwrap();
@@ -250,8 +263,9 @@ fn relay(mut client: TcpStream, target: &str, losses: &AtomicUsize) -> Option<()
     server.write_all(&body).ok()?;
     let mut reply = Vec::new();
     server.read_to_end(&mut reply).ok()?;
-    let commit = head.starts_with("POST") && head.lines().next()?.contains("/commits ");
-    let lost = commit && losses.load(Ordering::SeqCst) > 0;
+    let line = head.lines().next()?;
+    let counted = head.starts_with("POST") && (line.contains("/commits ") || line.contains("/encrypted "));
+    let lost = counted && losses.load(Ordering::SeqCst) > 0;
     if lost {
         losses.fetch_sub(1, Ordering::SeqCst);
     } else {
@@ -266,7 +280,7 @@ fn yanit_kaybolsa_da_grup_surer() {
     let (url, losses) = lossy();
     let (hakan, store) = device_at(&url, "hakan");
     let (irem, _) = device("irem");
-    let chat = hakan.create_group("Kayıplı", &[id(&irem)], false).unwrap();
+    let chat = plain_group(&hakan, "Kayıplı", &[id(&irem)]);
     irem.refresh_conversations().unwrap();
     irem.send(&chat, "çevrilmeden önce").unwrap();
 
@@ -307,7 +321,6 @@ fn es_zamanli_yazma_ve_uyelik() {
     let (guest, _) = device("oya");
     let ids: Vec<_> = people[1..].iter().map(|c| id(c)).collect();
     let chat = people[0].create_group("Kalabalık", &ids, false).unwrap();
-    people[0].encrypt_group(&chat).unwrap();
     for client in &people {
         client.sync().unwrap();
         client.refresh_conversations().unwrap();
@@ -370,7 +383,6 @@ fn paket_bir_kez_verilir_ve_islenen_commit_silinir() {
         }
     }
     let chat = oya.create_group("Kısa", &[id(&nur)], false).unwrap();
-    oya.encrypt_group(&chat).unwrap();
     let kept = |after: u64| {
         let (status, list) = raw(&oya, "GET", &format!("api/mls/{chat}/commits?generation=1&after={after}"), json!({}));
         assert_eq!(status, 200);
@@ -385,4 +397,172 @@ fn paket_bir_kez_verilir_ve_islenen_commit_silinir() {
     nur.sync().unwrap();
     assert_eq!(kept(0), 0);
     drop(mert);
+}
+
+/// Grup baştan şifrelidir: hazır olmayan üye kurulumu durdurmaz, güncelleyince kendiliğinden girer.
+#[test]
+#[ignore = "çalışan bir sunucu ister"]
+fn yeni_grup_bastan_sifreli() {
+    let (kaan, _) = device("kaan");
+    let (lale, _) = device("lale");
+    let tarik = friend(&kaan, "tarik");
+    let umut = friend(&kaan, "umut");
+    let chat = kaan.create_group("Baştan", &[id(&lale), tarik.clone(), umut.clone()], true).unwrap();
+
+    let view = kaan.group_security(&chat).unwrap();
+    assert!(view.encrypted && view.joined && !view.can_encrypt);
+    assert_eq!(view.text, "Mesajlar uçtan uca şifreli. Güncelleyince katılacak: tarik, umut.");
+    assert_eq!(view.members.iter().filter(|m| m.waiting).count(), 2);
+    assert!(kaan.conversations().unwrap().iter().any(|c| c.id == chat && c.encrypted && c.pomodoro));
+
+    // İlk mesaj sunucuda okunamaz, düz mesaj hiç kabul edilmez.
+    kaan.send(&chat, "ilk mesaj").unwrap();
+    let (_, waiting) = raw(&lale, "GET", "api/messages/pending?limit=200", json!({}));
+    let row = waiting.as_array().unwrap().iter().find(|r| r["conversationId"] == chat.as_str()).unwrap();
+    assert!(row["content"].as_str().unwrap().starts_with("mimir-e2ee:g1:") && !waiting.to_string().contains("ilk mesaj"));
+    let path = format!("api/messages/{chat}");
+    refused(raw(&kaan, "POST", &path, json!({ "content": "düz" })), 400, "encryption_required");
+    everyone_reads(&[&lale], &chat, &["ilk mesaj"]);
+    assert!(!notices(&lale, &chat).contains("şifresiz"), "{}", notices(&lale, &chat));
+    assert!(lale.group_security(&chat).unwrap().text.contains("tarik, umut"), "listeyi davetle giren de bilir");
+
+    // Güncelleyen üyeyi yöneticinin istemcisi mesaj beklemeden ekler; öncekini okuyamaz.
+    let (tarik_device, _) = device("tarik");
+    kaan.sync().unwrap();
+    tarik_device.sync().unwrap();
+    assert!(tarik_device.group_security(&chat).unwrap().joined);
+    kaan.send(&chat, "tarik geldi").unwrap();
+    everyone_reads(&[&lale, &tarik_device], &chat, &["tarik geldi"]);
+    assert_eq!(bodies(&tarik_device, &chat), ["tarik geldi"]);
+    assert!(notices(&lale, &chat).contains("tarik"), "{}", notices(&lale, &chat));
+
+    // Yönetici çevrimdışıyken sıradan üyenin mesajı da bekleyeni içeri alır.
+    let (umut_device, _) = device("umut");
+    lale.sync().unwrap();
+    assert!(!lale.group_security(&chat).unwrap().members.iter().any(|m| m.user_id == umut && m.devices > 0));
+    lale.send(&chat, "umut da geldi").unwrap();
+    everyone_reads(&[&kaan, &tarik_device, &umut_device], &chat, &["umut da geldi"]);
+    umut_device.send(&chat, "hepimiz").unwrap();
+    everyone_reads(&[&kaan, &lale, &tarik_device], &chat, &["hepimiz"]);
+    assert_eq!(kaan.group_security(&chat).unwrap().text, "Mesajlar uçtan uca şifreli.");
+}
+
+/// Bekleyen üye çıkarılınca ya da kendisi ayrılınca, sonradan güncellese de içeri alınmaz.
+#[test]
+#[ignore = "çalışan bir sunucu ister"]
+fn bekleyen_uye_cikarilir() {
+    let (mert, _) = device("mert");
+    let (nur, _) = device("nur");
+    let (vedat, yeliz) = (friend(&mert, "vedat"), friend(&mert, "yeliz"));
+    let chat = mert.create_group("Bekleyen", &[id(&nur), vedat.clone(), yeliz.clone()], false).unwrap();
+    nur.sync().unwrap();
+    mert.remove_member(&chat, &vedat).unwrap();
+    nur.sync().unwrap();
+    assert!(notices(&nur, &chat).contains("Artık grupta olmayan: vedat"), "{}", notices(&nur, &chat));
+
+    // Eski istemci anahtar paketi yüklemeden ayrılır; kalan sıradan üye yazmayı sürdürür.
+    let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+    let url = env("MIMIR_TEST_URL");
+    let login = json!({ "usernameOrEmail": "yeliz", "password": env("MIMIR_TEST_PASSWORD") });
+    let mut reply = Value::Null;
+    for _ in 0..8 {
+        let mut response = agent.post(format!("{url}api/auth/login")).send_json(&login).unwrap();
+        if response.status().as_u16() == 200 {
+            reply = response.body_mut().read_json().unwrap();
+            break;
+        }
+        std::thread::sleep(Duration::from_secs(10));
+    }
+    let token = reply["accessToken"].as_str().expect("giriş");
+    let left = agent
+        .delete(format!("{url}api/conversations/{chat}/members/{yeliz}"))
+        .header("Authorization", format!("Bearer {token}"))
+        .header("X-App-Version", "9.9.9")
+        .call()
+        .unwrap();
+    assert!(left.status().is_success(), "{}", left.status());
+    nur.sync().unwrap();
+    nur.send(&chat, "iki kişiyiz").unwrap();
+    everyone_reads(&[&mert], &chat, &["iki kişiyiz"]);
+    assert_eq!(mert.group_security(&chat).unwrap().text, "Mesajlar uçtan uca şifreli.");
+    let (late, _) = device("vedat");
+    mert.sync().unwrap();
+    mert.send(&chat, "vedat yok").unwrap();
+    late.sync().unwrap();
+    assert!(bodies(&late, &chat).is_empty());
+}
+
+/// Kurulum hangi adımda kesilirse kesilsin grup düz çalışmaz, yeniden açılınca tamamlanır.
+#[test]
+#[ignore = "çalışan bir sunucu ister"]
+fn yarida_kalan_kurulum_tamamlanir() {
+    let (url, losses) = lossy();
+    let (hale, store) = device_at(&url, "hale");
+    let (jale, _) = device("jale");
+    let path = |chat: &str| format!("api/messages/{chat}");
+    let ours = |client: &Client, name: &str| {
+        let all = client.conversations().unwrap().into_iter();
+        all.filter(|c| c.title == name).map(|c| c.id).collect::<Vec<_>>()
+    };
+
+    // Grup açıldı, yanıt gelmedi; uygulama kapandı.
+    losses.store(1, Ordering::SeqCst);
+    assert!(matches!(hale.create_group("Yarım", &[id(&jale)], false), Err(Error::Network)));
+    drop(hale);
+    jale.refresh_conversations().unwrap();
+    let chat = ours(&jale, "Yarım").remove(0);
+    refused(raw(&jale, "POST", &path(&chat), json!({ "content": "düz" })), 400, "encryption_required");
+    assert!(jale.send(&chat, "erken").is_err());
+    assert!(jale.group_security(&chat).unwrap().text.starts_with("Grubun şifrelemesi kuruluyor"));
+    let hale = Client::new(&url, store.clone()).unwrap();
+    hale.sync().unwrap();
+    hale.refresh_conversations().unwrap();
+    assert_eq!(ours(&hale, "Yarım"), [chat.clone()]);
+    hale.send(&chat, "tamamlandı").unwrap();
+    everyone_reads(&[&jale], &chat, &["tamamlandı"]);
+
+    // Yanıt kaybolunca yeniden denenen istek ikinci grup açmaz.
+    losses.store(1, Ordering::SeqCst);
+    assert!(hale.create_group("Tek", &[id(&jale)], false).is_err());
+    let chat = hale.create_group("Tek", &[id(&jale)], false).unwrap();
+    jale.refresh_conversations().unwrap();
+    assert_eq!(ours(&jale, "Tek"), [chat]);
+
+    // Kuruluş commit'inin yanıtı kayboldu: grup yine açılır, sıradaki eşitleme sürdürür.
+    let friend_id = friend(&hale, "ziya");
+    let body = json!({ "id": uuid::Uuid::new_v4().to_string(), "name": "x", "memberIds": [friend_id] });
+    assert_eq!(raw(&hale, "POST", "api/conversations/encrypted", body.clone()).0, 201);
+    assert_eq!(raw(&hale, "POST", "api/conversations/encrypted", body.clone()).0, 200);
+    refused(raw(&jale, "POST", "api/conversations/encrypted", body.clone()), 409, "id_in_use");
+
+    // Kuran cihaz kaybolduysa yönetici başka cihazından kurar.
+    let lost = body["id"].as_str().unwrap();
+    hale.sync().unwrap();
+    assert!(!hale.group_security(lost).unwrap().joined);
+    hale.reset_group(lost).unwrap();
+    hale.send(lost, "kurdum").unwrap();
+    assert_eq!(hale.group_security(lost).unwrap().text, "Mesajlar uçtan uca şifreli. Güncelleyince katılacak: ziya.");
+}
+
+/// Yayındaki istemci: düz grubu eskisi gibi çalışır, şifreli gruba yazamadığını hatayla öğrenir.
+#[test]
+#[ignore = "çalışan bir sunucu ister"]
+fn eski_istemcinin_grubu_duz_kalir() {
+    let (gizem, _) = device("gizem");
+    let (pelin, _) = device("pelin");
+    let chat = plain_group(&gizem, "Eski", &[id(&pelin)]);
+    let path = format!("api/messages/{chat}");
+    assert_eq!(raw(&gizem, "POST", &path, json!({ "content": "eskiden" })).0, 201);
+    pelin.sync().unwrap();
+    pelin.refresh_conversations().unwrap();
+    pelin.send(&chat, "düz yanıt").unwrap();
+    assert_eq!(bodies(&pelin, &chat), ["eskiden", "düz yanıt"]);
+    assert!(!pelin.group_security(&chat).unwrap().encrypted, "var olan grup kendiliğinden çevrilmez");
+    assert!(gizem.group_security(&chat).unwrap().can_encrypt);
+
+    let (_, before) = raw(&gizem, "GET", "api/conversations", json!({}));
+    let sealed = gizem.create_group("Yeni", &[id(&pelin)], false).unwrap();
+    let (status, after) = raw(&gizem, "GET", "api/conversations", json!({}));
+    assert_eq!((status, after.as_array().unwrap().len()), (200, before.as_array().unwrap().len() + 1));
+    refused(raw(&pelin, "POST", &format!("api/messages/{sealed}"), json!({ "content": "x" })), 400, "encryption_required");
 }
