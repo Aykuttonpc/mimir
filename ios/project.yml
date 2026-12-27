@@ -33,6 +33,8 @@ targets:
       properties:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # Yalnızca standart algoritmalar var, Fransa'da dağıtılmıyor: Apple belge istemiyor.
+        ITSAppUsesNonExemptEncryption: false
         # Arama, ekran kilitlenince de sürsün.
         UIBackgroundModes: [audio]
         NSMicrophoneUsageDescription: Katıldığın grup aramasında sesini ötekilere iletmek için.
