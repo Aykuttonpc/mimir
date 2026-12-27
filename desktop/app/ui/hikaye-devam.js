@@ -192,6 +192,108 @@ const kokler = {
   },
 };
 
+const yolculuk = {
+  models: ['hikaye-odin', 'hikaye-taht', 'hikaye-yol', 'hikaye-mimir', 'tur-agac', 'tur-kuyu'],
+  build(stage, parts) {
+    // Taht
+    stage.place([0]);
+    const high = throne(stage, parts), ruler = statue(parts.odin, ODIN);
+    sit(high, ruler);
+
+    // Patika
+    stage.place([1, 2, 4, 5]);
+    Object.assign(stage.view, { fov: 40, rise: 0.08 });
+    const wood = forest(stage, parts), odin = statue(parts.odin, ODIN), old = statue(parts.mimir);
+    const { scene } = stage, back = body(odin, 0.42);
+    stand(stage, odin, lane(8), 8, [0, 0]);
+    stand(stage, old, -1.75, -15.75, [0.4, -14.6]);
+    stage.solids.push(back, body(old));
+    const lamp = lampAt(scene, 0xffc890, 2.2, 6, [0, 2, 8]);
+    const walk = [[1, 8.6, 4.4], [2, 4.4, 0.4], [4, -2.6, -7.6], [5, -8.2, -12.4]];
+
+    // Rüzgârlı ağaç
+    stage.place([3]);
+    Object.assign(stage.view, { fov: 40, rise: 0.08 });
+    const night = openNight(stage, { fog: [10, 30] }), hung = statue(parts.odin, ODIN);
+    const { tree, leaves, clock } = worldTree(parts.agac);
+    stage.grounds.push(tree);
+    tree.receiveShadow = tree.castShadow = true;
+    shadows(stage, night.light, 4, [-3, 5, 5.5]);
+    const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 2.1, 6), new THREE.MeshStandardMaterial({ color: 0x8a7350, roughness: 1 }));
+    const runes = mesh(parts.kuyu.run, runeMaterial(GOLD)), ring = new THREE.Group(), under = lampAt(stage.scene, 0xffb84a, 0, 5, [-0.9, 0.7, 2.0]), motes = moteCloud(70, 2.4, 4.6, 0xbfdcff);
+    ring.add(runes);
+    ring.scale.setScalar(1.15);
+    hung.size = 0.6;
+    hung.find('mizrak').visible = false;
+    stage.scene.add(tree, leaves, hung.node, rope, ring, motes);
+    stage.solids.push({ at: [0, 0, 0], r: 0.85, tall: 3 }, { at: [0, 3.9, 0], r: 1.8 });
+
+    const eye = (z, lift, turn, up, far, side = 0) => [lane(z) + side, lift, z, turn, up, far], road = [1, 2, 4, 5];
+    return {
+      limits: { near: 1.3, far: 9, low: -0.05, high: 1.1 },
+      spots: {
+        mizrak: { at: [-0.36, 1.9, 0.3], on: odin.node, far: 2.4, up: 0.12, steps: road },
+        tas: { at: [lane(-1.2) + 1.45, 1.2, -1.2], far: 2.8, up: 0.1, yaw: -0.8, steps: road },
+        odin: { at: [0, 1.5, 0.1], on: odin.node, far: 2.4, up: 0.08, steps: road },
+      },
+      shots: [
+        [[0, 1.6, 0, -0.75, 0.05, 6.4], [0, 1.75, 0.1, 0.3, 0.04, 3.2]],
+        [eye(8.0, 1.2, 2.75, 0.1, 4.6), eye(4.2, 1.35, 2.35, 0.06, 3.3)],
+        [eye(3.2, 1.2, 1.05, 0.1, 4.2), eye(0, 1.3, -0.5, 0.12, 4.4)],
+        [[0, 1.9, 0.6, 0.75, 0.02, 5.2], [0.1, 0.85, 0.8, -0.3, 0.52, 4.4]],
+        [eye(-2.8, 1.5, 0.05, 0.1, 5.0), eye(-9.4, 1.0, 0.1, 0.12, 5.2)],
+        [eye(-10.4, 1.2, 0.35, 0.16, 5.4), [-0.4, 0.8, -14.2, 0.75, 0.2, 5.0]],
+      ],
+      pose(since, now, story) {
+        const step = story.step, x = Math.min(1, Math.max(0, story.at / story.lengths[step]));
+        if (step === 0) {
+          high.pose(now, 0.8);
+          ruler.head.rotation.set(0.06, 0.5 * Math.sin(now * 0.33), 0);
+          ruler.breathe(now, 1);
+        } else if (step === 3) {
+          const t = since(3), length = story.lengths[3], seen = ease(t, length * 0.45, length * 0.72), fall = ease(t, length - 3.4, length - 2.5);
+          // Dokuz gece peş peşe geçer.
+          const dark = 0.5 + 0.5 * Math.cos(Math.min(9, t * 0.75) * 6.283);
+          clock.value = now;
+          night.pose(now, 0.3 + 0.4 * dark);
+          night.light.intensity = 1.5 + 2.2 * dark;
+          const y = mix(0.98, -0.12, fall * fall), sway = Math.sin(now * 1.1) * 0.035 * (1 - fall);
+          hung.node.position.set(0.12 + sway * 2, y, 0.98 + 0.3 * fall);
+          hung.node.rotation.set(0.08 + 0.12 * fall, 0.05 * Math.sin(now * 0.8), sway);
+          hung.head.rotation.set(0.55 - 0.1 * seen + 0.05 * Math.sin(now * 0.9), 0.1 * Math.sin(now * 0.5), 0);
+          hung.right.rotation.set(-0.15 - 1.0 * seen, 0, -0.7 * (1 - seen));
+          hung.left.rotation.set(-0.15 - 1.0 * seen, 0, 0.7 * (1 - seen));
+          hung.breathe(now, 1);
+          rope.position.set(sway * 1.5, y + 1.05 + 1.02, 0.86);
+          rope.rotation.x = -0.1;
+          rope.visible = fall < 0.05;
+          ring.visible = seen > 0.02;
+          ring.position.y = 0.02 + 0.2 * seen;
+          ring.rotation.y = now * 0.07;
+          runes.material.uniforms.lit.value = 1.1 * seen;
+          runes.material.uniforms.clock.value = now;
+          under.intensity = 2.2 * seen;
+          motes.material.uniforms.time.value = now * 2.2;
+        } else {
+          const [, from, to] = walk.find(([n]) => n === step), go = x * x * (3 - 2 * x) * 0.4 + x * 0.6, z = mix(from, to, go), slow = step === 5 ? 1 - ease(x, 0.75, 1) : 1;
+          const p = odin.node.position, ahead = z - 0.4;
+          p.set(lane(z), (stage.floor(lane(z), z) ?? 0) - 0.03 + Math.abs(Math.sin(now * 3.1)) * 0.022 * slow, z);
+          odin.node.rotation.set(0, Math.atan2(lane(ahead) - lane(z), -0.4), Math.sin(now * 3.1) * 0.022 * slow, 'YXZ');
+          odin.head.rotation.set(0.1, 0.22 * Math.sin(now * 0.4) * slow, 0);
+          odin.right.rotation.x = 0.05 * Math.sin(now * 3.1) * slow;
+          odin.breathe(now, 1);
+          back.at = [p.x, p.y + 0.3, p.z];
+          lamp.position.set(p.x + 1.2, p.y + 2.3, p.z - 1.4);
+          old.head.rotation.set(0.34 * (1 - ease(since(5), 7, 10)), 0.5 * ease(since(5), 7, 10), 0);
+          old.breathe(now, 3);
+          wood.pose(now, z, step === 5 ? 1 : 0.55);
+          follow(wood.light, p.x, p.z, wood.from);
+        }
+      },
+    };
+  },
+};
+
 /** Hlidskjalf: kayalık tepe, taht ve iki ateş; altında açık deniz. */
 function throne(stage, parts, sea = -5.4) {
   const { scene } = stage;
@@ -343,4 +445,4 @@ function flier(scene, part, at, out, back) {
   };
 }
 
-export const LATER = { kokler };
+export const LATER = { kokler, yolculuk };
