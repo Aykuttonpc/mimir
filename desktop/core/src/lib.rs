@@ -95,6 +95,7 @@ fn describe(code: &str) -> String {
         "invalid_state" => "Bu iş bu sütuna taşınamaz.",
         "too_many_tasks" => "En çok 200 hedef tutabilirsin. Bitenleri silip yer aç.",
         "current_password_incorrect" => "Şu anki parolan yanlış.",
+        "last_admin" => "Bu sunucunun tek yöneticisisin. Hesabını silmeden önce başka bir yönetici gerekir.",
         "new_password_same_as_current" => "Yeni parola eskisiyle aynı olamaz.",
         "photo_too_large" => "Fotoğraf çok büyük.",
         "photo_incomplete" | "photo_empty" | "photo_conflict" | "length_required" => "Fotoğraf yüklenemedi. Yeniden dene.",

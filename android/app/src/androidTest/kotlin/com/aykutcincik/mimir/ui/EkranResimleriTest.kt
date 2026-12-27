@@ -229,7 +229,7 @@ class EkranResimleriTest {
         ac {
             Sekmede("Profile") {
                 ProfileTab(
-                    accessToken = ANAHTAR, isAdmin = true, onChangePassword = {}, onOpenDevices = {}, onOpenStory = {},
+                    accessToken = ANAHTAR, isAdmin = true, onChangePassword = {}, onDeleteAccount = {}, onOpenDevices = {}, onOpenStory = {},
                     onOpenAdmin = {}, onLogout = {},
                 )
             }
@@ -382,6 +382,12 @@ class EkranResimleriTest {
     fun sifre_degistir() {
         ac { ChangePasswordScreen(accessToken = ANAHTAR, onBack = {}, onSuccessRequireRelogin = {}) }
         cek("46-sifre-degistir")
+    }
+
+    @Test
+    fun hesabi_sil() {
+        ac { DeleteAccountScreen(accessToken = ANAHTAR, onBack = {}, onDeleted = {}) }
+        cek("48-hesabi-sil")
     }
 
     // ───────────── Gelen arama ─────────────

@@ -127,7 +127,7 @@ public class AdminController : ControllerBase
     public async Task<IActionResult> Decide(Guid id, [FromBody] ApprovalDecisionRequest req, CancellationToken ct)
     {
         var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == id, ct);
-        if (user is null)
+        if (user is null || user.Status == UserStatus.Deleted)
             return NotFound();
 
         if (user.Status != UserStatus.PendingAdmin && req.Decision != "suspend")

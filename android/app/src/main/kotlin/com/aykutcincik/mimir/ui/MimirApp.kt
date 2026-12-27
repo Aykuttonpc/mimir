@@ -97,6 +97,7 @@ sealed interface AuthDetail {
     data object AddFriend : AuthDetail
     data object Admin : AuthDetail
     data object ChangePassword : AuthDetail
+    data object DeleteAccount : AuthDetail
     data object NewGroup : AuthDetail
     data class Room(val conversationId: String, val title: String, val plan: Boolean = false) : AuthDetail
     /** [back]: arama ekranından geri dönülecek yer. [join]: kullanıcı katılmayı zaten istedi. [direct]: birebir arama. */
@@ -215,6 +216,22 @@ fun MimirApp() {
         }
     }
 
+    /** Hesap sunucudan silindi: bu telefondaki kimlik ve mesajlar da kalmaz. */
+    fun accountDeleted(userId: String) {
+        GroupCalls.leave()
+        screen = Screen.Bootstrap
+        scope.launch {
+            TokenKeeper.clear(ctx)
+            GroupCalls.signOut()
+            CallRing.signOut()
+            RoomHost.signOut()
+            Avatars.signOut()
+            E2ee.close()
+            DeviceRemoval.erase(ctx, userId)
+            screen = Screen.Login
+        }
+    }
+
     when (val s = screen) {
         is Screen.Bootstrap -> {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -267,6 +284,7 @@ fun MimirApp() {
             onUpdate = { screen = it },
             onLogout = { signOut(s.accessToken) },
             onForceLogout = { signOut(s.accessToken) },
+            onAccountDeleted = { accountDeleted(s.userId) },
         )
     }
 }
@@ -277,6 +295,7 @@ private fun AuthedScaffold(
     onUpdate: (Screen.Authed) -> Unit,
     onLogout: () -> Unit,
     onForceLogout: () -> Unit,
+    onAccountDeleted: () -> Unit,
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
@@ -414,7 +433,7 @@ private fun AuthedScaffold(
     val hidden = incoming != null || (overLock && !lockedCall)
     Box(Modifier.fillMaxSize()) {
         Box(if (hidden) Modifier.fillMaxSize().drawWithContent {}.clearAndSetSemantics {} else Modifier.fillMaxSize()) {
-            AuthedContent(state, realtime, groupCall, pendingCount, ownDeviceWaiting, onUpdate, onLogout, onForceLogout)
+            AuthedContent(state, realtime, groupCall, pendingCount, ownDeviceWaiting, onUpdate, onLogout, onForceLogout, onAccountDeleted)
         }
         if (incoming != null) {
             RingScreen(
@@ -437,6 +456,7 @@ private fun AuthedContent(
     onUpdate: (Screen.Authed) -> Unit,
     onLogout: () -> Unit,
     onForceLogout: () -> Unit,
+    onAccountDeleted: () -> Unit,
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -531,6 +551,11 @@ private fun AuthedContent(
                         accessToken = state.accessToken,
                         onBack = { onUpdate(state.copy(detail = null)) },
                         onSuccessRequireRelogin = onForceLogout,
+                    )
+                    AuthDetail.DeleteAccount -> DeleteAccountScreen(
+                        accessToken = state.accessToken,
+                        onBack = { onUpdate(state.copy(detail = null)) },
+                        onDeleted = onAccountDeleted,
                     )
                     AuthDetail.NewGroup -> CreateGroupScreen(
                         accessToken = state.accessToken,
@@ -645,6 +670,7 @@ private fun AuthedContent(
                 accessToken = state.accessToken,
                 isAdmin = state.isAdmin,
                 onChangePassword = { onUpdate(state.copy(detail = AuthDetail.ChangePassword)) },
+                onDeleteAccount = { onUpdate(state.copy(detail = AuthDetail.DeleteAccount)) },
                 onOpenDevices = { onUpdate(state.copy(detail = AuthDetail.Devices)) },
                 onOpenStory = { onUpdate(state.copy(detail = AuthDetail.Story)) },
                 onOpenAdmin = if (state.isAdmin) {

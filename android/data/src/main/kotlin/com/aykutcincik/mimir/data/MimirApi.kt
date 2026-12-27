@@ -121,6 +121,15 @@ class MimirApi(
         }
     }.getOrElse { ApiResult.Failure(it) }
 
+    suspend fun deleteAccount(accessToken: String, password: String): ApiResult<Unit> = runCatching {
+        val resp: HttpResponse = client.post("api/me/delete") {
+            header(HttpHeaders.Authorization, "Bearer $accessToken")
+            setBody(DeleteAccountRequest(password))
+        }
+        if (resp.status.value in 200..299) ApiResult.Success(Unit)
+        else ApiResult.Error(resp.status.value, runCatching { resp.body<ApiErrorBody>().error }.getOrNull())
+    }.getOrElse { ApiResult.Failure(it) }
+
     // ─────────────────────── Helpers ────────────────────────────────
 
     private suspend inline fun <reified Req, reified Resp> post(path: String, body: Req): ApiResult<Resp> =

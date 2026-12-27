@@ -43,3 +43,5 @@ public record ResetPasswordRequest(
 );
 
 public record ResetPasswordResponse(string Status);
+
+public record DeleteAccountRequest([Required] string Password);

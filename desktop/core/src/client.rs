@@ -422,6 +422,18 @@ impl Client {
             }
         }
         self.api.logout();
+        self.forget()
+    }
+
+    /// Şifre yanlışsa ya da ağ koptuysa cihazdaki hiçbir şeye dokunulmaz.
+    pub fn delete_account(&self, password: &str) -> Result<()> {
+        self.api.send("POST", "api/me/delete", Some(json!({ "password": password })))?;
+        let _guard = self.lock();
+        self.api.logout();
+        self.forget()
+    }
+
+    fn forget(&self) -> Result<()> {
         self.api.set_device_id(None);
         *self.session.lock().unwrap() = None;
         self.directory_age.lock().unwrap().clear();

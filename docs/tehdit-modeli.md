@@ -89,8 +89,13 @@ kimlikleriyle saatler açıktır.
 **Kaybolan geçmiş.** Yedek yoktur. Uygulamayı silen ya da cihazını kaybeden, geçmişini
 kaybeder.
 
+**Silinen hesap.** Hesap silinince sunucudaki kayıtları silinir, ama karşı tarafın
+cihazındaki mesajlar kalır. Sunucudaki veritabanı yedeklerinde eski kayıt, yedekler
+dönene kadar durur (ADR-036).
+
 **Kodun kendisi.** Uygulamayı imzalayan ve dağıtan kişiye güvenirsiniz. Kötü niyetli bir
-güncelleme her şeyi okuyabilir. Kod açıktır, ama indirilen paketin bu koddan çıktığı
+güncelleme her şeyi okuyabilir. PC ve Android güncellemesi yayın anahtarıyla imzalıdır,
+sunucuyu ele geçiren sahtesini kurduramaz; ilk kurulumda bu koruma yoktur (ADR-035). Kod açıktır, ama indirilen paketin bu koddan çıktığı
 bağımsız olarak doğrulanamaz.
 
 ## Anahtar değişince ne olur

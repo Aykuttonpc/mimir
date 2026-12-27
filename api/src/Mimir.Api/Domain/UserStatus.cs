@@ -10,5 +10,7 @@ public enum UserStatus
     PendingEmail,
     PendingAdmin,
     Active,
-    Suspended
+    Suspended,
+    /// <summary> Kişisel verisi silindi; satır yalnızca kalan sohbetlerin karşı tarafı için durur. </summary>
+    Deleted
 }

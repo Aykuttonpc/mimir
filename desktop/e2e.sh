@@ -47,7 +47,7 @@ sql "INSERT INTO users SELECT (jsonb_populate_record(u, jsonb_build_object(
        'FriendKey', upper(substr(md5(random()::text), 1, 8))))).*
      FROM users u, unnest(array['ayse','burak','cem','deniz','ece','firat','gizem','gul',
        'hakan','hale','irem','jale','kaan','lale','mert','nur','oya','pelin','rana','selim',
-       'tarik','umut','vedat','yeliz','ziya','defne','emre','sema','sinan']) n WHERE u.\"Username\" = 'yonetici';
+       'tarik','umut','vedat','yeliz','ziya','defne','emre','sema','sinan','veda']) n WHERE u.\"Username\" = 'yonetici';
      INSERT INTO friendships (\"Id\", \"RequesterId\", \"AddresseeId\", \"Status\", \"CreatedAt\")
      SELECT gen_random_uuid(), a.\"Id\", b.\"Id\", 'Accepted', now() FROM users a, users b
      WHERE a.\"Username\" < b.\"Username\" AND NOT a.\"IsAdmin\" AND NOT b.\"IsAdmin\";"
