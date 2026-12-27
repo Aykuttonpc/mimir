@@ -164,6 +164,91 @@ export const CHAPTERS = {
     },
   },
 
+  bedel: {
+    models: ['tur-kuyu', 'hikaye-odin', 'hikaye-mimir', 'hikaye-boynuz'],
+    build(stage, parts) {
+      const well = atWell(stage, parts, GOLD, 0x3d8fc4), { scene } = stage;
+      const mimir = statue(parts.mimir), odin = statue(parts.odin, { eyes: 0x8fc4ff, rim: 0xa8ccff });
+      const seat = [-1.72, -0.95], place = [1.78, 0.35], far = [4.2, 2.1];
+      stand(stage, mimir, ...seat, [0.5, 0.2]);
+      stand(stage, odin, ...place, [-0.6, -0.35]);
+      stage.solids.push(body(mimir), body(odin));
+      const spark = glow([[0, 0, 0]], 0xffdf9a, 0.55), trail = glow(Array.from({ length: 26 }, (_, i) => [0, i * 0.02, 0]), 0xffc65c, 0.12);
+      const carry = new THREE.PointLight(0xffc65c, 0, 4, 1.6);
+      const cup = new THREE.Group(), horn = mesh(parts.boynuz.boynuz, carved(parts.boynuz.boynuz, { grain: 40 }));
+      horn.castShadow = true;
+      cup.add(horn);
+      scene.add(spark, trail, carry, cup);
+      const eyeOf = V(), palm = V(), at = V();
+      const given = mimir.find('boynuz');
+      return {
+        limits: { near: 1.1, far: 7.5, low: -0.02, high: 1.42 },
+        spots: {
+          goz: { at: [0, 0.05, 0], far: 3.1, up: 1.3 },
+          boynuz: { at: [-0.24, 1.2, 0.36], on: mimir.node, far: 1.9, up: 0.2 },
+          mizrak: { at: [-0.36, 1.9, 0.3], on: odin.node, far: 2.4, up: 0.12 },
+          mimir: { at: [0, 1.55, 0.1], on: mimir.node, far: 2.0, up: 0.08, yaw: 1.05 },
+        },
+        shots: [
+          [[0.4, 0.85, 0.1, 0.75, 0.16, 7.0], [0.15, 0.95, 0, 0.2, 0.15, 5.4]],
+          [[-1.45, 1.3, -0.8, 0.95, 0.08, 3.3], [-1.55, 1.4, -0.85, 0.72, 0.04, 2.5]],
+          [[1.3, 1.35, 0.3, -1.0, 0.08, 3.4], [1.0, 1.05, 0.2, -0.8, 0.26, 3.7]],
+          [[1.5, 1.5, 0.25, -1.05, 0.1, 2.5], [0.45, 0.7, 0.1, -0.5, 0.5, 4.6]],
+          [[0, 0, 0, -0.1, 1.28, 3.5], [-0.35, 0.65, -0.2, 0.35, 0.42, 4.6]],
+          [[1.5, 1.45, 0.3, -0.95, 0.08, 2.7], [0, 0.95, 0, -0.1, 0.2, 6.4]],
+        ],
+        pose(since, now) {
+          const give = since(3), take = since(4), drink = since(5);
+          // Göz: yüzden avuca, avuçtan suya.
+          const shut = ease(give, 1.4, 2.6), fall = Math.min(1, Math.max(0, (give - 6.2) / 1.1)), hit = give - 7.3;
+          const open = ease(hit, 0.5, 2.2);
+          const deep = ease(hit, 0, 1.5);
+          well.pose(now, { hit: hit > 0 ? hit : now % 6.5 - 0.4, glow: 0.16 + 0.34 * deep, runes: ease(give, 7.4, 11) * 1.1, motes: 0.25 + 0.5 * deep, open, gaze: Math.sin(now * 0.7) * 0.07 * open });
+          well.lamp.intensity = 7;
+
+          const walk = ease(since(0), -1.5, 6.5), moving = stride(stage, odin, far, place, walk, now);
+          const bend = ease(since(2), 0.5, 3.2) * (1 - ease(give, 0, 1.6)) + 0.55 * ease(give, 5, 6.2) * (1 - ease(take, 1, 4));
+          odin.node.rotation.x = 0.13 * bend;
+          odin.head.rotation.set(0.42 * bend - 0.12 * ease(drink, 1.5, 4) + 0.06 * Math.sin(now * 0.4) * (1 - moving), 0.12 * Math.sin(now * 0.23), 0);
+          const reach = ease(give, 1.0, 2.6) * (1 - ease(give, 3.4, 5.6)), out = ease(give, 3.6, 5.8) * (1 - ease(give, 7.6, 10));
+          const sip = ease(drink, 1, 3.6);
+          odin.left.rotation.set(-1.25 * reach - 0.35 * out - 1.05 * sip, -0.5 * reach - 0.55 * sip, 0);
+          odin.right.rotation.x = 0.03 * Math.sin(now * 3.1) * moving;
+          odin.breathe(now, 1, [0, shut]);
+
+          const greet = ease(since(0), 5, 8), low = ease(take, 2, 4.5) * (1 - ease(take, 6, 8.5)), hold = ease(take, 7, 10) * (1 - ease(drink, 0, 1.6));
+          mimir.head.rotation.set(0.38 * (1 - greet) + 0.3 * low + 0.2 * ease(hit, 0, 2) * (1 - ease(take, 6, 8)), 0.1 * Math.sin(now * 0.31), 0);
+          mimir.right.rotation.set(0.5 * low - 0.35 * hold, 0.35 * hold, 0);
+          mimir.node.rotation.x = 0.10 * low + 0.05 * hold;
+          mimir.breathe(now);
+          given.visible = drink < 0.4;
+          cup.visible = !given.visible;
+          odin.node.updateMatrixWorld(true);
+          if (cup.visible) {
+            // Boynuz avuçla birlikte ağza gelir.
+            cup.position.copy(odin.left.localToWorld(palm.set(0.03, -0.34, 0.33)));
+            cup.quaternion.copy(odin.node.quaternion);
+            horn.rotation.set(0, -1.9, mix(0.1, -0.5, sip));
+            horn.position.set(0, 0.05, 0);
+          }
+
+          odin.head.localToWorld(eyeOf.set(0.045, 0.165, 0.13));
+          odin.left.localToWorld(palm.set(0.035, -0.30, 0.36));
+          const down = ease(give, 2.4, 4.6);
+          at.lerpVectors(eyeOf, palm, down);
+          at.y += Math.sin(down * Math.PI) * 0.08;
+          if (fall > 0) at.set(mix(palm.x, 0, fall), mix(palm.y, 0, fall * fall) + Math.sin(fall * Math.PI) * 0.35, mix(palm.z, 0, fall));
+          const seen = ease(give, 1.6, 2.6) * (fall < 1 ? 1 : 0);
+          spark.position.copy(at);
+          trail.position.copy(at);
+          spark.material.uniforms.power.value = seen * (0.85 + 0.15 * Math.sin(now * 9));
+          trail.material.uniforms.power.value = seen * fall * 0.5;
+          carry.position.copy(at);
+          carry.intensity = 0.9 * seen;
+        },
+      };
+    },
+  },
 };
 
 /** Ağaçtan dünyaya akan ışık: damar boyunca yürüyen parıltılar. */
