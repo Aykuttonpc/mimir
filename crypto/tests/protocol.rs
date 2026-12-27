@@ -229,6 +229,32 @@ fn sohbetin_karsi_tarafi_degistirilemez() {
 }
 
 #[test]
+fn birebir_aramaya_baskasi_sokulamaz() {
+    let (ali, berk) = pair();
+    let cem = machine(CEM);
+    ali.update_directory(CEM.into(), vec![entry(&cem)]);
+    cem.update_directory(CEM.into(), vec![entry(&cem)]);
+    cem.update_directory(ALI.into(), vec![entry(&ali)]);
+    sessions(&cem, ALI, &[&ali]);
+    let mut offer = message("arama-1", "sdp");
+    offer.kind = ItemKind::CallOffer;
+    let early = cem.seal(ALI.into(), offer.clone(), None).unwrap();
+    // Arama tek başına sohbeti kimseye bağlamaz.
+    ali.open(CEM.into(), None, None, early).unwrap();
+    assert!(!ali.is_direct(SOHBET.into()));
+
+    ali.remember_direct(SOHBET.into(), BERK.into()).unwrap();
+    for kind in [ItemKind::CallOffer, ItemKind::CallAnswer, ItemKind::CallIce] {
+        offer.kind = kind;
+        let wire = cem.seal(ALI.into(), offer.clone(), None).unwrap();
+        assert!(matches!(ali.open(CEM.into(), None, None, wire), Err(CryptoError::ContextMismatch)));
+        assert!(matches!(ali.seal(CEM.into(), offer.clone(), None), Err(CryptoError::ContextMismatch)));
+        let wire = ali.seal(BERK.into(), offer.clone(), None).unwrap();
+        berk.open(ALI.into(), None, None, wire).unwrap();
+    }
+}
+
+#[test]
 fn guven_kararlari_saklanir() {
     let (ali, berk) = pair();
     ali.remember_direct(SOHBET.into(), BERK.into()).unwrap();

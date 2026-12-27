@@ -76,11 +76,12 @@ class ApkInstaller(private val context: Context) {
                             context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS),
                             fileName
                         )
-                        val uri = FileProvider.getUriForFile(
-                            context,
-                            "${context.packageName}.fileprovider",
-                            file
-                        )
+                        val uri = if (isMimir(file)) {
+                            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                        } else {
+                            file.delete()
+                            null
+                        }
                         if (cont.isActive) cont.resume(uri)
                     } else {
                         if (cont.isActive) cont.resume(null)
@@ -97,6 +98,10 @@ class ApkInstaller(private val context: Context) {
             }
         }
     }
+
+    // Aynı addaki paketi sistem yalnızca aynı imzayla kurar; başka adlı bir uygulamaya ise itiraz etmez.
+    private fun isMimir(file: File): Boolean =
+        context.packageManager.getPackageArchiveInfo(file.path, 0)?.packageName == context.packageName
 
     /** Sistemin "Bunu yüklemek istiyor musunuz?" dialog'unu açar. */
     fun installApk(uri: Uri) {

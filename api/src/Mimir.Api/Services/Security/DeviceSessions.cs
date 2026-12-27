@@ -62,5 +62,18 @@ public sealed class DeviceSessions(MimirDbContext db, SessionGate gate)
         }
     }
 
+    /// <summary> Hesabın bütün oturumlarını kapatır; dönenler kayıttan sonra <see cref="Drop"/>'a verilir. </summary>
+    public async Task<Dictionary<Guid, string>> CloseAllAsync(Guid user, string revokedReason, CancellationToken ct)
+    {
+        var now = DateTime.UtcNow;
+        var open = await db.UserSessions.Where(s => s.UserId == user && s.ClosedAt == null).Select(s => s.Id).ToListAsync(ct);
+        await db.UserSessions.Where(s => open.Contains(s.Id)).ExecuteUpdateAsync(s => s
+            .SetProperty(x => x.ClosedAt, now).SetProperty(x => x.CloseReason, UserSession.SignedOut), ct);
+        await db.RefreshTokens.Where(r => r.UserId == user && r.RevokedAt == null).ExecuteUpdateAsync(s => s
+            .SetProperty(x => x.RevokedAt, now).SetProperty(x => x.RevokedReason, revokedReason), ct);
+        await db.UserDeviceTokens.Where(t => t.UserId == user).ExecuteDeleteAsync(ct);
+        return open.ToDictionary(id => id, _ => UserSession.SignedOut);
+    }
+
     public void Drop(Guid user, IReadOnlyDictionary<Guid, string> sessions) => gate.Close(user, sessions);
 }

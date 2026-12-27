@@ -48,6 +48,10 @@ grup üyelerini, IP adresini ve çevrimiçi olma saatlerini görür (ADR-026).
 **Pomodoro odası.** Sayaç, hedef metni, oylar ve odak kaydı, grup şifreli olsa da
 sunucuda düz durur.
 
+**Aramadaki kişiler.** Birebir aramada karşı tarafı, sohbette daha önce mesajlaşılan kişiyle;
+şifreli grupta üyeyi, grubun doğrulanmış ağacıyla cihaz denetler. Düz grupta ve hiç
+yazışılmamış birebir sohbette böyle bir dayanak yoktur: aramada kimlerin olduğunu sunucu söyler.
+
 **Sunucunun engellemesi.** Sunucu mesajı iletmeyebilir, geciktirebilir, sırasını ve
 görünen saatini değiştirebilir, silinmiş gösterebilir. İçerik uyduramaz, ama susturabilir.
 Karşı tarafın bir mesajı hiç almadığını her zaman fark edemezsiniz.

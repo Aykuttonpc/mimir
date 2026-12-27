@@ -256,6 +256,12 @@ object GroupCalls {
             null
         } ?: return
         val signal = GroupCallWire.unwrap(event, item.kind, item.conversationId, item.body) ?: return
+        val member = try {
+            E2ee.mayCall(item.conversationId, signal.fromUser)
+        } catch (e: E2eeException) {
+            false
+        }
+        if (!member) return
         now.engine.signal(signal.toSession, signal.fromUser, signal.fromSession, signal.body)
     }
 

@@ -22,6 +22,8 @@ public class AuthController : ControllerBase
     private readonly TokenGenerator _tokens;
     private readonly ILogger<AuthController> _logger;
     private readonly IConfiguration _config;
+    private readonly DeviceSessions _sessions;
+    private static string? _noOne;
 
     public AuthController(
         MimirDbContext db,
@@ -30,7 +32,8 @@ public class AuthController : ControllerBase
         IEmailSender email,
         TokenGenerator tokens,
         ILogger<AuthController> logger,
-        IConfiguration config)
+        IConfiguration config,
+        DeviceSessions sessions)
     {
         _db = db;
         _hasher = hasher;
@@ -39,6 +42,7 @@ public class AuthController : ControllerBase
         _tokens = tokens;
         _logger = logger;
         _config = config;
+        _sessions = sessions;
     }
 
     // POST /api/auth/register
@@ -48,7 +52,7 @@ public class AuthController : ControllerBase
     {
         var inviteHash = _tokens.Sha256Hex(req.InvitationToken);
         var invitation = await _db.Invitations
-            .FirstOrDefaultAsync(i => i.TokenHash == inviteHash && i.RedeemedByUserId == null && i.ExpiresAt > DateTime.UtcNow, ct);
+            .AsNoTracking().FirstOrDefaultAsync(i => i.TokenHash == inviteHash && i.RedeemedByUserId == null && i.ExpiresAt > DateTime.UtcNow, ct);
 
         if (invitation is null)
             return BadRequest(new { error = "invalid_or_expired_invitation" });
@@ -71,9 +75,6 @@ public class AuthController : ControllerBase
         };
         _db.Users.Add(user);
 
-        invitation.RedeemedByUserId = user.Id;
-        invitation.RedeemedAt = DateTime.UtcNow;
-
         // Email verification token (30 dk)
         var emailToken = _tokens.GenerateUrlSafeToken(32);
         _db.OtpCodes.Add(new OtpCode
@@ -83,9 +84,25 @@ public class AuthController : ControllerBase
             ExpiresAt = DateTime.UtcNow.AddMinutes(30),
         });
 
-        await _db.SaveChangesAsync(ct);
+        await using (var tx = await _db.Database.BeginTransactionAsync(ct))
+        {
+            try
+            {
+                await _db.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateException)
+            {
+                return BadRequest(new { error = "registration_failed" });
+            }
+            // Koşullu yazılır: aynı anda gelen iki kayıt tek daveti paylaşamaz.
+            var now = DateTime.UtcNow;
+            var redeemed = await _db.Invitations.Where(i => i.Id == invitation.Id && i.RedeemedByUserId == null)
+                .ExecuteUpdateAsync(s => s.SetProperty(i => i.RedeemedByUserId, user.Id).SetProperty(i => i.RedeemedAt, now), ct);
+            if (redeemed == 0) return BadRequest(new { error = "invalid_or_expired_invitation" });
+            await tx.CommitAsync(ct);
+        }
 
-        var verifyUrl = $"https://aykutonpc.com/mimir/api/auth/verify-email?token={emailToken}";
+        var verifyUrl = $"{(_config["PublicBaseUrl"] ?? "").TrimEnd('/')}/api/auth/verify-email?token={emailToken}";
         await _email.SendAsync(user.Email,
             "Mimir — E-posta doğrulama",
             $"Merhaba {user.Username},\n\nE-posta adresini doğrulamak için: {verifyUrl}\n\nBağlantı 30 dakika geçerli.",
@@ -133,7 +150,9 @@ public class AuthController : ControllerBase
             u => u.Username == input || u.Email == inputLower, ct);
 
         // Generic error to avoid user enumeration
-        if (user is null || !_hasher.Verify(req.Password, user.PasswordHash))
+        // Olmayan hesapta da özet hesaplanır; yanıt süresi hesabın varlığını söylemez.
+        var matches = _hasher.Verify(req.Password, user?.PasswordHash ?? (_noOne ??= _hasher.Hash(Guid.NewGuid().ToString())));
+        if (user is null || !matches)
             return Unauthorized(new { error = "invalid_credentials" });
 
         if (user.Status != UserStatus.Active)
@@ -168,15 +187,7 @@ public class AuthController : ControllerBase
         if (existing.RevokedAt is not null)
         {
             _logger.LogWarning("Refresh token reuse detected for user {UserId}, revoking all sessions", existing.UserId);
-            var allActive = await _db.RefreshTokens
-                .Where(r => r.UserId == existing.UserId && r.RevokedAt == null)
-                .ToListAsync(ct);
-            foreach (var t in allActive)
-            {
-                t.RevokedAt = DateTime.UtcNow;
-                t.RevokedReason = "reuse_detected";
-            }
-            await _db.SaveChangesAsync(ct);
+            _sessions.Drop(existing.UserId, await _sessions.CloseAllAsync(existing.UserId, "reuse_detected", ct));
             return Unauthorized(new { error = "token_reuse_detected" });
         }
 
@@ -187,13 +198,18 @@ public class AuthController : ControllerBase
         if (user is null || user.Status != UserStatus.Active)
             return Unauthorized(new { error = "account_not_active" });
 
-        // Rotate
-        existing.RevokedAt = DateTime.UtcNow;
-        existing.RevokedReason = "rotated";
+        // Koşullu döndürülür: aynı anda gelen iki istek tek belirteçten iki oturum çıkaramaz.
+        // Yarışı kaybeden 401 almaz; aynı istemcinin çift isteği oturumu kapatmasın.
+        await using var tx = await _db.Database.BeginTransactionAsync(ct);
+        var now = DateTime.UtcNow;
+        var rotated = await _db.RefreshTokens.Where(r => r.Id == existing.Id && r.RevokedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.RevokedAt, now).SetProperty(r => r.RevokedReason, "rotated"), ct);
+        if (rotated == 0) return Conflict(new { error = "already_rotated" });
 
         var auth = IssueTokens(user, existing.SessionId ?? NewSession(user));
         existing.ReplacedByTokenId = auth.RotatedFromId;
         await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
 
         return Ok(auth.Response);
     }
@@ -220,17 +236,12 @@ public class AuthController : ControllerBase
         user.PasswordHash = _hasher.Hash(req.NewPassword);
         user.UpdatedAt = DateTime.UtcNow;
 
-        // Diğer cihazlardaki session'ları sonlandır — yeni şifreyle yeniden login zorunlu
-        var active = await _db.RefreshTokens
-            .Where(r => r.UserId == userId && r.RevokedAt == null)
-            .ToListAsync(ct);
-        foreach (var t in active)
-        {
-            t.RevokedAt = DateTime.UtcNow;
-            t.RevokedReason = "password_changed";
-        }
-
+        // Bütün oturumlar kapanır — yeni şifreyle yeniden login zorunlu
+        await using var tx = await _db.Database.BeginTransactionAsync(ct);
         await _db.SaveChangesAsync(ct);
+        var closed = await _sessions.CloseAllAsync(userId, "password_changed", ct);
+        await tx.CommitAsync(ct);
+        _sessions.Drop(userId, closed);
         _logger.LogInformation("Password changed for user {UserId} ({Username})", userId, user.Username);
         return NoContent();
     }

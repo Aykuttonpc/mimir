@@ -203,6 +203,9 @@ impl Client {
         let sealed = {
             let _guard = self.lock();
             let me = self.session()?;
+            if !me.groups.may_call(conversation.to_owned(), to_user.to_owned()) {
+                return Err(Error::GroupNotJoined);
+            }
             match self.refresh_directory(&me, to_user, false)? {
                 PeerTrust::NoDevices => return Err(Error::NoDevices),
                 PeerTrust::IdentityChanged => return Err(Error::NeedsApproval),
@@ -234,6 +237,9 @@ impl Client {
         }
         let _guard = self.lock();
         let session = self.session()?;
+        if !session.groups.may_call(row.conversation_id.clone(), row.from_user_id.clone()) {
+            return Ok(None);
+        }
         let item = self.open_item(&session, &row.from_user_id, &row.conversation_id, None, &row.payload)?;
         self.persist(&session.machine)?;
         let inner: Value = serde_json::from_str(&item.body).unwrap_or_default();

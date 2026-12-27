@@ -105,7 +105,7 @@ public record ConversationDetailDto(
 public record CreateConversationRequest(
     [Required] string Type,                         // "Dm" | "Group"
     [StringLength(100, MinimumLength = 1)] string? Name,
-    [Required, MinLength(1)] List<Guid> MemberIds,  // self hariç
+    [Required, MinLength(1), MaxLength(50)] List<Guid> MemberIds,  // self hariç
     bool Pomodoro = false
 );
 

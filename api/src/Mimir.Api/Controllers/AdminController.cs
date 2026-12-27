@@ -17,9 +17,11 @@ public class AdminController : ControllerBase
 {
     private readonly MimirDbContext _db;
     private readonly TokenGenerator _tokens;
+    private readonly DeviceSessions _sessions;
 
-    public AdminController(MimirDbContext db, TokenGenerator tokens)
+    public AdminController(MimirDbContext db, TokenGenerator tokens, DeviceSessions sessions)
     {
+        _sessions = sessions;
         _db = db;
         _tokens = tokens;
     }
@@ -158,19 +160,11 @@ public class AdminController : ControllerBase
         });
 
         // Reject/Suspend → tüm refresh token'ları revoke et
-        if (decision != ApprovalDecision.Approved)
-        {
-            var active = await _db.RefreshTokens
-                .Where(r => r.UserId == user.Id && r.RevokedAt == null)
-                .ToListAsync(ct);
-            foreach (var t in active)
-            {
-                t.RevokedAt = DateTime.UtcNow;
-                t.RevokedReason = "admin_revoke";
-            }
-        }
-
+        await using var tx = await _db.Database.BeginTransactionAsync(ct);
         await _db.SaveChangesAsync(ct);
+        var closed = decision == ApprovalDecision.Approved ? [] : await _sessions.CloseAllAsync(user.Id, "admin_revoke", ct);
+        await tx.CommitAsync(ct);
+        _sessions.Drop(user.Id, closed);
         return NoContent();
     }
 }

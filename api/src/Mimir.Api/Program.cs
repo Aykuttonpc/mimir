@@ -189,6 +189,9 @@ builder.Services.AddRateLimiter(opts =>
     opts.AddPolicy("avatar",               ctx => ByUser(ctx, 10, TimeSpan.FromMinutes(1)));
     opts.AddPolicy("room-cheer",           ctx => ByUser(ctx, 60, TimeSpan.FromMinutes(1)));
     // Yedi kişiye durum ve istenen görüntü boyutu ayrı ayrı şifrelenip gönderilir.
+    opts.AddPolicy("message-send",         ctx => ByUser(ctx, 240, TimeSpan.FromMinutes(1)));
+    opts.AddPolicy("conversation-create",  ctx => ByUser(ctx, 20, TimeSpan.FromMinutes(1)));
+    opts.AddPolicy("room-write",           ctx => ByUser(ctx, 300, TimeSpan.FromMinutes(1)));
     opts.AddPolicy("call-signal",          ctx => ByUser(ctx, 300, TimeSpan.FromMinutes(1)));
     opts.AddPolicy("call-beat",            ctx => ByUser(ctx, 90, TimeSpan.FromMinutes(1)));
     opts.AddPolicy("photo-upload",         ctx => ByUser(ctx, 20, TimeSpan.FromMinutes(1)));
