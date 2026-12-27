@@ -58,6 +58,47 @@ function atWell(stage, parts, color, water) {
   return { ...well, moon, lamp };
 }
 
+/** Elden ağza giden boynuz: `side` tutan kolun yönüdür; içilen yer dar ucu değil geniş ağzıdır. */
+function drinkingHorn(part, figure, side) {
+  const node = mesh(part, carved(part, { grain: 40 })), cup = new THREE.Group();
+  node.castShadow = true;
+  cup.add(node);
+  figure.node.add(cup);
+  const turn = new THREE.Quaternion(), rest = V(), lips = V(), rim = V(0.475, 0.165, 0);
+  const x = V(-0.8 * side, 0.05, -0.6).normalize(), y = V(0, 0.55, -0.83), z = x.clone().cross(y).normalize();
+  const tilt = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, z.clone().cross(x), z));
+  return {
+    node: cup,
+    /** hold: tutan kolun içinde boynuzun yeri ve dönüşü. */
+    pose(arm, hold, spin, sip) {
+      figure.node.updateMatrixWorld(true);
+      rest.copy(hold).applyMatrix4(arm.matrix);
+      turn.setFromEuler(new THREE.Euler(0, spin, 0)).premultiply(arm.quaternion);
+      cup.quaternion.copy(turn).slerp(tilt, sip);
+      lips.set(0, 0.075, 0.19).applyMatrix4(figure.head.matrix).sub(rim.clone().applyQuaternion(tilt));
+      cup.position.lerpVectors(rest, lips, sip);
+    },
+  };
+}
+
+/** Boynuzun sesi: büyüyerek sönen altın halkalar. */
+function ringing(color, count = 5) {
+  const node = new THREE.Group(), shape = new THREE.TorusGeometry(1, 0.012, 6, 72).rotateX(Math.PI / 2);
+  for (let i = 0; i < count; i++) node.add(new THREE.Mesh(shape, new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })));
+  return {
+    node,
+    pose(at, t, power, reach = 5) {
+      node.position.copy(at);
+      node.children.forEach((ring, i) => {
+        const age = t - i * 0.9, x = (age % (count * 0.9)) / (count * 0.9);
+        ring.visible = age > 0 && power > 0.01;
+        ring.scale.setScalar(0.08 + x * reach);
+        ring.material.opacity = power * (1 - x) ** 2 * 0.7;
+      });
+    },
+  };
+}
+
 export const CHAPTERS = {
   dunyalar: {
     models: ['tur-agac', 'hikaye-dunyalar', 'tur-kuzgun'],
@@ -164,6 +205,78 @@ export const CHAPTERS = {
     },
   },
 
+  kuyu: {
+    models: ['tur-kuyu', 'hikaye-mimir', 'hikaye-odin', 'hikaye-boynuz'],
+    build(stage, parts) {
+      const well = atWell(stage, parts, WATER, WATER), { scene } = stage;
+      const mimir = statue(parts.mimir), odin = statue(parts.odin, { eyes: 0x8fc4ff, rim: 0xa8ccff });
+      const seat = [-1.42, -0.8], far = [6.4, 4.6], near = [3.6, 2.3];
+      stand(stage, mimir, ...seat, [0.5, 0.25]);
+      stand(stage, odin, ...far, [0, 0]);
+      const wall = body(mimir, 0.45), guest = body(odin), ground = mimir.node.position.y;
+      stage.solids.push(wall, guest);
+      mimir.find('boynuz').visible = false;
+      const horn = drinkingHorn(parts.boynuz.boynuz, mimir, -1), hold = V(0.13, -0.08, 0.27), tip = V(), waves = ringing(GOLD), dawn = new THREE.DirectionalLight(0xffb070, 0);
+      dawn.position.set(5, 1.6, -4);
+      const drops = glow(Array.from({ length: 16 }, (_, i) => [Math.sin(i * 2.4) * 0.05, -i * 0.028, Math.cos(i * 2.4) * 0.05]), 0x8fdcff, 0.07);
+      scene.add(waves.node, dawn, drops);
+      const cold = new THREE.Color(0xb9d3f5), warm = new THREE.Color(0xffc9a0);
+      return {
+        limits: { near: 1.1, far: 7.5, low: -0.02, high: 1.42 },
+        spots: {
+          kuyu: { at: [0, 0.05, 0], far: 3.2, up: 1.1 },
+          boynuz: { at: [-0.24, 1.2, 0.36], on: mimir.node, far: 1.9, up: 0.2 },
+          mimir: { at: [0, 1.55, 0.1], on: mimir.node, far: 2.0, up: 0.08, yaw: 1.05 },
+        },
+        shots: [
+          [[0, 0.5, 0, -0.5, 0.5, 6.2], [-0.8, 0.95, -0.4, 0.35, 0.16, 4.2]],
+          [[-1.4, 1.35, -0.75, 1.75, 0.1, 2.9], [-1.4, 1.45, -0.75, 0.75, 0.03, 2.3]],
+          [[-0.7, 0.75, -0.4, 0.15, 0.2, 4.4], [-1.2, 1.2, -0.65, 0.5, 0.08, 2.9]],
+          [[-0.6, 0.7, -0.3, 0.9, 0.34, 4.6], [-0.4, 0.6, -0.2, -0.35, 0.3, 5.4]],
+          [[-1.1, 1.3, -0.5, 0.55, 0.1, 2.4], [-0.5, 1.1, -0.2, 0.1, 0.24, 5.6]],
+          [[-0.6, 1.2, -0.3, -1.9, 0.14, 4.6], [0.7, 0.95, 0.5, -1.2, 0.17, 6.4]],
+        ],
+        pose(since, now) {
+          // Bir günün işi: eğil, doldur, doğrul, iç. 4. adımda günler peş peşe geçer.
+          const morning = since(2), days = since(3), day = days > 0 ? days % 6.4 + 1.6 : morning * 0.75;
+          const bow = ease(day, 0.8, 2.8) * (1 - ease(day, 3.6, 5.2)), sip = ease(day, 4.8, 6.1) * (1 - ease(day, 7.2, 8)) * (1 - ease(since(4), 0, 1));
+          const low = morning > 0 && since(4) < 0 ? bow : 0, hit = day - 2.5;
+          const call = since(4), lift = ease(call, 1, 3.5) * (1 - ease(since(5), 0, 2)), meet = ease(since(5), 3, 6);
+          const sun = days > 0 ? (0.55 + 0.45 * Math.cos((days % 6.4) / 6.4 * 6.283)) * (1 - ease(call, 0, 2)) : ease(morning, -1, 5);
+
+          mimir.node.position.y = ground - 0.40 * low;
+          mimir.node.rotation.x = 0.36 * low;
+          mimir.head.rotation.set(0.36 * (1 - low) * (1 - lift) * (1 - meet) - 0.2 * sip + 0.02 * Math.sin(now * 0.5), 0.09 * Math.sin(now * 0.31) + 0.45 * meet, 0);
+          mimir.right.rotation.set(0.42 * low - 1.02 * sip - 0.6 * lift, 0.34 * sip + 0.15 * lift, 0);
+          mimir.left.rotation.x = 0.15 * low;
+          mimir.breathe(now);
+          mimir.node.updateMatrixWorld(true);
+          wall.at[1] = mimir.node.position.y + 0.3;
+
+          well.pose(now, { hit: morning > 0 && call < 0 && hit > 0 ? hit : now % 6.5 - 0.4, glow: 0.42 + 0.35 * low, runes: 0.35 + 0.75 * ease(since(1), 0, 4), motes: 0.35 + 0.5 * low, open: 0, gaze: 0 });
+          well.moon.color.lerpColors(cold, warm, sun);
+          well.moon.intensity = 3.2 + 0.8 * sun;
+          well.lamp.intensity = 6 + 3 * sun;
+          dawn.intensity = 2.6 * sun;
+
+          horn.pose(mimir.right, hold, 2.6, ease(sip, 0.25, 1));
+          mimir.right.localToWorld(tip.set(0.02, -0.12, 0.42));
+          drops.position.copy(tip);
+          drops.material.uniforms.power.value = 0.9 * ease(hit, 0.3, 0.8) * (1 - ease(hit, 1.2, 2.6)) * (morning > 0 && call < 0 ? 1 : 0);
+          waves.pose(tip, call - 3.2, 0.8 * (1 - ease(since(5), 0, 2)));
+
+          const go = ease(since(5), -2, 11);
+          stride(stage, odin, far, near, go, now);
+          odin.head.rotation.x = 0.12;
+          odin.breathe(now, 1);
+          odin.node.visible = since(5) > -2.4;
+          guest.at[0] = odin.node.position.x;
+          guest.at[2] = odin.node.position.z;
+        },
+      };
+    },
+  },
+
   bedel: {
     models: ['tur-kuyu', 'hikaye-odin', 'hikaye-mimir', 'hikaye-boynuz'],
     build(stage, parts) {
@@ -175,10 +288,8 @@ export const CHAPTERS = {
       stage.solids.push(body(mimir), body(odin));
       const spark = glow([[0, 0, 0]], 0xffdf9a, 0.55), trail = glow(Array.from({ length: 26 }, (_, i) => [0, i * 0.02, 0]), 0xffc65c, 0.12);
       const carry = new THREE.PointLight(0xffc65c, 0, 4, 1.6);
-      const cup = new THREE.Group(), horn = mesh(parts.boynuz.boynuz, carved(parts.boynuz.boynuz, { grain: 40 }));
-      horn.castShadow = true;
-      cup.add(horn);
-      scene.add(spark, trail, carry, cup);
+      const cup = drinkingHorn(parts.boynuz.boynuz, odin, 1), grip = V(-0.02, -0.26, 0.26);
+      scene.add(spark, trail, carry);
       const eyeOf = V(), palm = V(), at = V();
       const given = mimir.find('boynuz');
       return {
@@ -222,15 +333,8 @@ export const CHAPTERS = {
           mimir.node.rotation.x = 0.10 * low + 0.05 * hold;
           mimir.breathe(now);
           given.visible = drink < 0.4;
-          cup.visible = !given.visible;
-          odin.node.updateMatrixWorld(true);
-          if (cup.visible) {
-            // Boynuz avuçla birlikte ağza gelir.
-            cup.position.copy(odin.left.localToWorld(palm.set(0.03, -0.34, 0.33)));
-            cup.quaternion.copy(odin.node.quaternion);
-            horn.rotation.set(0, -1.9, mix(0.1, -0.5, sip));
-            horn.position.set(0, 0.05, 0);
-          }
+          cup.node.visible = !given.visible;
+          cup.pose(odin.left, grip, -0.5, ease(sip, 0.3, 1));
 
           odin.head.localToWorld(eyeOf.set(0.045, 0.165, 0.13));
           odin.left.localToWorld(palm.set(0.035, -0.30, 0.36));
