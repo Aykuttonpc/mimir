@@ -159,6 +159,8 @@ jobs:
           done
           ssh -i ~/.ssh/deploy_key "$TARGET" bash -s -- desktop "$version" true \
             https://aykutonpc.com/mimir/app/ < api/scripts/app-version.sh
+          ssh -i ~/.ssh/deploy_key "$TARGET" bash -s -- desktop < api/scripts/eski-surum-sil.sh \
+            || echo "::warning::Eski sürümler silinemedi"
       - name: GitHub release
         env:
           GH_TOKEN: ${{ github.token }}

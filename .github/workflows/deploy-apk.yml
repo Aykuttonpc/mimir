@@ -149,6 +149,8 @@ jobs:
           ssh -i ~/.ssh/deploy_key "$TARGET" \
             bash -s -- android "$VERSION" "$FORCE" \
             "https://aykutonpc.com/mimir/app/mimir-${VERSION}.apk" < ../api/scripts/app-version.sh
+          ssh -i ~/.ssh/deploy_key "$TARGET" bash -s -- android < ../api/scripts/eski-surum-sil.sh \
+            || echo "::warning::Eski sürümler silinemedi"
 
       - name: Healthcheck
         env:

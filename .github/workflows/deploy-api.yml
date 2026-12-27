@@ -124,6 +124,12 @@ jobs:
           echo "ok=false" >> "$GITHUB_OUTPUT"
           exit 1
 
+      - name: Eski imajları sil
+        continue-on-error: true
+        env:
+          TARGET: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
+        run: ssh -i ~/.ssh/deploy_key "$TARGET" bash -s -- api < api/scripts/eski-surum-sil.sh
+
       - name: Rollback on failure
         if: failure() && steps.prev.outputs.sha != '' && steps.deploy.outcome != 'skipped'
         env:
