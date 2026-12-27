@@ -120,7 +120,7 @@ jobs:
           mkdir -p ~/.ssh
           echo "$SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
-          ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts
+          echo "$VPS_HOST ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA6r1lcFJskWIz49w5nOpXHLML+FKlKhb1lvoutKfkO0" >> ~/.ssh/known_hosts
           echo "✅ SSH setup ok (key=$(wc -c < ~/.ssh/deploy_key) bytes, host=$VPS_HOST)"
 
       - name: Upload APK to VPS

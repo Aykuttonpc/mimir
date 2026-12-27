@@ -93,7 +93,7 @@ jobs:
           desktop/call/sanal-aygit.sh
       - name: Build
         working-directory: desktop/app
-        run: npx --yes @tauri-apps/cli@2 build --bundles ${{ matrix.bundles }} -- --locked
+        run: npx --yes @tauri-apps/cli@2.13.1 build --bundles ${{ matrix.bundles }} -- --locked
       - name: Smoke test
         if: runner.os == 'Linux'
         working-directory: desktop
@@ -145,7 +145,7 @@ jobs:
         run: |
           mkdir -p ~/.ssh
           echo "$SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
-          ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts
+          echo "$VPS_HOST ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA6r1lcFJskWIz49w5nOpXHLML+FKlKhb1lvoutKfkO0" >> ~/.ssh/known_hosts
           put() {
             scp -i ~/.ssh/deploy_key "$1" "$TARGET:/opt/mimir/apks/mimir-pc-$version.$3"
             ssh -i ~/.ssh/deploy_key "$TARGET" "chmod 644 /opt/mimir/apks/mimir-pc-$version.$3 && ln -sfn mimir-pc-$version.$3 /opt/mimir/apks/$2.$3"

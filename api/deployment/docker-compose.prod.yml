@@ -50,6 +50,9 @@ services:
     container_name: mimir-web
     logging: *kisa-gunluk
     restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 512
     build:
       context: ./repo/api                        # VPS'te /opt/mimir/repo (git clone) içindeki api/
       dockerfile: Dockerfile
