@@ -22,7 +22,7 @@ const day = (ms) => {
 function show(view) {
   // Güncelleme ekranının üstüne başka ekran açılmaz.
   if (state.outdated) view = 'update';
-  for (const id of ['problem', 'update', 'login', 'app']) $(id).hidden = id !== view;
+  for (const id of ['problem', 'update', 'removed', 'login', 'app']) $(id).hidden = id !== view;
 }
 
 const host = {
@@ -78,6 +78,7 @@ async function boot() {
     return show('problem');
   }
   if (state.me) return enter();
+  if (await call('deviceRemoved')) return show('removed');
   const account = await call('account');
   if (account) {
     $('login-user').value = account.username;
@@ -96,12 +97,18 @@ $('login-form').addEventListener('submit', async (event) => {
     state.me = await call('login', { username: $('login-user').value, password: $('login-pass').value });
     await enter();
   } catch (e) {
+    if (e?.code === 'deviceRemoved') show('removed');
     $('login-error').textContent = message(e);
   } finally {
     $('login-pass').value = '';
     $('login-go').disabled = false;
   }
 });
+
+$('removed-wipe').addEventListener('click', () => confirmSheet('Mesajları sil', 'Bu bilgisayardaki mesajlar kalıcı olarak silinir. Öbür cihazlarındakiler durur.', 'Sil ve yeniden gir', async () => {
+  await call('logout');
+  location.reload();
+}));
 
 function registering(on) {
   $('login-form').hidden = on;
@@ -200,6 +207,7 @@ async function enter() {
   state.conversations = await call('conversations');
   await voice.resume();
   renderList();
+  checkOwnDevices();
   loadPeople();
   await loadPhotos(false);
   loadPhotos();
@@ -633,6 +641,56 @@ async function securitySheet({ peer, title, done } = state.open) {
 const device = (d, note, ...buttons) => el('div', { className: 'device' },
   el('div', { textContent: d.label }, el('small', { textContent: note })), ...buttons);
 
+// ───── Kendi cihazlarım ─────
+
+async function checkOwnDevices() {
+  const waiting = await call('ownDevicesWaiting').catch(() => null);
+  if (waiting !== null) $('own-device').hidden = !waiting;
+}
+$('own-device-go').addEventListener('click', () => ownDeviceSheet());
+
+const removeOwnDevice = (d, then) => confirmSheet('Cihazı kaldır',
+  `${d.label} hesabından çıkarılır, oturumu kapanır ve şifreli gruplarının anahtarı yenilenir. O cihaz aynı kayıtla geri dönemez.`, 'Kaldır', async () => {
+    await call('removeOwnDevice', { deviceId: d.deviceId });
+    checkOwnDevices();
+    then();
+  });
+
+/** İki cihazda da aynı ekran, aynı kod ve tek onay: hangisinin eski olduğu sorulmaz. */
+async function ownDeviceSheet(approved) {
+  let view;
+  try { view = await call('security', { userId: state.me.id }); } catch (e) { return notice('Cihazların alınamadı', message(e)); }
+  checkOwnDevices();
+  const waiting = view.devices.filter((d) => !d.trusted && !d.thisDevice);
+  if (!waiting.length) {
+    return notice('Cihazların', approved
+      ? `${approved} onaylandı. Öbür cihazında da bu kodu onayladıysan mesajların ikisine birden gelir; onaylamadıysan orada da "İncele"ye dokun.`
+      : 'Onay bekleyen cihazın yok.');
+  }
+  sheet('Bu cihaz senin mi?',
+    el('p', { textContent: 'Öbür cihazında da Mimir\'i aç. Orada aynı kod görünüyorsa iki cihazda da onayla.' }),
+    ...waiting.flatMap((d) => [
+      el('h3', { textContent: d.label }),
+      d.code ? el('div', { className: 'code', textContent: d.code }) : null,
+      el('div', { className: 'pair' },
+        el('button', {
+          className: 'danger', textContent: 'Benim değil, kaldır', on: { click: () => removeOwnDevice(d, () => ownDeviceSheet()) },
+        }),
+        el('button', {
+          className: 'primary', textContent: 'Kodlar aynı, onayla', disabled: !d.code, on: {
+            click: async () => {
+              try { await call('approveOwnDevice', { deviceId: d.deviceId, curve25519: d.curve25519 }); } catch (e) { return notice('Onaylanamadı', message(e)); }
+              state.blocked.delete(state.me.id);
+              call('sync').catch(() => {});
+              ownDeviceSheet(d.label);
+            },
+          },
+        })),
+    ]),
+    el('p', { className: 'quiet', textContent: 'Öbür cihazında kod görünmüyorsa oradaki Mimir\'i güncelle. Tanımadığın cihazı kaldır ve parolanı değiştir.' }),
+    actions());
+}
+
 // ───── Grup bilgisi ─────
 
 $('chat-info').addEventListener('click', () => groupSheet());
@@ -740,10 +798,6 @@ $('open-account').addEventListener('click', async () => {
   const me = state.me;
   let own = null;
   try { own = await call('security', { userId: me.id }); } catch { /* Cihaz listesi yalnızca bağlantı varken görünür. */ }
-  const again = (command, args) => async () => {
-    try { await call(command, args); } catch (e) { return notice('İşlem yapılamadı', message(e)); }
-    $('open-account').click();
-  };
   sheet('Profil',
     profile(me.username),
     el('p', { className: 'quiet', textContent: 'Fotoğrafını yalnızca arkadaşların görür. Mesajların gibi cihazında şifrelenir, sunucu açamaz.' }),
@@ -752,9 +806,9 @@ $('open-account').addEventListener('click', async () => {
     el('h3', { textContent: 'Cihazların' }),
     own ? null : el('p', { className: 'quiet', textContent: 'Bağlantı yok, cihazlar gösterilemiyor.' }),
     ...(own?.devices ?? []).map((d) => device(d,
-      d.thisDevice ? 'Bu bilgisayar' : d.trusted ? 'Onaylı' : 'Tanımıyorsan kaldır, seninse onayla',
-      d.trusted ? null : el('button', { textContent: 'Onayla', on: { click: again('approveOwnDevice', { deviceId: d.deviceId, curve25519: d.curve25519 }) } }),
-      d.thisDevice ? null : el('button', { className: 'danger', textContent: 'Kaldır', on: { click: again('removeOwnDevice', { deviceId: d.deviceId }) } }))),
+      d.thisDevice ? 'Bu bilgisayar' : d.trusted ? 'Onaylı' : 'Onayını bekliyor',
+      d.thisDevice || d.trusted ? null : el('button', { textContent: 'İncele', on: { click: () => ownDeviceSheet() } }),
+      d.thisDevice || !d.trusted ? null : el('button', { className: 'danger', textContent: 'Kaldır', on: { click: () => removeOwnDevice(d, () => $('open-account').click()) } }))),
     actions(el('button', { textContent: 'Arkadaşlar', on: { click: friendsSheet } }),
       el('button', { textContent: 'Parola değiştir', on: { click: passwordSheet } }),
       me.isAdmin ? el('button', { textContent: 'Yönetim', on: { click: () => adminSheet() } }) : null, el('button', {
@@ -898,6 +952,8 @@ listen('update', async ({ payload }) => {
     case 'online': $('net').textContent = ''; loadPeople(); loadPhotos(); break;
     case 'offline': $('net').textContent = 'Bağlanılıyor…'; $('net').title = payload.message; break;
     case 'signedOut': location.reload(); break;
+    case 'deviceRemoved': await voice.leave().catch(() => {}); location.reload(); break;
+    case 'devices': checkOwnDevices(); break;
     case 'friends': loadPeople(); loadPhotos(); break;
     case 'call':
       state.calls.set(payload.state.conversationId, payload.state.participants);

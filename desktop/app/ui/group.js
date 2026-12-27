@@ -87,9 +87,9 @@ async function groupSecuritySheet(chat = state.open) {
       view.canEncrypt ? el('button', { className: 'primary', textContent: 'Şifrelemeyi aç', disabled: waiting, on: { click: () => confirmEncrypt(chat, view) } }) : null));
 }
 
-/** Kendi yeni cihazın hesap ekranından, başkasınınki güvenlik koduyla onaylanır. */
+/** Kendi cihazın iki ekrandaki ortak kodla, başkasınınki güvenlik koduyla onaylanır. */
 function approveMember(m, done) {
-  if (m.userId === state.me.id) $('open-account').click();
+  if (m.userId === state.me.id) ownDeviceSheet();
   else securitySheet({ peer: m.userId, title: m.username, done });
 }
 
