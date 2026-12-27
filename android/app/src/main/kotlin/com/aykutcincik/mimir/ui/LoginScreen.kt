@@ -122,6 +122,7 @@ fun LoginScreen(
                             is ApiResult.Error -> {
                                 errorText = when (r.errorKey) {
                                     "invalid_credentials" -> "Kullanıcı adı veya şifre hatalı."
+                                    "vpn_required" -> "Yönetici hesabına yalnızca VPN açıkken girilir. VPN'i açıp yeniden dene."
                                     "account_not_active" -> { onAccountPending(usernameOrEmail); null }
                                     else -> "Giriş başarısız (HTTP ${r.code}${r.errorKey?.let { " — $it" } ?: ""})."
                                 }
