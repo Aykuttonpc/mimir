@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import com.aykutcincik.mimir.crypto.DeviceRemoval
 import com.aykutcincik.mimir.crypto.E2ee
 import com.aykutcincik.mimir.crypto.E2eeException
 import com.aykutcincik.mimir.crypto.MessageBox
@@ -65,6 +66,7 @@ sealed interface Screen {
     data object Bootstrap : Screen
     data class ForceUpdate(val current: String, val min: String, val downloadUrl: String) : Screen
     data object Login : Screen
+    data class DeviceRemoved(val userId: String) : Screen
     data object Register : Screen
     data object ResetPassword : Screen
     data class EmailSent(val email: String) : Screen
@@ -141,6 +143,9 @@ fun MimirApp() {
             }
         }
 
+        // Yukarıdaki dinleyici ekranı açar ve kalan oturumu temizler.
+        if (DeviceRemoval.load(ctx) != null) return@LaunchedEffect
+
         val saved = storage.load()
         if (saved == null) {
             screen = Screen.Login
@@ -159,6 +164,8 @@ fun MimirApp() {
                         min = info?.minSupportedVersion ?: "0.0.0",
                         downloadUrl = info?.downloadUrl ?: "",
                     )
+                } else if (DeviceRemoval.userId.value != null) {
+                    return@LaunchedEffect
                 } else if (r.code == 401 || r.code == 403) {
                     TokenKeeper.clear(ctx)
                     screen = Screen.Login
@@ -170,6 +177,16 @@ fun MimirApp() {
             is ApiResult.Failure -> screen = saved.toScreen()
             null -> screen = Screen.Login
         }
+    }
+
+    val removedUser by DeviceRemoval.userId.collectAsState()
+    LaunchedEffect(removedUser) {
+        val userId = removedUser ?: return@LaunchedEffect
+        GroupCalls.signOut()
+        RoomHost.signOut()
+        screen = Screen.DeviceRemoved(userId)
+        TokenKeeper.clear(ctx)
+        E2ee.close()
     }
 
     // Ekran, temizlik bitmeden girişe dönmez; yoksa hemen yapılan yeni giriş de silinirdi.
@@ -186,7 +203,7 @@ fun MimirApp() {
             RoomHost.signOut()
             Avatars.signOut()
             E2ee.close()
-            screen = Screen.Login
+            screen = DeviceRemoval.userId.value?.let { Screen.DeviceRemoved(it) } ?: Screen.Login
         }
     }
 
@@ -200,6 +217,16 @@ fun MimirApp() {
             currentVersion = s.current,
             minVersion = s.min,
             downloadUrl = s.downloadUrl,
+        )
+        is Screen.DeviceRemoved -> DeviceRemovedScreen(
+            onErase = {
+                screen = Screen.Bootstrap
+                scope.launch {
+                    Avatars.erase(ctx)
+                    DeviceRemoval.erase(ctx, s.userId)
+                    screen = Screen.Login
+                }
+            },
         )
         is Screen.Login -> LoginScreen(
             onLoggedIn = { auth ->
@@ -294,6 +321,13 @@ private fun AuthedScaffold(
                 // Açık sohbet kendisi eşitler; kapalıyken de anahtar geride kalmasın.
                 is RealtimeClient.RealtimeEvent.GroupKeysChanged ->
                     launch { MessageBox.sync(ctx.applicationContext, state.accessToken, state.userId) }
+                is RealtimeClient.RealtimeEvent.DevicesChanged -> launch {
+                    try {
+                        E2ee.refreshOwnDevices()
+                    } catch (e: E2eeException) {
+                        // Bir sonraki bağlanışta rehber zaten yeniden okunur.
+                    }
+                }
                 else -> {}
             }
         }
@@ -507,7 +541,7 @@ private fun AuthedScaffold(
         groupCall?.let { active -> ActiveCallBanner(active) { openGroupCall(active) } }
         if (ownDeviceWaiting) {
             SecurityBanner(
-                text = "Hesabına yeni bir cihaz eklendi. Sen değilsen hemen kaldır.",
+                text = "Hesabında onayını bekleyen bir cihaz var. O cihaz senin mesajlarını şimdilik alamıyor.",
                 action = "İncele",
                 onClick = { onUpdate(state.copy(detail = AuthDetail.Devices)) },
             )

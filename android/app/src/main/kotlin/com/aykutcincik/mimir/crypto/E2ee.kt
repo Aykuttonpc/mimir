@@ -81,6 +81,8 @@ object E2ee {
         val label: String,
         val trusted: Boolean,
         val thisDevice: Boolean,
+        /** Kendi öbür cihazımla ortak kod; iki ekranda aynıysa araya giren yoktur. */
+        val code: String? = null,
     )
 
     data class Security(val trust: PeerTrust, val safetyNumber: String?, val devices: List<Device>)
@@ -119,7 +121,13 @@ object E2ee {
         }
 
     /** Bu cihazdaki kimliği ve mesajları siler, yenisini kurar. Yalnızca kullanıcı isteyince çağrılır. */
-    suspend fun reset(context: Context, accessToken: String, userId: String): Boolean = withContext(Dispatchers.IO) {
+    suspend fun reset(context: Context, accessToken: String, userId: String): Boolean {
+        erase(context, userId)
+        return sync(context, accessToken, userId)
+    }
+
+    /** [reset]'in yalnızca silen yarısı; kaldırılan cihazın oturumu kalmadığı için yenisi kurulamaz. */
+    suspend fun erase(context: Context, userId: String) = withContext(Dispatchers.IO) {
         mutex.withLock {
             session?.let { it.closeApis(); it.store.close() }
             session = null
@@ -127,8 +135,8 @@ object E2ee {
             prefs(context).edit().remove(deviceIdKey(userId)).remove(rotatedKey(userId)).commit()
             SecureStore.wipe(context.applicationContext, userId)
             _broken.value = false
+            _unapproved.value = false
         }
-        sync(context, accessToken, userId)
     }
 
     /** Çıkışta: sonraki kullanıcı bu oturumla iş yapmasın. */
@@ -286,7 +294,10 @@ object E2ee {
                 val thisDevice = d.curve25519 == own
                 val entry = known[d.curve25519]
                 if (entry == null && !thisDevice) return@mapNotNull null
-                Device(d.deviceId, d.curve25519, d.label.orEmpty(), thisDevice || entry?.trusted == true, thisDevice)
+                Device(
+                    d.deviceId, d.curve25519, d.label.orEmpty(), thisDevice || entry?.trusted == true, thisDevice,
+                    code = if (mine && !thisDevice) s.machine.ownDeviceCode(d.curve25519) else null,
+                )
             },
         )
     }
@@ -306,18 +317,31 @@ object E2ee {
             val approval = DeviceApprovalDto(s.machine.identityKeys().ed25519, signature)
             if (s.api.approveDevice(device.deviceId, approval) !is ApiResult.Success) throw E2eeNetworkException()
         }
+        updateGroups()
+    }
+
+    suspend fun removeOwnDevice(device: Device) {
+        locked { s ->
+            if (s.api.removeDevice(device.deviceId) !is ApiResult.Success) throw E2eeNetworkException()
+            refreshDirectory(s, s.userId, force = true)
+        }
+        updateGroups()
+    }
+
+    /** Hesabın cihazları değişti: onay bekleyen var mı, yeniden bakılır. */
+    suspend fun refreshOwnDevices() = locked { s ->
+        refreshDirectory(s, s.userId, force = true)
+        s.engine.recheck()
+    }
+
+    /** Onaylanan cihaz gruplara girer, kaldırılan çıkar ve anahtar yenilenir. */
+    private suspend fun updateGroups() {
         try {
             MessageBox.withGroups { it.addOwnDevices() }
         } catch (e: E2eeException) {
-            // Onay geçerli; cihaz gruplara sıradaki mesajdan önce eklenir.
-            Log.w(TAG, "yeni cihaz gruplara eklenemedi: ${e.message}")
+            // Karar geçerli; gruplara sıradaki mesajdan önce işlenir.
+            Log.w(TAG, "cihaz değişikliği gruplara işlenemedi: ${e.message}")
         }
-    }
-
-    suspend fun removeOwnDevice(device: Device) = locked { s ->
-        if (s.api.removeDevice(device.deviceId) !is ApiResult.Success) throw E2eeNetworkException()
-        refreshDirectory(s, s.userId, force = true)
-        s.engine.recheck()
     }
 
     // ───────────── İç işler ─────────────
@@ -388,14 +412,16 @@ object E2ee {
 
     private suspend fun publish(context: Context, s: Session) {
         val keys = s.machine.identityKeys()
-        val me = s.api.registerDevice(
+        val reply = s.api.registerDevice(
             RegisterCryptoDeviceRequest(
                 curve25519 = keys.curve25519,
                 ed25519 = keys.ed25519,
                 label = deviceLabel(context),
                 signature = s.machine.registrationSignature(),
             ),
-        ).orNetworkError()
+        )
+        if (reply is ApiResult.Error) DeviceRemoval.note(context, s.userId, reply)
+        val me = reply.orNetworkError()
         Apis.deviceId = me.deviceId
         prefs(context).edit().putString(deviceIdKey(s.userId), me.deviceId).apply()
 

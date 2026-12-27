@@ -2,6 +2,7 @@ package com.aykutcincik.mimir.data
 
 import android.content.Context
 import com.aykutcincik.mimir.Apis
+import com.aykutcincik.mimir.crypto.DeviceRemoval
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.Instant
@@ -50,7 +51,7 @@ object TokenKeeper {
                 AccessTokens.latest = r.value.accessToken
                 ApiResult.Success(storage.load() ?: return@withLock ApiResult.Error(401))
             }
-            is ApiResult.Error -> r
+            is ApiResult.Error -> r.also { DeviceRemoval.note(context, saved.userId, it) }
             is ApiResult.Failure -> r
         }
     }
