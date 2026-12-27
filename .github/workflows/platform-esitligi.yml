@@ -1,0 +1,19 @@
+name: platform-esitligi
+
+# Bir özelliğin tek platforma eklenip ötekilerde unutulmasını PR'da yakalar.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test the checker
+        run: python3 -m unittest discover -s araclar -p '*_test.py'
+      - name: Compare platforms
+        run: python3 araclar/platform_esitligi.py
