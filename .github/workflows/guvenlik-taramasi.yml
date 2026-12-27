@@ -1,0 +1,80 @@
+name: guvenlik-taramasi
+
+# Bulgular herkese açık günlüğe değil, yalnızca depo yetkililerinin gördüğü Security sekmesine yazılır.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: guvenlik-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Kotlin ve Swift derleme ister; ilk aşamada derlemesiz taranabilen diller var.
+  code:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [csharp, javascript-typescript, rust, python, actions]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          queries: security-extended
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}
+
+  packages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # Açık bulununca araç hata koduyla biter; sonucu sekmeye yüklemek için sürdürülür.
+      - uses: google/osv-scanner-action/osv-scanner-action@b063649de1d90608953d3544d68935524358a428 # v2.8.1
+        continue-on-error: true
+        with:
+          scan-args: |-
+            --format=sarif
+            --output=osv.sarif
+            --lockfile=crypto/Cargo.lock
+            --lockfile=desktop/Cargo.lock
+      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: osv.sarif
+          category: osv
+
+  # Sunucu paketlerinin kilit dosyası yok; NuGet kendi açık listesine bakar.
+  nuget:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Known vulnerable packages
+        run: |
+          dotnet restore api/src/Mimir.Api
+          dotnet list api/src/Mimir.Api package --vulnerable --include-transitive | tee sonuc.txt
+          ! grep -q '>' sonuc.txt
