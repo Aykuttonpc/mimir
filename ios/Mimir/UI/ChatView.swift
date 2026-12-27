@@ -64,6 +64,8 @@ struct ChatView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if direct {
+                Button { GroupCalls.shared.dial(conversationId, title: title) } label: { Image(systemName: "phone") }
+                    .accessibilityLabel("\(title) kişisini ara")
                 Button { showsSecurity = true } label: {
                     Image(systemName: trust == "changed" || trust == "none" ? "lock.trianglebadge.exclamationmark" : "lock.fill")
                 }

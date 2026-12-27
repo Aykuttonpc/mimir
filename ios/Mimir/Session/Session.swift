@@ -126,7 +126,11 @@ final class Session: ObservableObject {
             Task { await Avatars.shared.load() }
             GroupCalls.shared.online()
         case .upgradeRequired: isOutdated = true
-        case .offline(let message): offline = message
+        case .offline(let message):
+            offline = message
+            GroupCalls.shared.offline()
+        case .ringing(let calls): GroupCalls.shared.ringing(calls)
+        case .settled(let id, let reason): GroupCalls.shared.settled(id, reason)
         case .devices: Task { await checkOwnDevices() }
         case .signedOut, .deviceRemoved:
             if case .deviceRemoved = update { isRemoved = true }

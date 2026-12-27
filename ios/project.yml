@@ -37,8 +37,8 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         # Arama, ekran kilitlenince de sürsün.
         UIBackgroundModes: [audio]
-        NSMicrophoneUsageDescription: Katıldığın grup aramasında sesini ötekilere iletmek için.
-        NSCameraUsageDescription: Grup aramasında kameranı açtığında görüntünü ötekilere iletmek için.
+        NSMicrophoneUsageDescription: Aramada sesini karşındakilere iletmek için.
+        NSCameraUsageDescription: Aramada kameranı açtığında görüntünü karşındakilere iletmek için.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.aykutcincik.mimir

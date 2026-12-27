@@ -55,6 +55,8 @@ enum CallEvent: Equatable {
     case setCamera(Bool)
     case setScreen(Bool)
     case setShowing(Showing, pinned: String?)
+    /// Sunucu birebir aramanın bittiğini bildirdi.
+    case settled
     case networkChanged
     case tick
 
@@ -77,6 +79,7 @@ enum CallEvent: Equatable {
         case .setScreen(let on): ["type": "setScreen", "on": on]
         case .setShowing(let showing, let pinned):
             ["type": "setShowing", "showing": showing.rawValue, "pinned": (pinned as Any?) ?? NSNull()]
+        case .settled: ["type": "settled"]
         case .networkChanged: ["type": "networkChanged"]
         case .tick: ["type": "tick"]
         }
@@ -96,6 +99,8 @@ enum CallAction: Decodable, Equatable {
     case rejoin
     case replaced
     case end
+    /// Birebir arama kapandı; yeniden katılmak karşıdakini baştan çaldırır.
+    case hungUp
     case changed
 
     private enum Keys: String, CodingKey {
@@ -125,6 +130,7 @@ enum CallAction: Decodable, Equatable {
         case "rejoin": self = .rejoin
         case "replaced": self = .replaced
         case "end": self = .end
+        case "hungUp": self = .hungUp
         case "changed": self = .changed
         default:
             throw DecodingError.dataCorruptedError(forKey: .type, in: values, debugDescription: "Bilinmeyen eylem: \(type)")

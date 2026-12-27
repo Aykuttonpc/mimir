@@ -2,6 +2,7 @@ import AVFoundation
 import Combine
 import Network
 import UIKit
+import UserNotifications
 import WebRTC
 
 /// Aramanın kurallarını yürüten ortak çekirdek. Oturum çekirdekte tektir; yenisi eskisinin yerine geçer.
@@ -52,7 +53,7 @@ final class CoreCallServer: CallServer {
             return .alive(room?.participants ?? [])
         } catch let error as CoreError {
             switch error.code {
-            case "camera_full", "screen_busy", "replaced": return .refused(code: error.code)
+            case "camera_full", "screen_busy", "replaced", "ended": return .refused(code: error.code)
             case "gone": return .gone
             default: return .failed
             }
@@ -79,7 +80,7 @@ final class CoreCallServer: CallServer {
     private func args(_ session: String) -> [String: Any] { ["conversationId": conversationId, "session": session] }
 }
 
-/// Grup aramalarının uygulamadaki tek girişi. Ekrandan bağımsızdır: ekran kapansa da arama sürer.
+/// Grup aramalarının ve birebir aramaların uygulamadaki tek girişi. Ekrandan bağımsızdır: ekran kapansa da arama sürer.
 @MainActor
 final class GroupCalls: ObservableObject {
     static let shared = GroupCalls()
@@ -87,13 +88,16 @@ final class GroupCalls: ObservableObject {
     final class Active {
         let conversationId: String
         let title: String
+        /// Birebir arama.
+        let direct: Bool
         let engine: GroupCallEngine
         let camera: CameraFeed
         let screen: ScreenReceiver
 
-        init(conversationId: String, title: String, engine: GroupCallEngine, camera: CameraFeed, screen: ScreenReceiver) {
+        init(conversationId: String, title: String, direct: Bool, engine: GroupCallEngine, camera: CameraFeed, screen: ScreenReceiver) {
             self.conversationId = conversationId
             self.title = title
+            self.direct = direct
             self.engine = engine
             self.camera = camera
             self.screen = screen
@@ -103,6 +107,7 @@ final class GroupCalls: ObservableObject {
     struct Target: Identifiable, Equatable {
         let id: String
         let title: String
+        var direct = false
     }
 
     /// Açık arama ekranı; boşsa arama arkada sürer.
@@ -113,13 +118,17 @@ final class GroupCalls: ObservableObject {
     @Published private(set) var rosters: [String: [Participant]] = [:]
     /// Kullanıcıya bir kez gösterilecek kısa bilgi.
     @Published private(set) var notice: String?
+    /// Bilgi, kullanıcı dokunana kadar durur.
+    @Published private(set) var noticeStays = false
+    /// Katılınmakta olan sohbet.
+    @Published private(set) var joining: String?
 
     let audio = CallAudio()
+    let ring: CallRing
 
     private var core: Core?
     private var userId = ""
     private var watch: AnyCancellable?
-    private var joining = false
     private var onScreen = false
     private var roomOpen: String?
     private var turn: (at: ContinuousClock.Instant, servers: [RTCIceServer])?
@@ -128,6 +137,10 @@ final class GroupCalls: ObservableObject {
     private var path: String?
 
     private init() {
+        let tone = RingTone()
+        // Uygulama öndeyken çalar; arkadayken haberi sistem bildirimi verir.
+        ring = CallRing(play: { if UIApplication.shared.applicationState == .active { tone.play() } }, hush: { tone.stop() })
+        ring.onMissed = { [weak self] in self?.missed($0) }
         audio.onHeld = { [weak self] held in self?.active?.engine.setHeld(held) }
         network.pathUpdateHandler = { [weak self] path in
             let now = path.status == .satisfied ? path.availableInterfaces.first.map { "\($0.type)-\($0.name)" } ?? "ağ" : nil
@@ -136,6 +149,9 @@ final class GroupCalls: ObservableObject {
         network.start(queue: .main)
         NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.wentBackground() }
+        }
+        NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.refreshRinging() }
         }
     }
 
@@ -149,6 +165,7 @@ final class GroupCalls: ObservableObject {
     /// Çıkıştan önce: aramadakiler ayrıldığımızı hemen görsün.
     func signOut() async {
         shown = nil
+        ring.show([])
         if let engine = active?.engine {
             engine.leave()
             await engine.left()
@@ -159,15 +176,22 @@ final class GroupCalls: ObservableObject {
         rosters = [:]
     }
 
-    func open(_ id: String, title: String) {
-        shown = Target(id: id, title: title)
+    func open(_ id: String, title: String, direct: Bool = false) {
+        shown = Target(id: id, title: title, direct: direct)
         refresh(id)
     }
 
-    func join(_ id: String, title: String) async {
-        guard let core, !joining, !same(active?.conversationId, id) else { return }
-        joining = true
-        defer { joining = false }
+    /// Arkadaşı arar. Başka arama sürüyorsa önce sorulur.
+    func dial(_ id: String, title: String) {
+        open(id, title: title, direct: true)
+        if active == nil { Task { await join(id, title: title, direct: true) } }
+    }
+
+    func join(_ id: String, title: String, direct: Bool = false) async {
+        guard let core, joining == nil, !same(active?.conversationId, id) else { return }
+        joining = id
+        defer { joining = nil }
+        ring.drop(id)
         guard await Self.allowed(.audio) else {
             return say("Aramaya katılmak için mikrofon izni gerekiyor. Ayarlar'dan açabilirsin.")
         }
@@ -182,10 +206,10 @@ final class GroupCalls: ObservableObject {
         }
         // Beklerken çıkış yapılmış olabilir.
         guard self.core === core else { return await audio.stop() }
-        await begin(core, id, title)
+        await begin(core, id, title, direct)
     }
 
-    private func begin(_ core: Core, _ id: String, _ title: String) async {
+    private func begin(_ core: Core, _ id: String, _ title: String, _ direct: Bool) async {
         let factory = PeerMedia.factory
         let camera = CameraFeed(factory: factory)
         let receiver = ScreenReceiver()
@@ -194,7 +218,7 @@ final class GroupCalls: ObservableObject {
         let engine = GroupCallEngine(server: CoreCallServer(core: core, conversationId: id), media: media) { session, muted in
             try CoreRules(core: core, session: session, muted: muted)
         }
-        let mine = Active(conversationId: id, title: title, engine: engine, camera: camera, screen: receiver)
+        let mine = Active(conversationId: id, title: title, direct: direct, engine: engine, camera: camera, screen: receiver)
         engine.onRefused = { [weak self, weak receiver] source, code in
             let text = Self.refusal(source, code)
             if source == .screen { receiver?.drop(text) }
@@ -227,7 +251,9 @@ final class GroupCalls: ObservableObject {
         mine.screen.stop()
         UIApplication.shared.isIdleTimerDisabled = false
         if let reason = state.reason { say(reason) }
-        Task { if active == nil, !joining { await audio.stop() } }
+        // Biten birebir aramanın ekranında yapılacak iş kalmaz.
+        if mine.direct, same(shown?.id, mine.conversationId) { shown = nil }
+        Task { if active == nil, joining == nil { await audio.stop() } }
     }
 
     func leave() {
@@ -275,13 +301,90 @@ final class GroupCalls: ObservableObject {
         active?.engine.listening = onScreen || (roomOpen != nil && same(roomOpen, active?.conversationId))
     }
 
-    func say(_ text: String) {
+    func say(_ text: String, stays: Bool = false) {
         notice = text
+        noticeStays = stays
         UIAccessibility.post(notification: .announcement, argument: text)
         hideNotice?.cancel()
+        guard !stays else { return }
         hideNotice = Task {
             try? await Task.sleep(for: .seconds(5))
             if !Task.isCancelled { notice = nil }
+        }
+    }
+
+    func dismissNotice() {
+        notice = nil
+        noticeStays = false
+    }
+
+    // MARK: Gelen arama
+
+    func accept(_ call: RingingCall) {
+        ring.drop(call.conversationId)
+        Task {
+            if shown == nil { await Self.closeSheets() }
+            open(call.conversationId, title: call.callerUsername, direct: true)
+            await join(call.conversationId, title: call.callerUsername, direct: true)
+        }
+    }
+
+    func decline(_ call: RingingCall) {
+        ring.drop(call.conversationId)
+        guard let core else { return }
+        Task { try? await core.run("declineCall", ["conversationId": call.conversationId]) }
+    }
+
+    func ringing(_ calls: [RingingCall]) {
+        ring.show(calls.filter { !same($0.conversationId, active?.conversationId) && !same($0.conversationId, joining) })
+    }
+
+    func settled(_ id: String, _ reason: String) {
+        if ring.settle(id, reason) != nil { return }
+        guard reason != "answered", let active, same(active.conversationId, id) else { return }
+        active.engine.settled()
+        if let text = Self.farewell(reason, active.title) { say(text) }
+    }
+
+    /// Kopukken biten arama bildirilmez; bağlanınca liste yeniden gelir.
+    func offline() { ring.show([]) }
+
+    // Uyuyan uygulamanın bağlantısı kopmuş olabilir; bildirime dokunan kullanıcı beklemesin.
+    private func refreshRinging() {
+        guard let core else { return }
+        let version = ring.version
+        Task {
+            guard let calls: [RingingCall] = try? await core.query("ringingCalls"),
+                  self.core === core, ring.version == version else { return }
+            ringing(calls)
+        }
+    }
+
+    private func missed(_ call: RingingCall) {
+        say("Cevapsız arama: \(call.callerUsername)", stays: true)
+        guard UIApplication.shared.applicationState != .active else { return }
+        // Arayanın adı kilit ekranında görünmesin.
+        let content = UNMutableNotificationContent()
+        content.title = "Mimir"
+        content.body = "Cevapsız araman var."
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "cevapsiz-\(call.id)", content: content, trigger: nil))
+    }
+
+    // Üstünde sayfa açıkken sistem arama ekranını göstermez.
+    static func closeSheets() async {
+        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+        let covered = windows.compactMap(\.rootViewController).filter { $0.presentedViewController != nil }
+        guard !covered.isEmpty else { return }
+        covered.forEach { $0.dismiss(animated: false) }
+        try? await Task.sleep(for: .milliseconds(300))
+    }
+
+    static func farewell(_ reason: String, _ name: String) -> String? {
+        switch reason {
+        case "declined": "\(name) aramayı reddetti."
+        case "missed": "\(name) yanıt vermedi."
+        case "ended": "\(name) ile arama bitti."
+        default: nil
         }
     }
 
