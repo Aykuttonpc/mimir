@@ -10,8 +10,8 @@ namespace Mimir.Api.Tests;
 public sealed class AdminTests(TestServer server)
 {
     public const string Vpn = "127.0.0.2";
-    public const string Monitor = "http://10.0.0.9:3000";
-    private const string Password = "sinama-parolasi";
+    public const string Monitor = "https://izleme.invalid";
+    internal const string Password = "sinama-parolasi";
 
     private static void Check(bool ok, string message) { if (!ok) throw new CheckFailed(message); }
 
