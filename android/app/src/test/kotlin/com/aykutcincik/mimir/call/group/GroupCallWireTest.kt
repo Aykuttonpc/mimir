@@ -60,8 +60,9 @@ class GroupCallWireTest {
     }
 
     @Test
-    fun `yalniz yeri alinan oturum geri donmez`() {
+    fun `yeri alinan ya da biten oturum geri donmez`() {
         assertEquals(BeatReply.Refused("replaced"), beatReply(ApiResult.Error(404, "replaced")))
+        assertEquals(BeatReply.Refused("ended"), beatReply(ApiResult.Error(404, "ended")))
         assertEquals(BeatReply.Gone, beatReply(ApiResult.Error(404)))
         assertEquals(BeatReply.Gone, beatReply(ApiResult.Error(404, "baska")))
         assertEquals(BeatReply.Refused("camera_full"), beatReply(ApiResult.Error(409, "camera_full")))

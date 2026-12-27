@@ -72,13 +72,24 @@ import com.aykutcincik.mimir.crypto.ffi.Source
 import com.aykutcincik.mimir.ui.components.MimirAvatar
 import org.webrtc.VideoTrack
 
-/** Grup araması: önce kimlerin aramada olduğu, katılınca karolar ya da büyük görüntü. */
+/**
+ * Grup araması: önce kimlerin aramada olduğu, katılınca karolar ya da büyük görüntü. [direct] iki kişilik
+ * aramadır; bitince ekran kendiliğinden kapanır. [onLeft] arama bitince, [onBack] sürerken çıkmak içindir.
+ */
 @Composable
-fun GroupCallScreen(conversationId: String, title: String, myName: String, autoJoin: Boolean, onBack: () -> Unit) {
+fun GroupCallScreen(
+    conversationId: String,
+    title: String,
+    myName: String,
+    autoJoin: Boolean,
+    onBack: () -> Unit,
+    direct: Boolean = false,
+    onLeft: () -> Unit = onBack,
+) {
     val active by GroupCalls.state.collectAsState()
     val mine = active?.takeIf { it.conversationId.equals(conversationId, ignoreCase = true) }
     val withMicrophone = rememberPermitted(Manifest.permission.RECORD_AUDIO, NO_MICROPHONE)
-    val join = { withMicrophone { GroupCalls.join(conversationId, title) } }
+    val join = { withMicrophone { GroupCalls.join(conversationId, title, direct) } }
     var asked by remember { mutableStateOf(false) }
 
     LaunchedEffect(conversationId) {
@@ -88,17 +99,21 @@ fun GroupCallScreen(conversationId: String, title: String, myName: String, autoJ
             join()
         }
     }
+    var was by remember { mutableStateOf(false) }
+    LaunchedEffect(mine == null) {
+        if (mine != null) was = true else if (was && direct) onLeft()
+    }
     BackHandler(onBack = onBack)
 
     if (mine == null) {
-        Lobby(conversationId, title, elsewhere = active?.title, onJoin = join, onBack = onBack)
+        Lobby(conversationId, title, direct, elsewhere = active?.title, onJoin = join, onBack = onBack)
     } else {
-        InCall(mine, myName, onBack)
+        InCall(mine, myName, onBack, onLeft)
     }
 }
 
 @Composable
-private fun Lobby(conversationId: String, title: String, elsewhere: String?, onJoin: () -> Unit, onBack: () -> Unit) {
+private fun Lobby(conversationId: String, title: String, direct: Boolean, elsewhere: String?, onJoin: () -> Unit, onBack: () -> Unit) {
     val rosters by GroupCalls.rosters.collectAsState()
     val people = rosters.entries.firstOrNull { it.key.equals(conversationId, ignoreCase = true) }?.value.orEmpty()
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -109,7 +124,11 @@ private fun Lobby(conversationId: String, title: String, elsewhere: String?, onJ
             verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
         ) {
             Text(
-                text = if (people.isEmpty()) "Şu anda aramada kimse yok." else "Aramada ${people.size} kişi var",
+                text = when {
+                    direct -> if (people.isEmpty()) "$title ile sesli ya da görüntülü konuş." else "$title aramada."
+                    people.isEmpty() -> "Şu anda aramada kimse yok."
+                    else -> "Aramada ${people.size} kişi var"
+                },
                 style = MaterialTheme.typography.titleMedium,
                 textAlign = TextAlign.Center,
             )
@@ -133,7 +152,7 @@ private fun Lobby(conversationId: String, title: String, elsewhere: String?, onJ
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
-            Button(onClick = onJoin) { Text(if (people.isEmpty()) "Arama başlat" else "Aramaya katıl") }
+            Button(onClick = onJoin) { Text(if (people.isNotEmpty()) "Aramaya katıl" else if (direct) "Ara" else "Arama başlat") }
         }
     }
 }
@@ -171,8 +190,15 @@ private fun statusText(status: PeerStatus): String? = when (status) {
     PeerStatus.OUTDATED -> "Mimir'i güncellemesi gerekiyor"
 }
 
+private fun callDetail(joining: Boolean, direct: Boolean, calling: Boolean, count: Int) = when {
+    joining -> "bağlanıyor…"
+    calling -> "aranıyor…"
+    direct -> "aramadasın"
+    else -> "$count kişi"
+}
+
 @Composable
-private fun InCall(active: GroupCalls.Active, myName: String, onBack: () -> Unit) {
+private fun InCall(active: GroupCalls.Active, myName: String, onBack: () -> Unit, onLeft: () -> Unit) {
     val ctx = LocalContext.current
     val audio = CallDevices.audio(ctx)
     val call = active.call
@@ -184,7 +210,16 @@ private fun InCall(active: GroupCalls.Active, myName: String, onBack: () -> Unit
     var bare by remember { mutableStateOf(false) }
 
     val peers = view?.peers.orEmpty()
+    val calling = active.direct && peers.isEmpty()
     val tiles = buildList {
+        if (calling) {
+            add(
+                Tile(
+                    session = "", name = active.title, own = false, muted = false, speaking = false, sharing = false,
+                    status = "aranıyor…", camera = null, mirror = false,
+                ),
+            )
+        }
         add(
             Tile(
                 session = GroupCallEngine.ME, name = "$myName (sen)", own = true, muted = call.muted,
@@ -240,7 +275,7 @@ private fun InCall(active: GroupCalls.Active, myName: String, onBack: () -> Unit
     }
 
     val header = @Composable {
-        CallTopBar(active.title, if (call.joining) "bağlanıyor…" else "${tiles.size} kişi", onBack)
+        CallTopBar(active.title, callDetail(call.joining, active.direct, calling, tiles.size), onBack)
         CallNotices(call.held, view?.screen == true, audio::resume)
     }
     val people = @Composable { modifier: Modifier ->
@@ -267,7 +302,7 @@ private fun InCall(active: GroupCalls.Active, myName: String, onBack: () -> Unit
                 }
                 if (!bare) {
                     Column(Modifier.fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
-                        Controls(active, stage != null && pinned != null, onUnpin = { pinned = null }, onLeft = onBack)
+                        Controls(active, stage != null && pinned != null, onUnpin = { pinned = null }, onLeft = onLeft)
                     }
                 }
             }
@@ -280,7 +315,7 @@ private fun InCall(active: GroupCalls.Active, myName: String, onBack: () -> Unit
                         items(rest, key = { it.session }) { tile -> TileBox(tile, Modifier.size(120.dp, 90.dp), compact = true) { pinned = tile.session } }
                     }
                 }
-                if (!bare) ControlRow { Controls(active, stage != null && pinned != null, onUnpin = { pinned = null }, onLeft = onBack) }
+                if (!bare) ControlRow { Controls(active, stage != null && pinned != null, onUnpin = { pinned = null }, onLeft = onLeft) }
             }
         }
     }
@@ -473,7 +508,7 @@ private fun Controls(active: GroupCalls.Active, pinned: Boolean, onUnpin: () -> 
         }
     }
     AudioRouteButton(colors)
-    LeaveButton("Aramadan ayrıl", colors) {
+    LeaveButton(if (active.direct) "Aramayı bitir" else "Aramadan ayrıl", colors) {
         GroupCalls.leave()
         onLeft()
     }

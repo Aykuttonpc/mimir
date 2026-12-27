@@ -3,16 +3,11 @@ package com.aykutcincik.mimir.realtime
 import android.util.Log
 import com.aykutcincik.mimir.Apis
 import com.aykutcincik.mimir.data.AccessTokens
-import com.aykutcincik.mimir.data.CallAnsweredEvent
-import com.aykutcincik.mimir.data.CallHandledEvent
-import com.aykutcincik.mimir.data.CallSimpleEvent
 import com.aykutcincik.mimir.data.ConversationMemberAddedEvent
 import com.aykutcincik.mimir.data.ConversationMemberRemovedEvent
 import com.aykutcincik.mimir.data.ConversationReadEvent
 import com.aykutcincik.mimir.data.ConversationRenamedEvent
 import com.aykutcincik.mimir.data.GroupKeysChangedEvent
-import com.aykutcincik.mimir.data.IceCandidateEvent
-import com.aykutcincik.mimir.data.IncomingCallEvent
 import com.aykutcincik.mimir.data.MessageDeletedEvent
 import com.aykutcincik.mimir.data.MessageDto
 import com.aykutcincik.mimir.data.MessageEditedEvent
@@ -62,14 +57,7 @@ class RealtimeClient(
         data class GroupKeysChanged(val event: GroupKeysChangedEvent) : RealtimeEvent
         /** Hesabın cihazları değişti. */
         data object DevicesChanged : RealtimeEvent
-        // Sprint #12 voice call signaling
-        data class IncomingCall(val event: IncomingCallEvent) : RealtimeEvent
-        data class CallAnswered(val event: CallAnsweredEvent) : RealtimeEvent
-        data class IceCandidate(val event: IceCandidateEvent) : RealtimeEvent
-        data class CallRejected(val event: CallSimpleEvent) : RealtimeEvent
-        data class CallEnded(val event: CallSimpleEvent) : RealtimeEvent
-        data class CallHandled(val event: CallHandledEvent) : RealtimeEvent
-        /** Pomodoro odası ve grup araması; içeriğini odayı barındıran okur. */
+        /** Pomodoro odası ve aramalar; içeriğini ilgilenen okur. */
         data class Room(val name: String, val json: String) : RealtimeEvent
         data object Connected : RealtimeEvent
         data object Disconnected : RealtimeEvent
@@ -152,31 +140,6 @@ class RealtimeClient(
             }, Map::class.java)
         }
 
-        // Sprint #12 — call signaling events
-        conn.on("IncomingCall", { ev ->
-            _events.tryEmit(RealtimeEvent.IncomingCall(ev))
-        }, IncomingCallEvent::class.java)
-
-        conn.on("CallAnswered", { ev ->
-            _events.tryEmit(RealtimeEvent.CallAnswered(ev))
-        }, CallAnsweredEvent::class.java)
-
-        conn.on("IceCandidate", { ev ->
-            _events.tryEmit(RealtimeEvent.IceCandidate(ev))
-        }, IceCandidateEvent::class.java)
-
-        conn.on("CallRejected", { ev ->
-            _events.tryEmit(RealtimeEvent.CallRejected(ev))
-        }, CallSimpleEvent::class.java)
-
-        conn.on("CallEnded", { ev ->
-            _events.tryEmit(RealtimeEvent.CallEnded(ev))
-        }, CallSimpleEvent::class.java)
-
-        conn.on("CallHandled", { ev ->
-            _events.tryEmit(RealtimeEvent.CallHandled(ev))
-        }, CallHandledEvent::class.java)
-
         conn.onClosed { e ->
             Log.w(TAG, "Hub closed: ${e?.message}")
             _events.tryEmit(RealtimeEvent.Disconnected)
@@ -222,19 +185,11 @@ class RealtimeClient(
     suspend fun markConversationRead(conversationId: String) = tryCall("MarkConversationRead", conversationId)
     suspend fun sendTyping(conversationId: String, isTyping: Boolean) = tryCall("Typing", conversationId, isTyping)
 
-    // Arama sinyali ulaşmazsa arayan bilmeli; hata yukarı atılır.
-    suspend fun offerCall(toUserId: String, sealedOffer: String) = call("OfferCall", toUserId, sealedOffer)
-    suspend fun answerCall(toUserId: String, sealedAnswer: String) = call("AnswerCall", toUserId, sealedAnswer)
-    suspend fun sendIceCandidate(toUserId: String, sealedCandidate: String) =
-        call("SendIceCandidate", toUserId, sealedCandidate)
-    suspend fun rejectCall(toUserId: String) = call("RejectCall", toUserId)
-    suspend fun endCall(toUserId: String) = call("EndCall", toUserId)
-
     val isConnected: Boolean
         get() = hub?.connectionState == HubConnectionState.CONNECTED
 
     companion object {
-        val ROOM_EVENTS = listOf("PomodoroChanged", "PomodoroCheer", "RoomNotice", "GroupCallChanged", "GroupCallSignal")
+        val ROOM_EVENTS = listOf("PomodoroChanged", "PomodoroCheer", "RoomNotice", "GroupCallChanged", "GroupCallSignal", "CallRinging", "CallSettled")
         private const val TAG = "RealtimeClient"
         private const val MIN_BACKOFF_MS = 1_000L
         private const val MAX_BACKOFF_MS = 60_000L

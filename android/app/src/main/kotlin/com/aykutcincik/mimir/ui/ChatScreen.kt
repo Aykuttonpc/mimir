@@ -105,7 +105,7 @@ fun ChatScreen(
     realtime: RealtimeClient,
     onBack: () -> Unit,
     onOpenGroupDetail: (() -> Unit)? = null,
-    onStartCall: ((peerUserId: String) -> Unit)? = null,
+    onStartCall: (() -> Unit)? = null,
     onOpenSecurity: ((peerUserId: String) -> Unit)? = null,
     onOpenRoom: ((title: String, pomodoro: Boolean, plan: Boolean) -> Unit)? = null,
     onOpenGroupSecurity: ((title: String, encrypt: Boolean) -> Unit)? = null,
@@ -303,13 +303,7 @@ fun ChatScreen(
                 is RealtimeClient.RealtimeEvent.Renamed,
                 is RealtimeClient.RealtimeEvent.ConversationRead -> {}
                 is RealtimeClient.RealtimeEvent.Error -> {}
-                is RealtimeClient.RealtimeEvent.IncomingCall,
-                is RealtimeClient.RealtimeEvent.CallAnswered,
-                is RealtimeClient.RealtimeEvent.IceCandidate,
-                is RealtimeClient.RealtimeEvent.CallRejected,
-                is RealtimeClient.RealtimeEvent.CallEnded,
-                is RealtimeClient.RealtimeEvent.Room,
-                is RealtimeClient.RealtimeEvent.CallHandled -> {}
+                is RealtimeClient.RealtimeEvent.Room -> {}
             }
         }
     }
@@ -441,12 +435,11 @@ fun ChatScreen(
                             Icon(Icons.Filled.Info, contentDescription = "Grup bilgisi", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                    val pid = peerUserId
-                    if (!isGroup && pid != null && onStartCall != null) {
-                        IconButton(onClick = { onStartCall(pid) }) {
+                    if (!isGroup && peerUserId != null && onStartCall != null) {
+                        IconButton(onClick = onStartCall) {
                             Icon(
                                 Icons.Filled.Call,
-                                contentDescription = "Sesli ara",
+                                contentDescription = "Ara",
                                 tint = MaterialTheme.colorScheme.primary,
                             )
                         }

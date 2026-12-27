@@ -14,13 +14,16 @@ import org.json.JSONTokener
 fun callState(body: String): List<Participant> =
     (JSONTokener(body).nextValue() as? JSONObject)?.let(GroupCallWire::participants) ?: emptyList()
 
-/** 404 yeniden katılmayı gerektirir; `replaced` ise katılmamayı: hesap aramaya başka cihazdan girmiştir. */
+/**
+ * 404 yeniden katılmayı gerektirir; `replaced` ve `ended` ise katılmamayı: hesap aramaya başka cihazdan
+ * girmiştir ya da birebir arama bitmiştir.
+ */
 fun beatReply(reply: ApiResult<String>): BeatReply = when (reply) {
     is ApiResult.Success -> BeatReply.Alive(callState(reply.value))
     is ApiResult.Error -> {
         val code = reply.errorKey
         when {
-            reply.code == 404 && code == "replaced" -> BeatReply.Refused(code)
+            reply.code == 404 && (code == "replaced" || code == "ended") -> BeatReply.Refused(code)
             reply.code == 404 -> BeatReply.Gone
             reply.code == 409 && (code == "camera_full" || code == "screen_busy") -> BeatReply.Refused(code)
             else -> BeatReply.Failed
@@ -38,6 +41,8 @@ class MimirCallServer(private val api: RoomApi, private val conversationId: Stri
         is ApiResult.Error -> {
             val text = reply.message ?: when {
                 reply.errorKey == "call_full" -> "Arama dolu. En fazla 8 kişi konuşabilir."
+                reply.errorKey == "ended" -> "Arama bitti."
+                reply.code == 404 -> "Bu arama artık açılamıyor."
                 reply.code == 429 -> "Çok hızlı gidiyorsun, biraz bekle."
                 else -> "Sunucu isteği reddetti (${reply.code})."
             }
