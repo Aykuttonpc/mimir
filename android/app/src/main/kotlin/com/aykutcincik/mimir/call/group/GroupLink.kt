@@ -42,11 +42,11 @@ class GroupLink(
 
     override suspend fun offer(): String {
         val pc = open()
-        val init = RtpTransceiver.RtpTransceiverInit(RtpTransceiverDirection.SEND_RECV, listOf(STREAM))
+        val init = STREAMS.map { RtpTransceiver.RtpTransceiverInit(RtpTransceiverDirection.SEND_RECV, listOf(it)) }
         lines = listOf(
-            pc.addTransceiver(microphone, init),
-            pc.addTransceiver(MediaType.MEDIA_TYPE_VIDEO, init),
-            pc.addTransceiver(MediaType.MEDIA_TYPE_VIDEO, init),
+            pc.addTransceiver(microphone, init[AUDIO]),
+            pc.addTransceiver(MediaType.MEDIA_TYPE_VIDEO, init[CAMERA]),
+            pc.addTransceiver(MediaType.MEDIA_TYPE_VIDEO, init[SCREEN]),
         )
         restrict()
         return publish(pc, createValue { pc.createOffer(it, MediaConstraints()) }.getOrThrow())
@@ -60,9 +60,9 @@ class GroupLink(
         val kinds = lines.map { it.mediaType }
         check(kinds == listOf(MediaType.MEDIA_TYPE_AUDIO, MediaType.MEDIA_TYPE_VIDEO, MediaType.MEDIA_TYPE_VIDEO)) { "beklenmeyen hatlar: $kinds" }
         // Yön cevaptan önce verilmezse cevap yalnızca alır; sonradan açılan kamera karşıya gitmezdi.
-        lines.forEach {
-            check(it.setDirection(RtpTransceiverDirection.SEND_RECV))
-            it.sender.setStreams(listOf(STREAM))
+        lines.forEachIndexed { index, line ->
+            check(line.setDirection(RtpTransceiverDirection.SEND_RECV))
+            line.sender.setStreams(listOf(STREAMS[index]))
         }
         check(lines[AUDIO].sender.setTrack(microphone, false))
         restrict()
@@ -200,7 +200,8 @@ class GroupLink(
         const val AUDIO = 0
         const val CAMERA = 1
         const val SCREEN = 2
-        const val STREAM = "mimir"
+        // Aynı akıştaki ses, geciken görüntüyü bekler; hat sırasıyla ayrı akışlar sesi serbest bırakır.
+        val STREAMS = listOf("voice", "camera", "screen")
         const val OPUS_BPS = 32_000
         const val GATHER_MS = 2_500L
         const val STATS_MS = 400L
