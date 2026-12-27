@@ -1,6 +1,7 @@
 package com.aykutcincik.mimir.ui
 
 import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -89,6 +90,8 @@ fun AdminScreen(
     var invitationsError by remember { mutableStateOf<String?>(null) }
     val revokingIds = remember { mutableStateListOf<String>() }
 
+    var monitor by remember { mutableStateOf<String?>(null) }
+
     suspend fun reloadPending() {
         pendingLoading = true
         pendingError = null
@@ -111,7 +114,7 @@ fun AdminScreen(
         invitationsLoading = false
     }
 
-    LaunchedEffect(Unit) { reloadPending(); reloadInvitations() }
+    LaunchedEffect(Unit) { reloadPending(); reloadInvitations(); monitor = api.monitorUrl() }
 
     Scaffold(topBar = { MimirTopBar(title = "Admin Paneli", onBack = onBack) }) { padScaffold ->
     Column(
@@ -352,6 +355,24 @@ fun AdminScreen(
                 )
                 Spacer(Modifier.height(8.dp))
             }
+        }
+
+        monitor?.let { url ->
+            Spacer(Modifier.height(24.dp))
+            Text("Sunucu izleme", style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = "Grafana tarayıcıda açılır, VPN gerekir.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = {
+                    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                        .onFailure { Toast.makeText(ctx, "Tarayıcı açılamadı", Toast.LENGTH_SHORT).show() }
+                },
+                shape = MaterialTheme.shapes.medium,
+            ) { Text("Aç") }
         }
 
         Spacer(Modifier.height(24.dp))

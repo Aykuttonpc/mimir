@@ -89,6 +89,19 @@ fn download() -> Result<(), String> {
     open::that_detached(DOWNLOADS).map_err(|e| e.to_string())
 }
 
+/// Adresi arayüz vermez: çekirdek sunucudan alır ve iç ağ dışındakini eler.
+#[tauri::command]
+async fn monitor(core: State<'_, Core>) -> Result<(), Value> {
+    let client = opened(&core)?.client;
+    let url = tauri::async_runtime::spawn_blocking(move || client.monitor_url())
+        .await
+        .map_err(|e| json!({ "code": "other", "message": e.to_string() }))?
+        .map_err(|e| commands::error_json(&e))?;
+    let Some(url) = url else { return Ok(()) };
+    open::that_detached(url)
+        .map_err(|e| json!({ "code": "other", "message": e.to_string() }))
+}
+
 fn open_store(app: &AppHandle) -> Result<Open, String> {
     let store = Arc::new(storage::open(app)?);
     let server = std::env::var("MIMIR_SERVER").unwrap_or_else(|_| SERVER.to_owned());
@@ -188,7 +201,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            call, voice, frame, fullscreen, reset, download, chime
+            call, voice, frame, fullscreen, reset, download, monitor, chime
         ])
         .build(tauri::generate_context!())
         .expect("pencere açılamadı")

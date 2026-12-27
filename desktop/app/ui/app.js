@@ -912,9 +912,9 @@ $('open-account').addEventListener('click', async () => {
 const until = (ms) => new Date(ms).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' });
 
 async function adminSheet(created) {
-  let pending, invitations;
+  let pending, invitations, monitor;
   try {
-    [pending, invitations] = await Promise.all([call('pendingUsers'), call('invitations')]);
+    [pending, invitations, monitor] = await Promise.all([call('pendingUsers'), call('invitations'), call('monitorUrl').catch(() => null)]);
   } catch (e) { return notice('Yönetim bilgisi alınamadı', message(e)); }
   const again = (command, args) => async () => {
     try { await call(command, args); } catch (e) { return notice('İşlem yapılamadı', message(e)); }
@@ -953,6 +953,10 @@ async function adminSheet(created) {
     invitations.length ? el('h3', { textContent: 'Davetler' }) : null,
     ...invitations.map((i) => row(i.note || 'Notsuz davet', status(i),
       i.status === 'Active' ? el('button', { className: 'danger', textContent: 'İptal et', on: { click: again('revokeInvitation', { id: i.id }) } }) : null)),
+    monitor ? el('h3', { textContent: 'Sunucu izleme' }) : null,
+    monitor ? row('Grafana', 'Tarayıcıda açılır, VPN gerekir', el('button', {
+      textContent: 'Aç', on: { click: () => invoke('monitor').catch((e) => notice('Pano açılamadı', message(e))) },
+    })) : null,
     actions());
 }
 

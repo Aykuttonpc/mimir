@@ -64,6 +64,12 @@ class AdminApi(
             parseResult<InvitationCreateResponse>(resp)
         }.getOrElse { ApiResult.Failure(it) }
 
+    /** Sunucu izleme panosu; ayarlı değilse ya da adres iç ağda değilse null. */
+    suspend fun monitorUrl(): String? = runCatching {
+        val resp: HttpResponse = client.get("api/admin/monitor")
+        (parseResult<MonitorDto>(resp) as? ApiResult.Success)?.value?.url?.takeIf(::isInternalUrl)
+    }.getOrNull()
+
     suspend fun listInvitations(): ApiResult<List<InvitationSummaryDto>> = runCatching {
         val resp: HttpResponse = client.get("api/admin/invitations")
         parseResult<List<InvitationSummaryDto>>(resp)
@@ -102,4 +108,13 @@ class AdminApi(
         }
 
     fun close() { client.close() }
+}
+
+private val INTERNAL_URL = Regex("""https?://(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(:\d{1,5})?(/[!-~]*)?""")
+
+// Ele geçirilmiş bir sunucu yöneticiye dışarıdaki sahte bir giriş sayfasını açtıramasın.
+internal fun isInternalUrl(url: String): Boolean {
+    val ip = INTERNAL_URL.matchEntire(url)?.groupValues?.subList(1, 5)?.map { it.toInt() } ?: return false
+    return ip.all { it <= 255 } &&
+        (ip[0] == 10 || (ip[0] == 172 && ip[1] in 16..31) || (ip[0] == 192 && ip[1] == 168))
 }

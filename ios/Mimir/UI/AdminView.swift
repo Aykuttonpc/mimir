@@ -3,8 +3,10 @@ import SwiftUI
 /// Davet üretme ve üyelik onayı; yetkiyi sunucu denetler.
 struct AdminView: View {
     @EnvironmentObject private var session: Session
+    @Environment(\.openURL) private var openURL
     @State private var pending: [PendingUser] = []
     @State private var invitations: [Invitation] = []
+    @State private var monitor: URL?
     @State private var created: NewInvitation?
     @State private var note = ""
     @State private var days = 7
@@ -61,6 +63,13 @@ struct AdminView: View {
                     }
                 }
             }
+            if let monitor {
+                Section {
+                    Button("Sunucu izlemeyi aç") { openURL(monitor) }
+                } footer: {
+                    Text("Grafana tarayıcıda açılır, VPN gerekir.")
+                }
+            }
         }
         .disabled(isBusy)
         .navigationTitle("Yönetim")
@@ -87,6 +96,8 @@ struct AdminView: View {
         do {
             pending = try await session.core.call("pendingUsers")
             invitations = try await session.core.call("invitations")
+            let address = try? await session.core.call("monitorUrl") as String
+            monitor = address.flatMap { URL(string: $0) }
             error = nil
         } catch {
             self.error = error.localizedDescription

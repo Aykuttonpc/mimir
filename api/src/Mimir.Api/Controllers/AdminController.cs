@@ -103,6 +103,11 @@ public class AdminController : ControllerBase
         return Ok(new InvitationCreateResponse(invitation.Id, token, expires));
     }
 
+    // GET /api/admin/monitor — sunucu izleme panosunun adresi; ayarlı değilse boş döner.
+    [HttpGet("monitor")]
+    public IActionResult Monitor([FromServices] IConfiguration config) =>
+        Ok(new MonitorDto(config["Admin:MonitorUrl"] is { Length: > 0 } url ? url : null));
+
     // GET /api/admin/users/pending
     [HttpGet("users/pending")]
     public async Task<IActionResult> ListPending(CancellationToken ct)
