@@ -535,8 +535,8 @@ fn yeni_grup_bastan_sifreli() {
 fn bekleyen_cihaz_mesajsiz_eklenir() {
     let (url, app) = lossy();
     app.store(OLD_APP, Ordering::SeqCst);
-    let (old, old_store) = device_at(&url, "selim");
-    let (phone, _) = device("selim");
+    let (old, old_store) = device_at(&url, "hakan");
+    let (phone, _) = device("hakan");
     for (mine, other) in [(&old, &phone), (&phone, &old)] {
         let other = this_device(other);
         mine.security(&id(mine)).unwrap();
