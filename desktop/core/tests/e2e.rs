@@ -129,16 +129,24 @@ fn birebir_mesajlasma() {
     assert_eq!((blocked.received, blocked.blocked), (0, vec![id(&ayse)]));
     burak.send(&chat, "eski telefona").unwrap();
     assert_eq!(ayse.sync().unwrap().received, 1, "bekleyen mesaj ötekileri durdurmamalı");
-    assert!(ayse.sync().unwrap().blocked.contains(&id(&ayse)), "kendi yeni cihazı da onay bekler");
+    ayse.sync().unwrap();
+    assert!(!bodies(&ayse, &chat).contains(&"yeni bilgisayardan".to_owned()), "onaysız cihaz öbürüne kopya göndermemeli");
 
-    let own = ayse.security(&id(&ayse)).unwrap();
-    let new = own.devices.iter().find(|d| !d.trusted).expect("onay bekleyen cihaz");
+    // İki cihaz da öbürünü tanımaz; ikisinde aynı kod görünür ve her birinde bir onay yeter.
+    let waiting = |c: &Client| c.security(&id(c)).unwrap().devices.into_iter().find(|d| !d.trusted).expect("onay bekleyen cihaz");
+    let (new, old) = (waiting(&ayse), waiting(&laptop));
+    assert!(ayse.own_devices_waiting().unwrap() && laptop.own_devices_waiting().unwrap());
+    assert!(new.code.is_some() && new.code == old.code, "{:?} {:?}", new.code, old.code);
     ayse.approve_own_device(&new.device_id, &new.curve25519).unwrap();
+    laptop.approve_own_device(&old.device_id, &old.curve25519).unwrap();
+    assert!(!ayse.own_devices_waiting().unwrap() && !laptop.own_devices_waiting().unwrap());
     assert_eq!(burak.security(&id(&ayse)).unwrap().trust, "trusted");
     assert_eq!(burak.sync().unwrap().received, 1);
     assert!(bodies(&burak, &chat).contains(&"yeni bilgisayardan".to_owned()));
+    laptop.send(&chat, "artık ikimizdeyiz").unwrap();
+    burak.sync().unwrap();
     ayse.sync().unwrap();
-    assert!(bodies(&ayse, &chat).contains(&"yeni bilgisayardan".to_owned()));
+    assert!(bodies(&ayse, &chat).contains(&"artık ikimizdeyiz".to_owned()));
     burak.send(&chat, "ikinize de").unwrap();
     laptop.sync().unwrap();
     ayse.sync().unwrap();

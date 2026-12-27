@@ -209,6 +209,8 @@ pub struct DeviceView {
     pub label: String,
     pub trusted: bool,
     pub this_device: bool,
+    /// Kendi öbür cihazımla ortak kod; iki ekranda aynıysa araya giren yoktur.
+    pub code: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -699,7 +701,7 @@ impl Client {
                 Ok(item) if matches!(item.kind, ItemKind::Message | ItemKind::Edit) => {
                     (item.body, "received", item.kind == ItemKind::Edit, item.sent_at_ms)
                 }
-                Err(e @ (Error::NeedsApproval | Error::Network | Error::SignedOut)) => return Err(e),
+                Err(e @ (Error::NeedsApproval | Error::Network | Error::SignedOut | Error::DeviceRemoved)) => return Err(e),
                 Err(e @ (Error::Storage(_) | Error::UpgradeRequired | Error::Refused(..))) => return Err(e),
                 _ => unreadable,
             }
@@ -958,7 +960,11 @@ impl Client {
     pub fn change_password(&self, current: &str, new: &str) -> Result<()> {
         let username = self.session()?.me.username.clone();
         self.api.send("POST", "api/auth/change-password", Some(json!({ "currentPassword": current, "newPassword": new })))?;
-        self.api.login(&username, new)
+        self.api.login(&username, new)?;
+        // Yeni oturum da bu cihaza bağlanmalı; yoksa cihaz kaldırılınca açık kalırdı.
+        // Parola değişti: burada kopan ağ başarısızlık sayılmaz, sonraki bağlanış yeniden dener.
+        let _ = self.start();
+        Ok(())
     }
 
     /// `refresh` yokken yalnızca saklananlar döner; ekran bağlantıyı beklemeden dolar.
@@ -1062,7 +1068,7 @@ impl Client {
                 Ok(keys) => keys,
                 // Sunucu yavaşlatıyorsa kalanlar sonraki tazelemede gider.
                 Err(Error::Refused(429, _)) => return Ok(()),
-                Err(e @ (Error::Network | Error::SignedOut)) => return Err(e),
+                Err(e @ (Error::Network | Error::SignedOut | Error::DeviceRemoved)) => return Err(e),
                 Err(_) => continue,
             };
             if !keys.is_empty() {
@@ -1250,6 +1256,7 @@ impl Client {
                     Some(DeviceView {
                         trusted: this_device || entry.is_some_and(|k| k.trusted),
                         this_device,
+                        code: if mine && !this_device { session.machine.own_device_code(d.curve25519.clone()) } else { None },
                         device_id: d.device_id,
                         curve25519: d.curve25519,
                         label: d.label,
@@ -1286,7 +1293,30 @@ impl Client {
         let _guard = self.lock();
         let session = self.session()?;
         self.api.send("DELETE", &format!("api/keys/devices/{device_id}"), None)?;
-        self.refresh_directory(&session, &session.me.id, true).map(|_| ())
+        self.refresh_directory(&session, &session.me.id, true)?;
+        // Kaldırılan cihaz gruplardan hemen çıkar; anahtar bir sonraki mesajı beklemeden yenilenir.
+        self.add_own_devices(&session);
+        Ok(())
+    }
+
+    pub(crate) fn refresh_own_devices(&self) -> Result<()> {
+        let _guard = self.lock();
+        let session = self.session()?;
+        self.refresh_directory(&session, &session.me.id, true)?;
+        session.flow.recheck();
+        Ok(())
+    }
+
+    /// Hesapta bu cihazın onaylamadığı bir cihaz var mı; ağ gerektirmez.
+    pub fn own_devices_waiting(&self) -> Result<bool> {
+        let session = self.session()?;
+        let own = session.machine.identity_keys().curve25519;
+        let known = session.machine.devices_of(session.me.id.clone());
+        Ok(known.iter().any(|d| d.active && !d.trusted && d.curve25519 != own))
+    }
+
+    pub fn device_removed(&self) -> Result<bool> {
+        self.api.device_removed()
     }
 }
 

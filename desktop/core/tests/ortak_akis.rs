@@ -24,7 +24,11 @@ fn person(name: &str) -> Client {
         match client.login(name, &env("MIMIR_TEST_PASSWORD")) {
             Err(Error::Refused(429, _)) => std::thread::sleep(Duration::from_secs(10)),
             other => {
-                other.unwrap();
+                let me = other.unwrap().id;
+                // Başka sınamadan kalan cihaz onay bekler ve şifrelemeyi açtırmazdı.
+                for old in client.security(&me).unwrap().devices.iter().filter(|d| !d.this_device) {
+                    client.remove_own_device(&old.device_id).unwrap();
+                }
                 return client;
             }
         }

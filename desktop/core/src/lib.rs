@@ -23,6 +23,8 @@ pub enum Error {
     Network,
     #[error("Oturum sona ermiş. Yeniden giriş yap.")]
     SignedOut,
+    #[error("Bu cihaz hesabından kaldırıldı.")]
+    DeviceRemoved,
     #[error("Bu sürüm artık desteklenmiyor. Mimir'i güncelle.")]
     UpgradeRequired,
     #[error("{}", describe(.1))]

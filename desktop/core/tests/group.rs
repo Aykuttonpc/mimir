@@ -33,6 +33,19 @@ fn device(username: &str) -> (Client, Arc<Store>) {
     device_at(&env("MIMIR_TEST_URL"), username)
 }
 
+/// Önceki sınamalardan kalan sessiz cihazlar onay bekler ve yazmayı durdururdu; tek cihazla başlanır.
+fn sole_device(username: &str) -> (Client, Arc<Store>) {
+    let (client, store) = device(username);
+    remove_others(&client);
+    (client, store)
+}
+
+fn remove_others(client: &Client) {
+    for old in client.security(&id(client)).unwrap().devices.iter().filter(|d| !d.this_device) {
+        client.remove_own_device(&old.device_id).unwrap();
+    }
+}
+
 fn id(client: &Client) -> String {
     client.me().unwrap().id
 }
@@ -184,6 +197,9 @@ fn grup_sifrelenir_uyeler_degisir() {
     ece.sync().unwrap();
     ece.security(&id(&ece)).unwrap();
     ece.approve_own_device(&new.device_id, &new.curve25519).unwrap();
+    let old = this_device(&ece);
+    tablet.security(&id(&ece)).unwrap();
+    tablet.approve_own_device(&old.device_id, &old.curve25519).unwrap();
     deniz.sync().unwrap();
     deniz.send(&chat, "tablet var").unwrap();
     everyone_reads(&[&ece, &firat, &gul, &tablet], &chat, &["tablet var"]);
@@ -225,6 +241,68 @@ fn grup_sifrelenir_uyeler_degisir() {
     ece.send(&chat, "tamam").unwrap();
     everyone_reads(&[&deniz, &firat], &chat, &["tamam"]);
     assert!(notices(&ece, &chat).contains("baştan kuruldu"));
+}
+
+fn try_login(name: &str, store: &Arc<Store>) -> (Client, Result<(), Error>) {
+    let client = Client::new(&env("MIMIR_TEST_URL"), store.clone()).unwrap();
+    loop {
+        match client.login(name, &env("MIMIR_TEST_PASSWORD")) {
+            Err(Error::Refused(429, _)) => std::thread::sleep(Duration::from_secs(10)),
+            other => return (client, other.map(|_| ())),
+        }
+    }
+}
+
+/// Kaldırılan cihaz ne eldeki oturumuyla ne aynı anahtarla döner; grubun yeni anahtarını da alamaz.
+#[test]
+#[ignore = "çalışan bir sunucu ister"]
+fn kaldirilan_cihaz_geri_donemez() {
+    let (defne, _) = device("defne");
+    let (emre, _) = device("emre");
+    let (lost, lost_store) = device("defne");
+    let new = this_device(&lost);
+    defne.security(&id(&defne)).unwrap();
+    defne.approve_own_device(&new.device_id, &new.curve25519).unwrap();
+    let old = this_device(&defne);
+    lost.security(&id(&lost)).unwrap();
+    lost.approve_own_device(&old.device_id, &old.curve25519).unwrap();
+    let chat = defne.create_group("Kayıp telefon", &[id(&emre)], false).unwrap();
+    let direct = defne.open_direct(&id(&emre)).unwrap();
+    defne.send(&chat, "üç cihazdayız").unwrap();
+    everyone_reads(&[&emre, &lost], &chat, &["üç cihazdayız"]);
+    let held = lost.access_token().unwrap();
+
+    defne.remove_own_device(&new.device_id).unwrap();
+    emre.sync().unwrap();
+    let devices: u32 = emre.group_security(&chat).unwrap().members.iter().map(|m| m.devices).sum();
+    assert_eq!(devices, 2, "kaldırılan cihaz grupta kaldı");
+    emre.send(&chat, "telefon gitti").unwrap();
+    emre.send(&direct, "burada da").unwrap();
+    everyone_reads(&[&defne], &chat, &["telefon gitti"]);
+
+    assert!(matches!(lost.sync(), Err(Error::DeviceRemoved)));
+    assert!(lost.access_token().is_err() && lost.device_removed().unwrap());
+    let status = ureq::get(&format!("{}api/messages/pending", env("MIMIR_TEST_URL")))
+        .header("Authorization", &format!("Bearer {held}")).header("X-App-Version", "9.9.9").call();
+    assert!(matches!(status, Err(ureq::Error::StatusCode(401))), "eldeki belirteç geçti");
+    // Yerel geçmiş durur; açılışta da durum bilinir.
+    assert_eq!(bodies(&lost, &chat).last().unwrap(), "üç cihazdayız");
+    drop(lost);
+    let (lost, again) = try_login("defne", &lost_store);
+    assert!(matches!(again, Err(Error::DeviceRemoved)), "{again:?}");
+    assert!(lost.device_removed().unwrap());
+
+    // Kullanıcı silmeyi seçince yeni anahtarla, onay bekleyen yeni bir cihaz olarak girer.
+    lost.logout().unwrap();
+    let (back, again) = try_login("defne", &lost_store);
+    again.unwrap();
+    assert!(!back.device_removed().unwrap() && bodies(&back, &chat).is_empty());
+    assert_ne!(this_device(&back).curve25519, new.curve25519);
+    defne.security(&id(&defne)).unwrap();
+    assert!(defne.own_devices_waiting().unwrap(), "geri dönen cihaz onaysız güvenildi");
+    emre.send(&chat, "hâlâ yok").unwrap();
+    back.sync().unwrap();
+    assert!(!bodies(&back, &chat).contains(&"hâlâ yok".into()));
 }
 
 /// Araya girip istenen commit yanıtlarını yutar: sunucu işler, istemci öğrenemez.
@@ -279,7 +357,8 @@ fn relay(mut client: TcpStream, target: &str, losses: &AtomicUsize) -> Option<()
 fn yanit_kaybolsa_da_grup_surer() {
     let (url, losses) = lossy();
     let (hakan, store) = device_at(&url, "hakan");
-    let (irem, _) = device("irem");
+    remove_others(&hakan);
+    let (irem, _) = sole_device("irem");
     let chat = plain_group(&hakan, "Kayıplı", &[id(&irem)]);
     irem.refresh_conversations().unwrap();
     irem.send(&chat, "çevrilmeden önce").unwrap();
@@ -297,7 +376,7 @@ fn yanit_kaybolsa_da_grup_surer() {
 
     // Üyelik commit'inde de aynısı.
     let jale = irem.friends().unwrap().into_iter().find(|f| f.username == "jale").unwrap().user_id;
-    let (jale_device, _) = device("jale");
+    let (jale_device, _) = sole_device("jale");
     losses.store(1, Ordering::SeqCst);
     assert!(matches!(hakan.add_members(&chat, std::slice::from_ref(&jale)), Err(Error::Network)));
     jale_device.sync().unwrap();
@@ -317,8 +396,8 @@ fn yanit_kaybolsa_da_grup_surer() {
 #[ignore = "çalışan bir sunucu ister"]
 fn es_zamanli_yazma_ve_uyelik() {
     let names = ["kaan", "lale", "mert", "nur"];
-    let people: Vec<_> = names.iter().map(|n| Arc::new(device(n).0)).collect();
-    let (guest, _) = device("oya");
+    let people: Vec<_> = names.iter().map(|n| Arc::new(sole_device(n).0)).collect();
+    let (guest, _) = sole_device("oya");
     let ids: Vec<_> = people[1..].iter().map(|c| id(c)).collect();
     let chat = people[0].create_group("Kalabalık", &ids, false).unwrap();
     for client in &people {
@@ -377,11 +456,8 @@ fn paket_bir_kez_verilir_ve_islenen_commit_silinir() {
 
     // Yeni kurulan kısa ömürlü gruptaki bütün cihazlar geçince commit'ler durmaz. Aynı hesapların
     // önceki sınamalardan kalan sessiz cihazları önce kaldırılır.
-    for client in [&oya, &nur] {
-        for old in client.security(&id(client)).unwrap().devices.iter().filter(|d| !d.this_device) {
-            client.remove_own_device(&old.device_id).unwrap();
-        }
-    }
+    remove_others(&oya);
+    remove_others(&nur);
     let chat = oya.create_group("Kısa", &[id(&nur)], false).unwrap();
     let kept = |after: u64| {
         let (status, list) = raw(&oya, "GET", &format!("api/mls/{chat}/commits?generation=1&after={after}"), json!({}));
@@ -403,8 +479,8 @@ fn paket_bir_kez_verilir_ve_islenen_commit_silinir() {
 #[test]
 #[ignore = "çalışan bir sunucu ister"]
 fn yeni_grup_bastan_sifreli() {
-    let (kaan, _) = device("kaan");
-    let (lale, _) = device("lale");
+    let (kaan, _) = sole_device("kaan");
+    let (lale, _) = sole_device("lale");
     let tarik = friend(&kaan, "tarik");
     let umut = friend(&kaan, "umut");
     let chat = kaan.create_group("Baştan", &[id(&lale), tarik.clone(), umut.clone()], true).unwrap();
@@ -427,7 +503,7 @@ fn yeni_grup_bastan_sifreli() {
     assert!(lale.group_security(&chat).unwrap().text.contains("tarik, umut"), "listeyi davetle giren de bilir");
 
     // Güncelleyen üyeyi yöneticinin istemcisi mesaj beklemeden ekler; öncekini okuyamaz.
-    let (tarik_device, _) = device("tarik");
+    let (tarik_device, _) = sole_device("tarik");
     kaan.sync().unwrap();
     tarik_device.sync().unwrap();
     assert!(tarik_device.group_security(&chat).unwrap().joined);
@@ -437,7 +513,7 @@ fn yeni_grup_bastan_sifreli() {
     assert!(notices(&lale, &chat).contains("tarik"), "{}", notices(&lale, &chat));
 
     // Yönetici çevrimdışıyken sıradan üyenin mesajı da bekleyeni içeri alır.
-    let (umut_device, _) = device("umut");
+    let (umut_device, _) = sole_device("umut");
     lale.sync().unwrap();
     assert!(!lale.group_security(&chat).unwrap().members.iter().any(|m| m.user_id == umut && m.devices > 0));
     lale.send(&chat, "umut da geldi").unwrap();
