@@ -10,10 +10,10 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import com.aykutcincik.mimir.Apis
 import com.aykutcincik.mimir.call.CallDevices
-import com.aykutcincik.mimir.call.CallManager
 import com.aykutcincik.mimir.call.CallService
 import com.aykutcincik.mimir.call.media.CameraFeed
 import com.aykutcincik.mimir.call.media.ScreenFeed
+import com.aykutcincik.mimir.call.settledText
 import com.aykutcincik.mimir.call.turnServers
 import com.aykutcincik.mimir.crypto.E2ee
 import com.aykutcincik.mimir.crypto.E2eeException
@@ -47,12 +47,14 @@ fun refusalText(source: Source, code: String): String = when {
     else -> "Ekran paylaşımı başlatılamadı."
 }
 
-/** Grup aramalarının uygulamadaki tek girişi. Ekrandan bağımsızdır: ekran kapansa da arama sürer. */
+/** Grup aramalarının ve birebir aramaların uygulamadaki tek girişi. Ekrandan bağımsızdır: ekran kapansa da arama sürer. */
 @SuppressLint("StaticFieldLeak") // Yalnızca uygulama bağlamı tutulur.
 object GroupCalls {
     data class Active(
         val conversationId: String,
         val title: String,
+        /** İki kişilik arama; karşıdaki çıkınca biter. */
+        val direct: Boolean,
         val call: GroupCallEngine.State,
         val camera: CameraFeed,
     )
@@ -60,10 +62,14 @@ object GroupCalls {
     private class Running(
         val conversationId: String,
         val title: String,
+        val direct: Boolean,
         val engine: GroupCallEngine,
         val camera: CameraFeed,
         val screen: ScreenFeed,
-    )
+    ) {
+        /** Aramanın neden bittiği kullanıcıya söylendi. */
+        @Volatile var told = false
+    }
 
     private const val TAG = "MimirCall"
     private const val TURN_FRESH_MS = 5 * 60_000L
@@ -108,25 +114,21 @@ object GroupCalls {
         _rosters.value = emptyMap()
     }
 
-    fun join(conversationId: String, title: String) {
+    fun join(conversationId: String, title: String, direct: Boolean = false) {
         scope.launch {
             val ctx = app ?: return@launch
             val client = api ?: return@launch
             if (running?.conversationId == conversationId) return@launch
-            if (CallManager.busy) {
-                notice("Önce süren aramayı bitir.")
-                return@launch
-            }
             if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                 notice("Aramaya katılmak için mikrofon izni gerekiyor.")
                 return@launch
             }
             running?.engine?.leave()
-            begin(ctx, client, conversationId, title)
+            begin(ctx, client, conversationId, title, direct)
         }
     }
 
-    private fun begin(ctx: Context, client: RoomApi, conversationId: String, title: String) {
+    private fun begin(ctx: Context, client: RoomApi, conversationId: String, title: String, direct: Boolean) {
         val factory = CallDevices.factory(ctx)
         val audio = CallDevices.audio(ctx)
         val camera = CameraFeed(ctx, factory, 640, 360, 20) {
@@ -143,7 +145,7 @@ object GroupCalls {
             scope = scope,
             now = SystemClock::elapsedRealtime,
         )
-        val mine = Running(conversationId, title, engine, camera, screen)
+        val mine = Running(conversationId, title, direct, engine, camera, screen)
         engine.onRefused = { source, code ->
             if (source == Source.SCREEN) {
                 screen.permission = null
@@ -159,14 +161,14 @@ object GroupCalls {
         engine.start()
         scope.launch {
             val last = engine.state
-                .onEach { if (running === mine && !it.ended) _state.value = Active(conversationId, title, it, camera) }
+                .onEach { if (running === mine && !it.ended) _state.value = Active(conversationId, title, direct, it, camera) }
                 .first { it.ended }
             audio.stop(mine)
             if (running === mine) {
                 running = null
                 _state.value = null
             }
-            last.reason?.let(::notice)
+            last.reason?.takeUnless { mine.told }?.let(::notice)
         }
     }
 
@@ -186,6 +188,17 @@ object GroupCalls {
         val now = running ?: return
         now.screen.permission = permission
         now.engine.setScreen(true)
+    }
+
+    /** Sunucu birebir aramanın yanıtlandığını ya da bittiğini bildirdi. */
+    fun settled(conversationId: String, reason: String) {
+        val now = running?.takeIf { it.conversationId.equals(conversationId, ignoreCase = true) } ?: return
+        if (reason == "answered") return
+        settledText(reason, now.title)?.let {
+            now.told = true
+            notice(it)
+        }
+        now.engine.settled()
     }
 
     fun networkChanged() { running?.engine?.networkChanged() }

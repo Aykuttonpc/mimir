@@ -15,10 +15,7 @@ import org.webrtc.AudioTrack
 import org.webrtc.DefaultVideoDecoderFactory
 import org.webrtc.DefaultVideoEncoderFactory
 import org.webrtc.EglBase
-import org.webrtc.IceCandidate
 import org.webrtc.MediaConstraints
-import org.webrtc.MediaStream
-import org.webrtc.PeerConnection
 import org.webrtc.PeerConnectionFactory
 import org.webrtc.VideoSource
 import org.webrtc.VideoTrack
@@ -36,7 +33,6 @@ class StreamPeerConnectionFactory(private val context: Context) {
 
     private lateinit var audio: JavaAudioDeviceModule
 
-    /** Grup araması birebir aramayla aynı motoru kullanır. */
     val peers: PeerConnectionFactory get() = factory
 
     /** Hoparlöre giden ses; aramalar sürerken bile kesilebilir. */
@@ -75,33 +71,6 @@ class StreamPeerConnectionFactory(private val context: Context) {
                     }
             )
             .createPeerConnectionFactory()
-    }
-
-    fun makePeerConnection(
-        configuration: PeerConnection.RTCConfiguration,
-        type: StreamPeerType,
-        mediaConstraints: MediaConstraints,
-        onStreamAdded: ((MediaStream) -> Unit)? = null,
-        onNegotiationNeeded: ((StreamPeerConnection, StreamPeerType) -> Unit)? = null,
-        onIceCandidateRequest: ((IceCandidate, StreamPeerType) -> Unit)? = null,
-        onAudioTrack: (() -> Unit)? = null,
-        onVideoTrack: ((VideoTrack) -> Unit)? = null,
-        onIceConnectionState: ((PeerConnection.IceConnectionState) -> Unit)? = null,
-    ): StreamPeerConnection {
-        val wrapper = StreamPeerConnection(
-            type = type,
-            mediaConstraints = mediaConstraints,
-            onStreamAdded = onStreamAdded,
-            onNegotiationNeeded = onNegotiationNeeded,
-            onIceCandidate = onIceCandidateRequest,
-            onAudioTrack = onAudioTrack,
-            onVideoTrack = onVideoTrack,
-            onIceConnectionState = onIceConnectionState,
-        )
-        val pc = requireNotNull(factory.createPeerConnection(configuration, wrapper)) {
-            "createPeerConnection returned null"
-        }
-        return wrapper.apply { initialize(pc) }
     }
 
     fun makeAudioSource(constraints: MediaConstraints = MediaConstraints()): AudioSource =

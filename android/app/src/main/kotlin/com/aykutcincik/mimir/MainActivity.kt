@@ -1,6 +1,7 @@
 package com.aykutcincik.mimir
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
@@ -19,14 +20,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import com.aykutcincik.mimir.call.CallManager
+import androidx.lifecycle.lifecycleScope
+import com.aykutcincik.mimir.call.CallRing
 import com.aykutcincik.mimir.call.group.GroupCalls
-import com.aykutcincik.mimir.call.webrtc.session.CallSession
+import com.aykutcincik.mimir.push.Notifications
 import com.aykutcincik.mimir.ui.MimirApp
+import com.aykutcincik.mimir.ui.call.LockCover
 import com.aykutcincik.mimir.ui.call.Pip
 import com.aykutcincik.mimir.ui.theme.MimirTheme
 import com.aykutcincik.mimir.ui.theme.ThemeMode
 import com.aykutcincik.mimir.ui.theme.ThemePreference
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private var night = 0
@@ -38,6 +44,12 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         requestNotifications()
+        if (savedInstanceState == null) answer(intent)
+        // Compose, ekran kapalıyken çalışmaz; kilidin üstüne çıkmak ondan bağımsız olmalı.
+        lifecycleScope.launch {
+            combine(CallRing.calls, LockCover.call) { calls, call -> calls.isNotEmpty() || call }
+                .distinctUntilChanged().collect { LockCover.show(this@MainActivity, it) }
+        }
         setContent {
             val ctx = LocalContext.current
             val themePref = remember { ThemePreference(ctx) }
@@ -51,8 +63,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        answer(intent)
+    }
+
+    private fun answer(intent: Intent?) {
+        intent?.getStringExtra(Notifications.EXTRA_CALL)?.let(CallRing::answerFromNotification)
+    }
+
     override fun onResume() {
         super.onResume()
+        LockCover.resumed(this)
         com.aykutcincik.mimir.crypto.MessageBox.setForeground(true)
         Pip.asking = false
     }
@@ -84,13 +106,12 @@ class MainActivity : ComponentActivity() {
     // Kullanıcı görmeden kamera açık kalmaz; ekran paylaşımı ise asıl arkadayken işe yarar.
     override fun onStop() {
         super.onStop()
+        LockCover.stopped()
         if (isChangingConfigurations) return
         val view = GroupCalls.state.value?.call?.view
-        val group = view?.camera == true || view?.cameraPending == true
-        val direct = CallManager.shown.value == CallSession.Shown.CAMERA
-        if (group) GroupCalls.setCamera(false)
-        if (direct) CallManager.setCameraEnabled(false)
-        if (group || direct) GroupCalls.notice("Uygulama arkaya geçince kameran kapandı.")
+        if (view?.camera != true && view?.cameraPending != true) return
+        GroupCalls.setCamera(false)
+        GroupCalls.notice("Uygulama arkaya geçince kameran kapandı.")
     }
 
     override fun onDestroy() {

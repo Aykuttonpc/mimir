@@ -48,15 +48,5 @@ class CallApi(
         else ApiResult.Error(r.status.value)
     }.getOrElse { ApiResult.Failure(it) }
 
-    /** Push yalnızca "uyan" der; cevaplanmamış şifreli teklif buradan alınır. Teklif yoksa `null`. */
-    suspend fun pendingOffer(): ApiResult<IncomingCallEvent?> = runCatching {
-        val r: HttpResponse = client.get("api/call/pending")
-        when (r.status.value) {
-            204 -> ApiResult.Success(null)
-            in 200..299 -> ApiResult.Success(r.body<IncomingCallEvent>())
-            else -> ApiResult.Error(r.status.value)
-        }
-    }.getOrElse { ApiResult.Failure(it) }
-
     fun close() { client.close() }
 }
