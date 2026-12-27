@@ -373,7 +373,7 @@ async function openChat(id) {
   selectTab(chat.pomodoro ? state.tab : 'chat');
   const reply = await call('groupCall', { conversationId: id }).catch(() => null);
   if (reply) { state.calls.set(id, reply.participants); renderCall(); renderList(); }
-  if (!chat.direct) loadMembers(id);
+  if (!chat.direct) void loadMembers(id);
 }
 
 /** Arkadaşın olmayan üyelerin adı yalnızca grubun ayrıntısında yazar. */
@@ -430,7 +430,7 @@ function selectTab(tab) {
   $('room').hidden = tab === 'chat';
   $('talk').hidden = tab !== 'chat';
   if (tab !== 'chat') {
-    if (room.id !== id) room.open(id, title);
+    if (room.id !== id) void room.open(id, title);
     room.show(tab);
   } else { room.close(); $('messages').scrollTop = $('messages').scrollHeight; $('draft').focus(); }
   renderCall();

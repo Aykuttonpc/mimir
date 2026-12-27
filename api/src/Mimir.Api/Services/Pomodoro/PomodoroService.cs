@@ -237,7 +237,7 @@ public class PomodoroService(
         await ChangeAsync(id, async (room, now) =>
         {
             // Süren odak karta yazılmadan kart biterse çalışılmamış sayılırdı.
-            await foreach (var seat in Seats(id)) if (seat.CardId is not null) Count(room, seat, now, completed: false);
+            await foreach (var seat in Seats(id).WithCancellation(ct)) if (seat.CardId is not null) Count(room, seat, now, completed: false);
             error = await change(board, now);
             return error is null;
         }, ct);
@@ -339,7 +339,7 @@ public class PomodoroService(
             room.PausedSecondsLeft = null;
             room.PhaseStartedAt = now;
             room.PhaseEndsAt = now.AddSeconds(left);
-            await foreach (var seat in Seats(id)) seat.CountedFrom = now;
+            await foreach (var seat in Seats(id).WithCancellation(ct)) seat.CountedFrom = now;
         }
         else if (room.Phase == PomodoroPhase.Idle)
         {

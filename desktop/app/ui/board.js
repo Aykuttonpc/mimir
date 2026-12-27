@@ -42,7 +42,7 @@ class RoomBoard {
     this.host.due(due);
     this.due.hidden = !due;
     this.dueText.textContent = due === 1 ? 'Bir işinin zamanı geldi, hâlâ bitmedi.' : `${due} işinin zamanı geldi, hâlâ bitmedi.`;
-    if (!this.panel.hidden) this.#load();
+    if (!this.panel.hidden) void this.#load();
     if (!state.askGoal) {
       this.asked = false;
       if (this.ask.open) this.ask.close();
@@ -63,7 +63,7 @@ class RoomBoard {
   show(shown) {
     const opened = shown && this.panel.hidden;
     this.panel.hidden = !shown;
-    if (opened && this.id) this.#load();
+    if (opened && this.id) void this.#load();
   }
 
   async #load() {
@@ -185,7 +185,7 @@ class RoomBoard {
       over?.classList.remove('over');
       // Bırakınca gelen tıklama kartı açmasın.
       addEventListener('click', (c) => { c.stopPropagation(); c.preventDefault(); }, { capture: true, once: true, signal: AbortSignal.timeout(50) });
-      if (over && e.type === 'pointerup') this.#move(card, over.dataset.state);
+      if (over && e.type === 'pointerup') void this.#move(card, over.dataset.state);
     };
     addEventListener('pointermove', move);
     addEventListener('pointerup', end);
@@ -231,7 +231,7 @@ class RoomBoard {
   offer() {
     if (!this.state.askGoal || this.asked || this.dialogs.some((d) => d.open)) return;
     this.asked = true;
-    this.choose();
+    void this.choose();
   }
 
   async choose() {
@@ -259,7 +259,7 @@ class RoomBoard {
       })) : null,
       el('form', { className: 'goal', on: { submit: (e) => {
         e.preventDefault();
-        if (text.value.trim()) send({ goal: text.value.trim(), addCard: true }); else text.focus();
+        if (text.value.trim()) void send({ goal: text.value.trim(), addCard: true }); else text.focus();
       } } }, text, el('button', { className: 'primary', textContent: 'Başla' })),
       el('p', { className: 'quiet', textContent: 'Seçtiğin iş panoda "Yapılıyor"a geçer ve gruba görünür.' }), problem,
       el('div', { className: 'actions' }, el('button', { textContent: 'Hedefim yok', on: { click: () => send({ goal: null, none: true }) } }))));

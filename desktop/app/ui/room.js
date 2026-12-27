@@ -41,7 +41,7 @@ class PomodoroRoom {
     this.stage.hidden = this.side.hidden = plan;
     this.board.show(plan);
     (plan ? this.board.panel : this.stage).append(this.callSlot);
-    if (plan) this.#lower(); else if (this.id) this.#raise();
+    if (plan) this.#lower(); else if (this.id) void this.#raise();
   }
 
   close() {
@@ -375,7 +375,7 @@ class PomodoroRoom {
   /** Odak başlarken yükselen, mola başlarken alçalan üç nota; bakmadan ayırt edilir. */
   #chime(focus) {
     if (PomodoroRoom.silent) return;
-    chimes(this.host, focus);
+    void chimes(this.host, focus);
   }
 
   #bell() {

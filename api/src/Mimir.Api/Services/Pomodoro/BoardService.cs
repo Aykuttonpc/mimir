@@ -71,7 +71,7 @@ public class BoardService(MimirDbContext db)
         if (await CardAsync(id, cardId, ct) is not { } card) return Gone;
         if (await FillAsync(card, req, now, ct) is { } error) return error;
         await MoveAsync(card, me, state, now, ct);
-        await foreach (var seat in Seats(card))
+        await foreach (var seat in Seats(card).WithCancellation(ct))
         {
             if (card.AssigneeId == seat.UserId) seat.Goal = card.Title;
             else (seat.Goal, seat.GoalDone, seat.CardId) = (null, null, null);
