@@ -1112,9 +1112,23 @@ window.addEventListener('focus', () => { if (state.open && !$('talk').hidden) ma
 window.addEventListener('keydown', (event) => {
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && state.me) {
     event.preventDefault();
+    fold(false);
     $('search').select();
   }
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'b' && state.me && !document.querySelector('dialog[open]')) {
+    event.preventDefault();
+    fold(!$('app').classList.contains('folded'));
+  }
 });
+
+function fold(folded) {
+  $('app').classList.toggle('folded', folded);
+  $('list-open').hidden = !folded;
+  localStorage.setItem('liste-kapali', folded ? '1' : '0');
+}
+$('list-close').addEventListener('click', () => { fold(true); $('list-open').focus({ preventScroll: true }); });
+$('list-open').addEventListener('click', () => { fold(false); $('list-close').focus({ preventScroll: true }); });
+fold(localStorage.getItem('liste-kapali') === '1');
 
 // Büyük kuyu resmi yoksa ödüldeki küçük olanı yeter.
 for (const well of document.querySelectorAll('.well')) {

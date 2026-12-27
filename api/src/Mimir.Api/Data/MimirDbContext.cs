@@ -274,6 +274,7 @@ public class MimirDbContext : DbContext
             e.HasIndex(x => x.RemindAt);
             e.Property(x => x.Title).HasMaxLength(120).IsRequired();
             e.Property(x => x.Note).HasMaxLength(1000);
+            e.Property(x => x.Tags).HasDefaultValueSql("'{}'");
             e.Property(x => x.State).HasConversion<string>().HasMaxLength(8).IsRequired();
             e.HasOne<PomodoroRoom>().WithMany().HasForeignKey(x => x.ConversationId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<User>().WithMany().HasForeignKey(x => x.CreatedById).OnDelete(DeleteBehavior.SetNull);

@@ -16,6 +16,7 @@ public class PomodoroCard
     public int Priority { get; set; } = 2;
     /// <summary> Bitirme günü, Türkiye takvimiyle. </summary>
     public DateOnly? DueOn { get; set; }
+    public List<string> Tags { get; set; } = [];
     /// <summary> Hatırlatılacağı an; hatırlatılınca boşalır. </summary>
     public DateTime? RemindAt { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

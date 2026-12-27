@@ -55,6 +55,28 @@ public partial class LevelTests
         Equal(0, board.GetProperty("cards").GetArrayLength(), "açan silebilir");
     }
 
+    public async Task Kartlara_etiket_eklenir()
+    {
+        var (ali, ece) = (await server.UserAsync(), await server.UserAsync());
+        var room = await server.RoomAsync(0, ali, ece);
+        static string Tags(JsonElement e) => string.Join(",", e.GetProperty("tags").EnumerateArray().Select(t => t.GetString()));
+
+        var board = await Ok(ali, HttpMethod.Post, $"{room}/cards", new { title = "Türev", tags = new[] { " Matematik ", "matematik", "#Sınav  haftası", "" } });
+        Equal("Matematik,Sınav haftası", Tags(Card(board, "Türev")), "boşluk ve tekrar temizlenir");
+        board = await Ok(ece, HttpMethod.Post, $"{room}/cards", new { title = "İntegral", tags = new[] { "MATEMATİK", "Kodlama" } });
+        Equal("Matematik,Kodlama", Tags(Card(board, "İntegral")), "grubun yazımı kullanılır");
+        Equal("Kodlama,Matematik,Sınav haftası", Tags(board), "panodaki etiketler");
+
+        var id = Id(Card(board, "Türev"));
+        board = await Ok(ece, HttpMethod.Put, $"{room}/cards/{id}", new { title = "Türev", state = "Todo" });
+        Equal("Matematik,Sınav haftası", Tags(Card(board, "Türev")), "eski uygulama etiketi silmez");
+        board = await Ok(ece, HttpMethod.Put, $"{room}/cards/{id}", new { title = "Türev", state = "Todo", tags = Array.Empty<string>() });
+        Equal("Kodlama,Matematik", Tags(board), "kullanılmayan etiket listeden düşer");
+
+        await Refused(400, "invalid_tags", ali, HttpMethod.Put, $"{room}/cards/{id}", new { title = "Türev", state = "Todo", tags = new[] { "1", "2", "3", "4", "5", "6" } });
+        await Refused(400, "invalid_tags", ali, HttpMethod.Put, $"{room}/cards/{id}", new { title = "Türev", state = "Todo", tags = new[] { new string('a', 25) } });
+    }
+
     public async Task Dolu_panoda_eski_biten_yer_acar()
     {
         var user = await server.UserAsync();

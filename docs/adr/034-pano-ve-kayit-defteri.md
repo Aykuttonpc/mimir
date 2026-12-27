@@ -16,7 +16,8 @@ oturumlarda kimin ne kadar kaldığını göremiyordu.
 | Sütunlar | Bekleyen, Yapılacak, Yapılıyor, Bitti. |
 | Kim değiştirir | Gruptaki herkes. Silmek kartı açana ve grup yöneticilerine açıktır. |
 | Yeri | Pomodoro grubunda üç sekme var: Oda, Sohbet, Planlama. Pano Planlama sekmesindedir; oda ve arama orada da açık kalır. |
-| Süzgeç | Herkes, yalnız ben ya da seçilen kişi. Varsayılan herkestir. |
+| Etiket | Kartta en çok 5, her biri en çok 24 karakter. Hazır etiketlerin yanına herkes kendininkini yazar; kullanılan etiket grubun listesindedir, hiçbir kartta kalmayınca düşer. Yazım farkı (matematik, MATEMATİK) aynı etikettir. |
+| Süzgeç | Herkes, yalnız ben ya da seçilen kişi; ayrıca etiket. Varsayılan herkes ve bütün etiketlerdir. |
 | Hedef sorusu | Odak başlayınca bir kez sorulur: panodan kart, yeni hedef ya da "Hedefim yok". Seçilen kart Yapılıyor'a geçer. |
 | Puan | Sahibinin üzerinde en az 10 dakika odaklandığı kart bitince 10 puan. Kart başına bir kez, günde en çok 5 kart. |
 | Bitirme tarihi | İsteğe bağlı. O gün Türkiye saatiyle 09.00'da, iş bitmediyse bir kez hatırlatılır. |
@@ -39,9 +40,9 @@ oturumlarda kimin ne kadar kaldığını göremiyordu.
 
 ## Gizlilik
 
-Kart başlığı ve notu uçtan uca şifreli **değildir**: sunucu süreyi karta yazmak,
+Kart başlığı, notu ve etiketleri uçtan uca şifreli **değildir**: sunucu süreyi karta yazmak,
 hatırlatmak ve posta göndermek için okur. Kart başlığı e-postada açık metin
-olarak geçer. Not hiçbir bildirime ve postaya girmez. Sohbet mesajları bundan
+olarak geçer. Not ve etiket hiçbir bildirime ve postaya girmez. Sohbet mesajları bundan
 etkilenmez.
 
 ## Uyumluluk
