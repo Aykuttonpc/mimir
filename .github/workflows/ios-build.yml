@@ -52,17 +52,21 @@ jobs:
           test -d build/Build/Products/Debug-iphonesimulator/Mimir.app/Frameworks/WebRTC.framework
           test ! -e build/Build/Products/Debug-iphonesimulator/Mimir.app/PlugIns
       # İki sahte katılımcı gerçek WebRTC ile görüşür; mikrofon ve kamera kullanılmaz.
+      # Simülatörün ses hizmeti yük altında kilitlenip uygulamayı kapatabiliyor; düşen sınama bir kez daha denenir.
       - name: Test in simulator
         run: |
           set -o pipefail
           id=$(xcrun simctl list devices available -j | jq -r '[.devices[][]|select(.name|startswith("iPhone"))][-1].udid')
           mkdir -p ekranlar
+          xcrun simctl boot "$id" 2>/dev/null || true
+          xcrun simctl bootstatus "$id" -b >/dev/null
           export TEST_RUNNER_EKRAN_KLASORU="$PWD/ekranlar"
           xcodebuild test \
             -project Mimir.xcodeproj \
             -scheme Mimir \
             -destination "platform=iOS Simulator,id=$id" \
             -parallel-testing-enabled NO \
+            -retry-tests-on-failure -test-iterations 2 \
             -derivedDataPath build \
             CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= | tail -n 300
       # Uygulama açılıyor, anahtarını saklıyor ve şifreli kaydını kuruyor mu?
