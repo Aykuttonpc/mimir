@@ -34,8 +34,12 @@ public record ClaimKeyPackagesRequest(
 
 public record ClaimedKeyPackageDto(Guid UserId, string Curve25519, string Content, bool LastResort);
 
-/// <summary> `Joined`: soran cihaz grubun içinde. `Stale`: ağaçta çıkarılması gereken cihaz var. </summary>
-public record MlsGroupDto(Guid ConversationId, int Generation, long Epoch, bool Joined, bool Stale);
+/// <summary>
+/// `Joined`: soran cihaz grubun içinde. `Stale`: ağaçta çıkarılması gereken cihaz var.
+/// `Waiting`: eklenebilecek ama ağaçta olmayan bir üye cihazı var.
+/// </summary>
+public record MlsGroupDto(
+    Guid ConversationId, int Generation, long Epoch, bool Joined, bool Stale, bool Waiting);
 
 public record MlsDeviceDto(Guid UserId, string Curve25519);
 

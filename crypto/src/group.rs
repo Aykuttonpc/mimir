@@ -864,6 +864,10 @@ impl GroupMachine {
         }
     }
 
+    pub fn is_rejoining(&self, conversation_id: String) -> bool {
+        self.lock().groups.get(&normalize(&conversation_id)).is_some_and(|g| g.head.rejoining)
+    }
+
     /// Sohbet kapandı ya da kullanıcı ayrıldı; anahtarlar silinir, şifreli olduğu unutulmaz.
     pub fn forget(&self, conversation_id: String) {
         let id = normalize(&conversation_id);

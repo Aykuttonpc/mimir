@@ -157,6 +157,9 @@ Yeni istemcinin kurduğu her grup (Pomodoro odası dahil) şifreli açılır; ay
 cihazı onay bekleyen kişi gruba alınır ama anahtarı almaz; ekranda adıyla "güncelleyince
 katılacak" yazar. Hazır olunca yetkili bir üyenin istemcisi onu kendiliğinden ekler;
 o sırada yazan olursa ekleme ilk mesajdan önce yapılır. Eklenmeden önceki mesajları okuyamaz.
+Üyenin sonradan eklediği ikinci cihaz ve anahtarı düşen cihaz için de aynısı geçerlidir;
+onları yöneticinin istemcisi ya da sahibinin gruptaki öbür cihazı ekler. Sunucu yalnızca
+"bekleyen var" der; kimin ekleneceğine yine istemci, güvendiği cihaz listesine bakarak karar verir.
 
 Bu, "sessiz üye olamaz" kuralını delmez. Beklenenlerin listesi sunucudan değil, kuranın
 ekranda seçtiği kişilerden gelir; imzalı commit'in içinde, bütün üyelere taşınır. Bir üye

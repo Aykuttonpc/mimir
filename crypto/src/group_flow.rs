@@ -140,6 +140,9 @@ struct Listed {
     generation: u32,
     epoch: u64,
     joined: bool,
+    /// Eski sunucu bildirmez.
+    #[serde(default)]
+    waiting: bool,
 }
 
 #[derive(Deserialize)]
@@ -257,7 +260,7 @@ struct Memory {
     /// Bekleyenleri eklerken eşitleme kendini yeniden çağırmasın.
     admitting: bool,
     /// Eklenmesi bir kez denenmiş cihazlar; onay bekleyen cihaz her eşitlemede yeniden denenmesin.
-    tried: BTreeSet<String>,
+    tried: BTreeSet<(String, String)>,
 }
 
 /// Bir oturumun grup durumu.
@@ -395,35 +398,40 @@ impl GroupFlow<'_> {
         for id in self.groups().pending_conversations() {
             tolerate(self.resolve(&id))?;
         }
-        self.admit_waiting()?;
+        self.admit_waiting(&listed)?;
         Ok(self.core.memory().blocked.iter().cloned().collect())
     }
 
-    /// Yöneticinin istemcisi, uygulamasını güncelleyen üyeyi kimsenin yazmasını beklemeden ekler.
+    /// Bekleyen cihazı kimsenin yazmasını beklemeden yöneticinin ya da sahibinin istemcisi ekler.
     /// Öbür üyeler aynı işi yazarken yapar; hepsi birden davransa paketler boşa harcanırdı.
-    fn admit_waiting(&self) -> Result<()> {
+    fn admit_waiting(&self, listed: &[Listed]) -> Result<()> {
         if std::mem::replace(&mut self.core.memory().admitting, true) {
             return Ok(());
         }
-        let outcome = self.groups().conversations().iter().try_for_each(|id| tolerate(self.admit(id)).map(|_| ()));
+        let outcome = self.groups().conversations().iter().try_for_each(|id| {
+            let waiting = listed.iter().any(|g| g.conversation_id == *id && g.joined && g.waiting);
+            tolerate(self.admit(id, waiting)).map(|_| ())
+        });
         self.core.memory().admitting = false;
         outcome
     }
 
-    fn admit(&self, id: &str) -> Result<()> {
+    fn admit(&self, id: &str, waiting: bool) -> Result<()> {
         let invited = self.groups().invited(id);
         let unannounced = self.groups().unannounced(id);
-        if invited.is_empty() && !unannounced {
+        if invited.is_empty() && !unannounced && !waiting {
             return Ok(());
         }
         let state = self.state(id)?;
+        let me = self.me();
+        // Canlı grupta `can_reset` yalnızca yöneticidedir.
+        let mine = |d: &Device| state.can_reset || d.user_id == me;
         let mut ready: Vec<_> =
-            state.missing.into_iter().filter(|d| invited.contains(&d.user_id)).map(|d| d.curve25519).collect();
-        ready.retain(|curve| !self.core.memory().tried.contains(curve));
-        // Canlı grupta bu yetki yalnızca yöneticidedir.
-        if state.joined && state.can_reset && (!ready.is_empty() || unannounced) {
+            state.missing.iter().chain(&state.rejoining).filter(|d| mine(d)).map(|d| d.curve25519.clone()).collect();
+        ready.retain(|curve| !self.core.memory().tried.contains(&(id.to_owned(), curve.clone())));
+        if state.joined && (!ready.is_empty() || unannounced && state.can_reset) {
             tolerate(self.maintain(id, true))?;
-            self.core.memory().tried.extend(ready);
+            self.core.memory().tried.extend(ready.into_iter().map(|curve| (id.to_owned(), curve)));
         }
         Ok(())
     }
@@ -433,7 +441,11 @@ impl GroupFlow<'_> {
         if self.creating(id) {
             tolerate(self.resolve(id))?;
         }
-        if self.position(id).is_none_or(|(generation, _)| generation < group.generation) || !group.joined {
+        // Yeniden eklenen cihaz eski anahtarın commit'lerini izleseydi kendi çıkarılışını uygulardı.
+        if self.position(id).is_none_or(|(generation, _)| generation < group.generation)
+            || !group.joined
+            || self.groups().is_rejoining(id.clone())
+        {
             self.take_welcomes()?;
         }
         if self.is_waiting(id) {
