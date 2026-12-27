@@ -10,7 +10,8 @@ namespace Mimir.Api.Tests;
 public sealed class AdminTests(TestServer server)
 {
     public const string Vpn = "127.0.0.2";
-    private const string Password = "sinama-parolasi";
+    public const string Monitor = "https://izleme.invalid";
+    internal const string Password = "sinama-parolasi";
 
     private static void Check(bool ok, string message) { if (!ok) throw new CheckFailed(message); }
 
@@ -76,6 +77,11 @@ public sealed class AdminTests(TestServer server)
         Check(await Get("127.0.0.1", admin, "api/admin/invitations") == HttpStatusCode.Forbidden, "yönetim dışarıdan açık");
         Check(await Get(Vpn, admin, "api/admin/invitations") == HttpStatusCode.OK, "yönetim izinli ağdan kapalı");
         Check(await Get(Vpn, member, "api/admin/invitations") == HttpStatusCode.Forbidden, "üye yönetime girdi");
+        Check(await Get("127.0.0.1", admin, "api/admin/monitor") == HttpStatusCode.Forbidden, "izleme adresi dışarıya verildi");
+        Check(await Get(Vpn, member, "api/admin/monitor") == HttpStatusCode.Forbidden, "izleme adresi üyeye verildi");
+        using var vpn = From(Vpn);
+        vpn.DefaultRequestHeaders.Authorization = new("Bearer", jwt.IssueAccessToken(admin).Value);
+        Check((await vpn.GetStringAsync("api/admin/monitor")).Contains(Monitor), "yönetici izleme adresini alamadı");
         Check(await Get("127.0.0.1", admin, "api/messages/pending") == HttpStatusCode.OK, "açık oturum mesaj alamadı");
     }
 }

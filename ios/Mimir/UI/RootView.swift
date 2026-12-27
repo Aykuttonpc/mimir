@@ -7,7 +7,10 @@ struct RootView: View {
 
     var body: some View {
         if session.isRestoring {
-            ProgressView()
+            ZStack {
+                WellBackdrop()
+                WellPicture()
+            }
         } else if let problem = session.startupError {
             StartupProblemView(message: problem)
         } else if session.isOutdated {
@@ -17,14 +20,7 @@ struct RootView: View {
         } else if session.me == nil {
             LoginView()
         } else {
-            TabView {
-                ConversationsView()
-                    .tabItem { Label("Sohbetler", systemImage: "bubble.left.and.bubble.right") }
-                FriendsView()
-                    .tabItem { Label("Arkadaşlar", systemImage: "person.2") }
-                SettingsView()
-                    .tabItem { Label("Ayarlar", systemImage: "gearshape") }
-            }
+            MainTabs()
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
                     ActiveCallBar()
@@ -39,20 +35,34 @@ struct RootView: View {
     }
 }
 
+struct MainTabs: View {
+    var body: some View {
+        TabView {
+            // Altın "buradasın", mavi "basılır" demektir; ikisi aynı ekranda ayrı durur.
+            ConversationsView().tint(Theme.primary)
+                .tabItem { Label("Sohbetler", systemImage: "bubble.left.and.bubble.right") }
+            FriendsView().tint(Theme.primary)
+                .tabItem { Label("Arkadaşlar", systemImage: "person.2") }
+            SettingsView().tint(Theme.primary)
+                .tabItem { Label("Ayarlar", systemImage: "gearshape") }
+        }
+        .tint(Theme.accent)
+    }
+}
+
 private struct UpdateView: View {
     @Environment(\.openURL) private var openURL
     @EnvironmentObject private var session: Session
 
     var body: some View {
-        VStack(spacing: 16) {
-            Text("Güncelleme gerekli").font(.headline)
+        WellPage {
+            Text("Güncelleme gerekli").font(.mimirTitle).multilineTextAlignment(.center)
             Text("Bu sürüm artık çalışmıyor. TestFlight'tan yeni sürümü kur; mesajların ve oturumun yerinde kalır.")
                 .multilineTextAlignment(.center)
             Button("TestFlight'ı aç") { openURL(URL(string: "itms-beta://")!) }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(PrimaryButton())
             Button("Yeniden dene") { Task { await session.checkVersion() } }
         }
-        .padding()
     }
 }
 
@@ -63,19 +73,18 @@ private struct RemovedView: View {
     @State private var error: String?
 
     var body: some View {
-        VStack(spacing: 16) {
-            Text("Bu cihaz hesabından kaldırıldı").font(.headline)
+        WellPage {
+            Text("Bu cihaz hesabından kaldırıldı").font(.mimirTitle).multilineTextAlignment(.center)
             Text("Hesabının başka bir cihazı bu iPhone'u kaldırdı. Buradan mesaj alınıp gönderilemez.")
                 .multilineTextAlignment(.center)
             Text("Eski mesajların bu iPhone'da duruyor ama artık açılamıyor. Yeniden girmek için önce onları silmelisin; iPhone hesabına yeni bir cihaz olarak eklenir. Kaldıran sen değilsen parolanı değiştir.")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.quiet)
                 .multilineTextAlignment(.center)
             ErrorText(message: error)
             Button("Mesajları sil ve yeniden gir", role: .destructive) { asks = true }
-                .buttonStyle(.bordered)
+                .buttonStyle(OutlineButton(wide: true))
         }
-        .padding()
         .confirmationDialog("Bu iPhone'daki mesajlar kalıcı olarak silinir. Öbür cihazlarındakiler durur.",
                             isPresented: $asks, titleVisibility: .visible) {
             Button("Sil ve yeniden gir", role: .destructive) {
@@ -94,7 +103,7 @@ struct ErrorText: View {
         if let message {
             Text(message)
                 .font(.footnote)
-                .foregroundStyle(.red)
+                .foregroundStyle(Theme.error)
         }
     }
 }
@@ -106,12 +115,12 @@ private struct StartupProblemView: View {
     @State private var asks = false
 
     var body: some View {
-        VStack(spacing: 16) {
-            Text("Mesajlar açılamadı").font(.headline)
+        WellPage {
+            Text("Mesajlar açılamadı").font(.mimirTitle).multilineTextAlignment(.center)
             Text(message).multilineTextAlignment(.center)
             Button("Bu iPhone'daki verileri sil", role: .destructive) { asks = true }
+                .buttonStyle(OutlineButton(wide: true))
         }
-        .padding()
         .confirmationDialog("Bu iPhone'daki mesajlar kalıcı olarak silinir.", isPresented: $asks, titleVisibility: .visible) {
             Button("Sil ve yeniden başla", role: .destructive) { Task { await session.eraseAndRestart() } }
         }

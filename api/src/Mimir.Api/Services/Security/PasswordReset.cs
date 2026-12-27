@@ -91,9 +91,10 @@ public class PasswordReset(
         user.UpdatedAt = now;
         if (user.Status == UserStatus.PendingEmail) user.Status = UserStatus.PendingAdmin;
         await db.SaveChangesAsync(ct);
-        await db.RefreshTokens.Where(r => r.UserId == user.Id && r.RevokedAt == null)
-            .ExecuteUpdateAsync(s => s.SetProperty(r => r.RevokedAt, now).SetProperty(r => r.RevokedReason, "password_reset"), ct);
+        var sessions = scope.ServiceProvider.GetRequiredService<DeviceSessions>();
+        var closed = await sessions.CloseAllAsync(user.Id, "password_reset", ct);
         await change.CommitAsync(ct);
+        sessions.Drop(user.Id, closed);
         logger.LogInformation("Password reset for user {UserId}", user.Id);
         return user.Status;
     }

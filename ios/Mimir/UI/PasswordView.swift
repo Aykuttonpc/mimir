@@ -10,7 +10,7 @@ struct PasswordView: View {
     @State private var error: String?
 
     var body: some View {
-        Form {
+        MimirList {
             Section {
                 SecureField("Şu anki parolan", text: $current).textContentType(.password)
                 SecureField("Yeni parola", text: $next).textContentType(.newPassword)
@@ -20,6 +20,8 @@ struct PasswordView: View {
             }
             ErrorText(message: error)
             Button("Değiştir") { Task { await change() } }
+                .buttonStyle(PrimaryButton())
+                .bareRow()
                 .disabled(busy || current.isEmpty || next.count < 8)
         }
         .navigationTitle("Parola değiştir")

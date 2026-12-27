@@ -50,6 +50,9 @@ services:
     container_name: mimir-web
     logging: *kisa-gunluk
     restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 512
     build:
       context: ./repo/api                        # VPS'te /opt/mimir/repo (git clone) içindeki api/
       dockerfile: Dockerfile
@@ -71,6 +74,7 @@ services:
       Smtp__User: ${SMTP_USER}
       Smtp__Password: ${SMTP_PASSWORD}
       Admin__Networks: ${ADMIN_NETWORKS:-}       # ADR-033: boşsa kısıtlama yok
+      Admin__MonitorUrl: ${ADMIN_MONITOR_URL:-}  # yalnızca VPN'den açılan izleme panosu; boşsa düğme görünmez
       Admin__BootstrapEmail: ${ADMIN_BOOTSTRAP_EMAIL}
       Admin__BootstrapPassword: ${ADMIN_BOOTSTRAP_PASSWORD}
       Admin__BootstrapUsername: ${ADMIN_BOOTSTRAP_USERNAME}

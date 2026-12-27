@@ -13,7 +13,7 @@ struct CallScreen: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            Color(.systemBackground).ignoresSafeArea()
+            WellBackdrop()
             if let here { InCall(active: here, call: calls.call, camera: here.camera) } else { Lobby(target: target) }
             Notice()
         }
@@ -35,7 +35,9 @@ struct Notice: View {
                 .font(.footnote)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+                .foregroundStyle(Theme.text)
+                .background(Theme.raised, in: RoundedRectangle(cornerRadius: Theme.card))
+                .shadow(color: .black.opacity(0.28), radius: 11, y: 6)
                 .padding()
                 .onTapGesture { calls.dismissNotice() }
                 .accessibilityHidden(!calls.noticeStays)
@@ -58,19 +60,19 @@ private struct Lobby: View {
                 Spacer()
             }
             Spacer()
-            Text(target.title).font(.title2.bold()).multilineTextAlignment(.center)
-            Text(status(people.count, busy)).foregroundStyle(.secondary)
+            AvatarView(name: target.title, size: 96, group: !target.direct)
+            Text(target.title).font(.mimirTitle).foregroundStyle(Theme.text).multilineTextAlignment(.center)
+            Text(status(people.count, busy)).foregroundStyle(Theme.quiet)
             if !target.direct, !people.isEmpty { Text(people.map(\.username).joined(separator: ", ")).multilineTextAlignment(.center) }
             Spacer()
             if let other = calls.active { Text("Katılırsan \"\(other.title)\" aramasından ayrılırsın.").font(.footnote) }
-            Text("Katılınca mikrofonun açılır, kameran kapalı başlar.").font(.footnote).foregroundStyle(.secondary)
+            Text("Katılınca mikrofonun açılır, kameran kapalı başlar.").font(.footnote).foregroundStyle(Theme.quiet)
             Button {
                 Task { await calls.join(target.id, title: target.title, direct: target.direct) }
             } label: {
                 Label(people.isEmpty ? (target.direct ? "Ara" : "Arama başlat") : "Aramaya katıl", systemImage: "phone.fill").frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
+            .buttonStyle(PrimaryButton())
             .disabled(busy)
         }
         .padding()
@@ -189,8 +191,8 @@ private struct InCall: View {
         HStack {
             CallButton(icon: "chevron.down", label: "Küçült") { calls.shown = nil }
             VStack(alignment: .leading) {
-                Text(active.title).font(.headline).lineLimit(1)
-                Text(call.joining ? "bağlanıyor…" : ringing ? "aranıyor…" : active.direct ? "görüşme sürüyor" : "\(count) kişi").font(.caption).foregroundStyle(.secondary)
+                Text(active.title).font(.mimirHeading).foregroundStyle(Theme.text).lineLimit(1)
+                Text(call.joining ? "bağlanıyor…" : ringing ? "aranıyor…" : active.direct ? "görüşme sürüyor" : "\(count) kişi").font(.caption).foregroundStyle(Theme.quiet)
             }
             .accessibilityElement(children: .combine)
             Spacer()
@@ -284,7 +286,8 @@ private struct Warning: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
+        .foregroundStyle(Theme.warnText)
+        .background(Theme.warnBg, in: RoundedRectangle(cornerRadius: Theme.card))
     }
 }
 
@@ -294,14 +297,14 @@ private struct TileBox: View {
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
-            Color(.secondarySystemBackground)
+            Theme.raised
             if let track = tile.camera {
                 VideoPane(track: track, mirror: tile.mirror)
             } else {
                 VStack(spacing: 6) {
                     AvatarView(name: tile.name, size: small ? 36 : 72)
                     if !small, let status = tile.status {
-                        Text(status).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        Text(status).font(.caption).foregroundStyle(Theme.quiet).multilineTextAlignment(.center)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -309,7 +312,7 @@ private struct TileBox: View {
             NameTag(tile: tile).padding(6)
         }
         .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Color.accentColor, lineWidth: tile.speaking ? 3 : 0) }
+        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.ok, lineWidth: tile.speaking ? 3 : 0) }
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(tile.description)
@@ -321,14 +324,14 @@ private struct NameTag: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            if tile.muted { Image(systemName: "mic.slash.fill").foregroundStyle(.red) }
+            if tile.muted { Image(systemName: "mic.slash.fill").foregroundStyle(Theme.error) }
             if tile.sharing { Image(systemName: "rectangle.on.rectangle") }
             Text(tile.name).lineLimit(1)
         }
         .font(.caption2)
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .background(.regularMaterial, in: Capsule())
+        .foregroundStyle(Theme.text).background(Theme.panel.opacity(0.9), in: Capsule())
     }
 }
 
@@ -361,7 +364,7 @@ private struct StageView: View {
                         .font(.caption2)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .background(.regularMaterial, in: Capsule())
+                        .foregroundStyle(Theme.text).background(Theme.panel.opacity(0.9), in: Capsule())
                         .padding(8)
                 }
             }
@@ -431,17 +434,25 @@ private struct CallIcon: View {
     var body: some View {
         Image(systemName: icon)
             .font(.title3)
-            .foregroundStyle(tone == .plain ? Color.primary : Color.white)
+            .foregroundStyle(ink)
             .frame(width: 52, height: 52)
             .background(fill, in: Circle())
             .contentShape(Circle())
     }
 
+    private var ink: Color {
+        switch tone {
+        case .plain: Theme.text
+        case .on: Theme.onPrimary
+        case .alert, .leave: Theme.onError
+        }
+    }
+
     private var fill: Color {
         switch tone {
-        case .plain: Color(.secondarySystemBackground)
-        case .on: .accentColor
-        case .alert, .leave: .red
+        case .plain: Theme.raised
+        case .on: Theme.primary
+        case .alert, .leave: Theme.error
         }
     }
 }
@@ -507,7 +518,8 @@ struct ActiveCallBar: View {
             }
             .padding(.horizontal)
             .padding(.vertical, 8)
-            .background(sharing ? AnyShapeStyle(Color.accentColor.opacity(0.25)) : AnyShapeStyle(.thinMaterial))
+            .foregroundStyle(sharing ? Theme.warnText : Theme.text)
+            .background(sharing ? Theme.warnBg : Theme.raised)
         }
     }
 }

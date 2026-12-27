@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
@@ -29,6 +30,11 @@ public class DmHub : Hub
     private readonly GroupCallService _groupCalls;
     private readonly SessionGate _gate;
     private readonly ILogger<DmHub> _logger;
+    private static readonly PartitionedRateLimiter<Guid> Offers = PartitionedRateLimiter.Create<Guid, Guid>(user =>
+        RateLimitPartition.GetFixedWindowLimiter(user, _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 30, Window = TimeSpan.FromMinutes(1),
+        }));
 
     public DmHub(
         MimirDbContext db,
@@ -73,6 +79,21 @@ public class DmHub : Hub
         await Groups.AddToGroupAsync(Context.ConnectionId, $"user-{userId}");
 
         var transitioned = _presence.TrackConnect(userId);
+        try
+        {
+            await WelcomeAsync(userId, transitioned);
+        }
+        catch
+        {
+            // Bağlantı kurulamazsa kapanış olayı gelmez; kişi hep çevrimiçi görünür kalmasın.
+            _presence.TrackDisconnect(userId);
+            _gate.Untrack(Context.ConnectionId);
+            throw;
+        }
+    }
+
+    private async Task WelcomeAsync(Guid userId, bool transitioned)
+    {
         _groupCalls.Deliver(userId);
         _logger.LogDebug("DM Hub connected: user={UserId} conn={ConnId} firstConn={First}",
             userId, Context.ConnectionId, transitioned);
@@ -165,6 +186,8 @@ public class DmHub : Hub
         var me = CurrentUserId;
         if (!Guid.TryParse(toUserId, out var toGuid)) throw new HubException("invalid_user_id");
         if (me == toGuid) throw new HubException("cannot_call_self");
+        using (var turn = Offers.AttemptAcquire(me))
+            if (!turn.IsAcquired) throw new HubException("too_many_calls");
         if (!await _friends.AreAcceptedAsync(me, toGuid)) throw new HubException("not_friends");
 
         RequireSealed(sdpOffer);

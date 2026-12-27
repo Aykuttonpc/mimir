@@ -49,7 +49,7 @@ public class GroupCallController(
             calls.RemoveUser(id, Me);
             return NotFound();
         }
-        if (opened && seat.Friend is { } friend) Later(s => s.GetRequiredService<IPushDispatcher>().SendIncomingCallSignalAsync(friend));
+        if (opened && seat.Friend is { } friend) Later(s => s.GetRequiredService<IPushDispatcher>().SendIncomingCallSignalAsync(friend, CancellationToken.None));
         else if (opened) TellOthers(id, Me, seat.Name);
         return Ok(state);
     }

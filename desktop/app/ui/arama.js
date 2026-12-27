@@ -380,7 +380,7 @@ class CallRing {
     this.note.textContent = this.call.active ? 'Açarsan süren araman kapanır.' : '';
     if (!this.node.open) this.node.showModal();
     if (this.tune) return;
-    chimes(this.host, true);
+    void chimes(this.host, true);
     this.tune = setInterval(() => chimes(this.host, true), 4000);
   }
 

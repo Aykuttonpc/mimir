@@ -230,4 +230,66 @@ public sealed class DeviceTests(TestServer server)
         Check(await third.ApproveAsync(second) == HttpStatusCode.NoContent, "yeniden onaylanamadı");
         Check(await By(second) == third.Ed, "onaylayanı kalmayan cihaz yeniden onaylanamadı");
     }
+
+    public async Task Askiya_alinan_ve_parolasi_degisen_hesabin_acik_oturumu_kapanir()
+    {
+        var admin = await _accounts.UserAsync(true);
+        using var office = _accounts.From(AdminTests.Vpn);
+        office.DefaultRequestHeaders.Authorization = new("Bearer", server.Service<IJwtService>().IssueAccessToken(admin).Value);
+
+        foreach (var suspend in new[] { true, false })
+        {
+            var user = await _accounts.UserAsync(false);
+            using var phone = await SignedInAsync(user);
+            using var other = await SignedInAsync(user);
+            using var hub = new Caller(server.Url, Guid.NewGuid(), user.Id, user.Username, other.Access);
+            await hub.ConnectAsync();
+            var answer = suspend
+                ? await office.PostAsJsonAsync($"api/admin/users/{user.Id}/approve", new { decision = "suspend" })
+                : await phone.Http.PostAsJsonAsync("api/auth/change-password", new { currentPassword = AdminTests.Password, newPassword = "yeni-sinama-parolasi" });
+            Check(answer.IsSuccessStatusCode, $"işlem: {answer.StatusCode}");
+            Check((await phone.AskAsync()).Status == HttpStatusCode.Unauthorized, "eldeki belirteç geçti");
+            Check((await other.RefreshAsync()).Status == HttpStatusCode.Unauthorized, "yenileme geçti");
+            var alive = true;
+            for (var i = 0; i < 20 && alive; i++)
+            {
+                try { alive = await hub.InvokeAsync("Typing", "yok", false).WaitAsync(TimeSpan.FromSeconds(3)) is null; await Task.Delay(100); }
+                catch (Exception e) { alive = e is TimeoutException; }
+            }
+            Check(!alive, "açık bağlantı düşmedi");
+        }
+    }
+
+    public async Task Ayni_belirtec_iki_kez_yenilenemez()
+    {
+        for (var round = 0; round < 8; round++)
+        {
+            var user = await _accounts.UserAsync(false);
+            using var phone = await SignedInAsync(user);
+            var first = phone.Refresh;
+            var answers = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(() => phone.RefreshAsync(first))));
+            Check(answers.Count(a => a.Status == HttpStatusCode.OK) == 1, "bir belirteçten birden çok oturum çıktı");
+            Check((await phone.RefreshAsync(first)).Error is not "", "kullanılmış belirteç geçti");
+            Check((await phone.AskAsync()).Status == HttpStatusCode.Unauthorized, "yinelenen belirteç oturumu kapatmadı");
+        }
+    }
+
+    public async Task Gruptan_cikan_bekleyen_mesajini_degistiremez()
+    {
+        using var room = await server.RoomAsync(2, 0);
+        var (id, author) = (Guid.NewGuid(), room[1]);
+        var text = server.Service<Mimir.Api.Services.Security.IMessageCrypto>().Encrypt("ilk");
+        await server.WithDbAsync(async db =>
+        {
+            db.Messages.Add(new Message { Id = id, ConversationId = room.Id, SenderId = author.Id, CreatedAt = DateTime.UtcNow, Iv = text.Iv, Ciphertext = text.Ciphertext, Tag = text.Tag });
+            await db.SaveChangesAsync();
+            return await db.ConversationMembers.Where(m => m.ConversationId == room.Id && m.UserId == author.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(m => m.LeftAt, DateTime.UtcNow));
+        });
+        var user = await server.WithDbAsync(db => db.Users.SingleAsync(u => u.Id == author.Id));
+        using var http = _accounts.From("127.0.3.250");
+        http.DefaultRequestHeaders.Authorization = new("Bearer", server.Service<IJwtService>().IssueAccessToken(user).Value);
+        var answer = await http.PatchAsJsonAsync($"api/messages/{id}", new { content = "sonra" });
+        Check(answer.StatusCode == HttpStatusCode.Forbidden, $"düzenleme: {answer.StatusCode}");
+    }
 }

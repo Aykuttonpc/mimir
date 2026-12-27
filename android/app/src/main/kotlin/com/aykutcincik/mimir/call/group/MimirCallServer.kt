@@ -62,6 +62,7 @@ class MimirCallServer(private val api: RoomApi, private val conversationId: Stri
 
     override suspend fun send(session: String, toUser: String, toSession: String, kind: SignalKind, body: String): SendOutcome {
         val sealed = try {
+            if (!E2ee.mayCall(conversationId, toUser)) return SendOutcome.FAILED
             val wrapped = GroupCallWire.wrap(session, toSession, body)
             E2ee.seal(toUser, GroupCallWire.kind(kind), conversationId, session, wrapped, System.currentTimeMillis())
         } catch (e: NeedsApprovalException) {

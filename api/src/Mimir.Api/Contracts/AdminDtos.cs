@@ -42,3 +42,5 @@ public record InvitationSummaryDto(
     string? RedeemedByUsername,
     string Status   // "Active" | "Used" | "Expired"
 );
+
+public record MonitorDto(string? Url);

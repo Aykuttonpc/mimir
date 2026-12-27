@@ -32,7 +32,7 @@ def shape(path):
     """Değişken parçalar * olur; sorgu düşer. Parçanın içine yapışık değişken gerisini de karşılar (**)."""
     parts = []
     for part in path.split("?")[0].strip("/").split("/"):
-        if re.search(r"^[$\w]+.*[{$]|[}\w]\{", part) and not re.fullmatch(r"\$\w+|\$?\{[^}]*\}", part):
+        if re.search(r"(?:^[$\w]+.*[{$])|(?:[}\w]\{)", part) and not re.fullmatch(r"\$\w+|\$?\{[^}]*\}", part):
             parts += ["*", "**"]
         else:
             parts.append("*" if re.search(r"[{$]", part) else part)

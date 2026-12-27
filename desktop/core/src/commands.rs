@@ -59,6 +59,7 @@ pub fn dispatch(client: &Client, command: &str, args: &Value) -> Result<Value> {
         "invitations" => out(client.invitations()?),
         "createInvitation" => out(client.create_invitation(&text("note")?, arg(args, "days")?)?),
         "revokeInvitation" => out(client.revoke_invitation(&text("id")?)?),
+        "monitorUrl" => out(client.monitor_url()?),
         "security" => out(client.security(&text("userId")?)?),
         "trustDevices" => {
             let curves: Vec<String> = arg(args, "curves")?;

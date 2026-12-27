@@ -22,6 +22,8 @@ final class RingWindow {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         let made = UIWindow(windowScene: scene)
         made.windowLevel = .alert
+        // Tema seçimi pencereye verilir; bu pencere sonradan açılır.
+        made.overrideUserInterfaceStyle = scene.windows.first?.overrideUserInterfaceStyle ?? .unspecified
         made.rootViewController = UIHostingController(rootView: RingView(ring: ring))
         made.isHidden = false
         window = made
@@ -34,7 +36,7 @@ final class RingWindow {
     }
 }
 
-private struct RingView: View {
+struct RingView: View {
     @ObservedObject var ring: CallRing
     @ObservedObject private var calls = GroupCalls.shared
 
@@ -43,34 +45,34 @@ private struct RingView: View {
             VStack(spacing: 12) {
                 Spacer()
                 AvatarView(name: call.callerUsername, size: 96)
-                Text("\(call.callerUsername) seni arıyor").font(.title2.bold()).multilineTextAlignment(.center)
+                Text("\(call.callerUsername) seni arıyor").font(.mimirTitle).foregroundStyle(Theme.text).multilineTextAlignment(.center)
                 if let other = calls.active {
-                    Text("Açarsan \"\(other.title)\" aramasından ayrılırsın.").font(.footnote).foregroundStyle(.secondary)
+                    Text("Açarsan \"\(other.title)\" aramasından ayrılırsın.").font(.footnote).foregroundStyle(Theme.quiet)
                 }
                 Spacer()
                 HStack {
-                    choice("Reddet", "phone.down.fill", .red) { calls.decline(call) }
+                    choice("Reddet", "phone.down.fill", Theme.error, Theme.onError) { calls.decline(call) }
                     Spacer()
-                    choice("Aç", "phone.fill", .green) { calls.accept(call) }
+                    choice("Aç", "phone.fill", Theme.ok, Theme.onOk) { calls.accept(call) }
                 }
                 .frame(maxWidth: 280)
             }
             .padding(24)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(.systemBackground))
+            .background(WellBackdrop())
             .accessibilityAddTraits(.isModal)
         }
     }
 
-    private func choice(_ label: String, _ icon: String, _ color: Color, _ action: @escaping () -> Void) -> some View {
+    private func choice(_ label: String, _ icon: String, _ color: Color, _ ink: Color, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 8) {
                 Image(systemName: icon)
                     .font(.title)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(ink)
                     .frame(width: 72, height: 72)
                     .background(color, in: Circle())
-                Text(label).font(.footnote)
+                Text(label).font(.footnote).foregroundStyle(Theme.text)
             }
             .contentShape(Rectangle())
         }

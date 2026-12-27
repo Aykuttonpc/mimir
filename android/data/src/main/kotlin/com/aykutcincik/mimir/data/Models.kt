@@ -114,6 +114,9 @@ data class InvitationSummaryDto(
     @SerialName("status") val status: String,
 )
 
+@Serializable
+data class MonitorDto(@SerialName("url") val url: String? = null)
+
 // ─────────────────────── Messaging (Sprint #4 → Sprint #14 unified) ───────
 
 /**

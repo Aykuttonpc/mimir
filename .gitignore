@@ -1,1 +1,7 @@
 target/
+.claude/
+.env*
+!.env*.example
+*.p8
+*.jks
+*.keystore

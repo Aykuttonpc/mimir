@@ -9,31 +9,38 @@ struct LoginView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
+            WellPage {
+                Text("Mimir").font(.mimirBrand).foregroundStyle(Theme.text).accessibilityAddTraits(.isHeader)
+                VStack(spacing: 12) {
                     TextField("Kullanıcı adı ya da e-posta", text: $username)
                         .textContentType(.username)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .mimirField()
                     SecureField("Parola", text: $password)
                         .textContentType(.password)
+                        .mimirField()
                 }
-                Section {
-                    Button {
-                        Task { await submit() }
-                    } label: {
-                        if isBusy { ProgressView() } else { Text("Giriş yap") }
-                    }
-                    .disabled(isBusy || username.isEmpty || password.isEmpty)
-                    ErrorText(message: error)
+                ErrorText(message: error)
+                Button {
+                    Task { await submit() }
+                } label: {
+                    if isBusy { ProgressView() } else { Text("Giriş yap") }
                 }
-                Section {
-                    NavigationLink("Şifremi unuttum") { ResetView(account: username) }
-                    NavigationLink("Davetim var, kayıt ol") { RegisterView() }
+                .buttonStyle(PrimaryButton())
+                .disabled(isBusy || username.isEmpty || password.isEmpty)
+                VStack(spacing: 0) {
+                    NavigationLink { ResetView(account: username) } label: { link("Şifremi unuttum") }
+                    NavigationLink { RegisterView() } label: { link("Davetim var, kayıt ol") }
                 }
             }
             .navigationTitle("Mimir")
+            .toolbar(.hidden, for: .navigationBar)
         }
+    }
+
+    private func link(_ text: String) -> some View {
+        Text(text).font(.subheadline).underline().foregroundStyle(Theme.primary).frame(minHeight: 44).contentShape(Rectangle())
     }
 
     private func submit() async {
@@ -57,7 +64,7 @@ struct RegisterView: View {
     @State private var isBusy = false
 
     var body: some View {
-        Form {
+        MimirList {
             Section("Davet") {
                 TextField("Davet kodu", text: $invitation)
                     .textInputAutocapitalization(.never)
@@ -86,6 +93,8 @@ struct RegisterView: View {
                 } label: {
                     if isBusy { ProgressView() } else { Text("Kayıt ol") }
                 }
+                .buttonStyle(PrimaryButton())
+                .bareRow()
                 .disabled(isBusy || invitation.isEmpty || email.isEmpty || username.isEmpty || password.isEmpty)
                 ErrorText(message: error)
                 if let result {
@@ -141,7 +150,7 @@ struct ResetView: View {
     @State private var isBusy = false
 
     var body: some View {
-        Form {
+        MimirList {
             Section {
                 TextField("Kullanıcı adı ya da e-posta", text: $account)
                     .textContentType(.username)
@@ -173,6 +182,8 @@ struct ResetView: View {
                     } label: {
                         if isBusy { ProgressView() } else { Text(sent ? "Parolayı yenile" : "Kod gönder") }
                     }
+                    .buttonStyle(PrimaryButton())
+                    .bareRow()
                     .disabled(isBusy || account.isEmpty || (sent && (code.isEmpty || password.isEmpty)))
                     if sent {
                         Button("Kod gelmedi, yeniden gönder") { Task { await request() } }.disabled(isBusy)

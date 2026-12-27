@@ -1315,6 +1315,17 @@ impl Client {
         self.api.send("DELETE", &format!("api/admin/invitations/{id}"), None).map(|_| ())
     }
 
+    /// Sunucu izleme panosunun adresi. Yalnızca iç ağ adresi kabul edilir: ele geçirilmiş
+    /// bir sunucu yöneticiye dışarıdaki sahte bir giriş sayfasını açtıramasın.
+    pub fn monitor_url(&self) -> Result<Option<String>> {
+        #[derive(Deserialize)]
+        struct Reply {
+            url: Option<String>,
+        }
+        let reply: Reply = self.api.call("GET", "api/admin/monitor", None)?;
+        Ok(reply.url.filter(|u| is_internal_url(u)))
+    }
+
     // ───────────── Güvenlik ─────────────
 
     pub fn security(&self, user: &str) -> Result<SecurityView> {
@@ -1441,5 +1452,32 @@ fn device_label() -> &'static str {
         "ios" => "iPhone",
         "linux" => "Linux bilgisayar",
         _ => "Bilgisayar",
+    }
+}
+
+fn is_internal_url(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("http://").or_else(|| url.strip_prefix("https://")) else { return false };
+    let authority = rest.split('/').next().unwrap_or_default();
+    let host = authority.split_once(':').map_or(Some(authority), |(host, port)| port.parse::<u16>().ok().map(|_| host));
+    url.chars().all(|c| c.is_ascii_graphic())
+        && host.and_then(|h| h.parse::<std::net::Ipv4Addr>().ok()).is_some_and(|ip| ip.is_private())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_internal_url;
+
+    #[test]
+    fn izleme_adresi_yalnizca_ic_agda() {
+        for url in ["http://10.0.0.60:3000", "https://192.168.1.5/d/sunucu", "http://172.16.0.1"] {
+            assert!(is_internal_url(url), "{url}");
+        }
+        for url in [
+            "", "10.0.0.60", "file:///etc/passwd", "javascript:alert(1)", "http://8.8.8.8", "https://ornek.com",
+            "http://10.0.0.60@ornek.com", "http://10.0.0.60.ornek.com", "http://10.0.0.60\\@ornek.com/",
+            "http://10.0.0.60:x", "http://10.0.0.60 ornek", "http://10.0.0.60?@ornek.com", "http://127.0.0.1",
+        ] {
+            assert!(!is_internal_url(url), "{url}");
+        }
     }
 }

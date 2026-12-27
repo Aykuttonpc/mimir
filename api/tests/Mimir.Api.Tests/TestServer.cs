@@ -110,6 +110,7 @@ public sealed class TestServer : IObserver<DiagnosticListener>, IObserver<KeyVal
             $"--Jwt:Key={_jwtKey}", $"--Crypto:MessageKey={_messageKey}",
             $"--Photos:Directory={PhotoDirectory}", "--Photos:MinFreeBytes=1",
             $"--Admin:Networks={AdminTests.Vpn}/32",
+            $"--Admin:MonitorUrl={AdminTests.Monitor}",
             "--Turn:Host=turn.invalid", $"--Turn:Secret={_turnSecret}",
             "--Serilog:MinimumLevel:Default=Error",
             "--Serilog:MinimumLevel:Override:Microsoft.AspNetCore=Fatal",

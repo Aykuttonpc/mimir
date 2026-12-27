@@ -664,7 +664,8 @@ fn grup_yonetimi() {
 
     // Parola değişince bu cihaz yeniden parola sormadan çalışmayı sürdürür
     let old = env("MIMIR_TEST_PASSWORD");
-    assert!(cem.change_password("yanlis-parola", "yeni-parola-1").is_err());
+    let new = format!("{old}-yeni");
+    assert!(cem.change_password(&format!("{old}-yanlis"), &new).is_err());
     // Parola değişimi yeniden giriş yapar; giriş sınırı dolmuşsa beklenir.
     let change = |from: &str, to: &str| {
         let refused = |r: &mimir_client::Result<()>| matches!(r, Err(Error::Refused(429, _)));
@@ -672,13 +673,17 @@ fn grup_yonetimi() {
         for _ in 0..7 {
             if !refused(&outcome) { break }
             std::thread::sleep(Duration::from_secs(10));
-            outcome = cem.change_password(from, to);
+            // Sınıra yeniden girişte takılmışsa parola çoktan değişmiştir.
+            outcome = match cem.login("cem", to) {
+                Err(Error::Refused(401, _)) => cem.change_password(from, to),
+                other => other.map(|_| ()),
+            };
         }
         outcome.unwrap();
     };
-    change(&old, "yeni-parola-1");
+    change(&old, &new);
     cem.refresh_conversations().unwrap();
-    change("yeni-parola-1", &old);
+    change(&new, &old);
     cem.refresh_conversations().unwrap();
 }
 

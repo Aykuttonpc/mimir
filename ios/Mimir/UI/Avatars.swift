@@ -86,9 +86,10 @@ struct AvatarView: View {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
                 Text(name.prefix(1).uppercased(with: Locale(identifier: "tr_TR")))
-                    .font(.system(size: size * 0.42, weight: .semibold))
+                    .font(.system(size: size * 0.42, weight: .semibold, design: .serif))
+                    .foregroundStyle(.white)
                     .frame(width: size, height: size)
-                    .background(Color.accentColor.opacity(0.25))
+                    .background(Theme.avatar(name))
             }
         }
         .frame(width: size, height: size)
@@ -109,14 +110,14 @@ struct ProfileHeader: View {
         HStack(spacing: 16) {
             AvatarView(name: name, size: 76)
             VStack(alignment: .leading, spacing: 8) {
-                Text(name).font(.title3.bold())
+                Text(name).font(.mimirTitle).foregroundStyle(Theme.text)
                 HStack {
                     PhotosPicker(avatars.images[name] == nil ? "Fotoğraf seç" : "Değiştir", selection: $picked, matching: .images)
                     if avatars.images[name] != nil {
                         Button("Kaldır", role: .destructive) { perform { try await avatars.remove() } }
                     }
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(OutlineButton())
                 .disabled(busy)
             }
         }

@@ -815,6 +815,19 @@ fn kayitli_grup_ornekleri_acilir() {
     }
 }
 
+#[test]
+fn sifreli_grubun_aramasina_yalnizca_uyeler_baglanir() {
+    let d = group(2);
+    let stranger = "99999999-0000-0000-0000-000000000009";
+    assert!(d[0].g.may_call(GRUP.to_uppercase(), d[1].user.to_uppercase()));
+    assert!(!d[0].g.may_call(GRUP.into(), stranger.into()));
+    // Ağacı olmayan düz sohbette karar verilecek dayanak yoktur; şifreli ama anahtarsız grupta kapalıdır.
+    let other = "77777777-0000-0000-0000-000000000007";
+    assert!(d[0].g.may_call(other.into(), stranger.into()));
+    d[0].g.pin_encrypted(other.into());
+    assert!(!d[0].g.may_call(other.into(), d[1].user.clone()));
+}
+
 /// Örnekleri yeniden üretir. Tel biçimi bilerek değişmedikçe çalıştırılmaz: eskisi açılmaya devam etmelidir.
 #[test]
 #[ignore = "örnek dosyasını yeniden yazar"]

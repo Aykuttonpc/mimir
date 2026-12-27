@@ -81,7 +81,7 @@ curl https://your-domain/mimir/health
 
 ## 📚 Architecture Decisions
 
-All decisions tracked as ADRs in [`.claudeteam/DECISIONS.md`](.claudeteam/DECISIONS.md). Highlights:
+All decisions tracked as ADRs in [`docs/adr`](../docs/adr). Highlights:
 
 - **ADR-002** Firebase exit (auth/db/storage self-hosted, only FCM kept for push)
 - **ADR-007** Path-prefix routing (single VPS for multi-project)

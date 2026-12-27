@@ -59,6 +59,7 @@ struct ChatView: View {
                 if let last { proxy.scrollTo(last, anchor: .bottom) }
             }
         }
+        .background(Theme.bg.ignoresSafeArea())
         .safeAreaInset(edge: .top) {
             VStack(spacing: 0) {
                 if pomodoro { tabs }
@@ -115,8 +116,8 @@ struct ChatView: View {
     private var heading: some View {
         TimelineView(.everyMinute) { _ in
             VStack(spacing: 0) {
-                Text(renamed ?? title).font(.headline).lineLimit(1)
-                if let status { Text(status).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
+                Text(renamed ?? title).font(.mimirHeading).foregroundStyle(Theme.text).lineLimit(1)
+                if let status { Text(status).font(.caption2).foregroundStyle(Theme.quiet).lineLimit(1) }
             }
             .accessibilityElement(children: .combine)
         }
@@ -183,13 +184,13 @@ struct ChatView: View {
         HStack(spacing: 0) {
             NavigationLink(value: RoomTarget(id: conversationId, title: title)) { tab("Oda") }
             tab("Sohbet", selected: true)
-                .foregroundStyle(.primary)
+                .foregroundStyle(Theme.text)
                 .accessibilityAddTraits(.isSelected)
             NavigationLink(value: RoomTarget(id: conversationId, title: title, plan: true)) { tab("Planlama") }
         }
         .buttonStyle(.plain)
-        .foregroundStyle(.secondary)
-        .background(.bar)
+        .foregroundStyle(Theme.quiet)
+        .background(Theme.bg)
     }
 
     private func tab(_ name: String, selected: Bool = false) -> some View {
@@ -197,7 +198,7 @@ struct ChatView: View {
             .font(.subheadline.weight(selected ? .semibold : .regular))
             .frame(maxWidth: .infinity, minHeight: 44)
             .contentShape(Rectangle())
-            .overlay(alignment: .bottom) { if selected { Rectangle().fill(.tint).frame(height: 2) } }
+            .overlay(alignment: .bottom) { if selected { Rectangle().fill(Theme.accent).frame(height: 2) } }
     }
 
     private func banner(_ text: String) -> some View {
@@ -209,9 +210,16 @@ struct ChatView: View {
                 startsEncrypting = offersEncryption
                 showsSecurity = true
             }
+            .font(.footnote.weight(.semibold))
+            .underline()
+            .buttonStyle(.plain)
         }
-        .padding()
-        .background(.bar)
+        .padding(12)
+        .foregroundStyle(Theme.warnText)
+        .background(Theme.warnBg, in: RoundedRectangle(cornerRadius: Theme.card))
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+        .background(Theme.bg)
     }
 
     private var composer: some View {
@@ -220,7 +228,7 @@ struct ChatView: View {
             if !direct {
                 Label(groupState, systemImage: groupLock)
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.quiet)
             }
             if editing != nil {
                 HStack {
@@ -229,7 +237,7 @@ struct ChatView: View {
                     Button("Vazgeç") { editing = nil; draft = "" }.font(.caption)
                 }
             }
-            HStack {
+            HStack(alignment: .bottom, spacing: 4) {
                 if editing == nil {
                     PhotosPicker(selection: $picked, matching: .images) {
                         Image(systemName: "photo").font(.title3).frame(width: 44, height: 44)
@@ -237,10 +245,10 @@ struct ChatView: View {
                     .accessibilityLabel("Fotoğraf gönder")
                 }
                 TextField("Mesaj", text: $draft, axis: .vertical)
-                    .textFieldStyle(.roundedBorder)
                     .lineLimit(1...4)
+                    .mimirField()
                 Button { submit() } label: {
-                    Image(systemName: "arrow.up.circle.fill").font(.title2)
+                    Image(systemName: "arrow.up.circle.fill").font(.title).frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("Gönder")
                 .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -248,7 +256,7 @@ struct ChatView: View {
         }
         .padding(.horizontal)
         .padding(.vertical, 8)
-        .background(.bar)
+        .background(Theme.bg)
     }
 
     @ViewBuilder
@@ -386,20 +394,20 @@ struct ChatView: View {
 }
 
 /// Kişinin yazmadığı satır: üyelik ve anahtar değişiklikleri.
-private struct NoticeLine: View {
+struct NoticeLine: View {
     let text: String
 
     var body: some View {
         Text(text)
             .font(.caption)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Theme.quiet)
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 6)
     }
 }
 
-private struct MessageBubble: View {
+struct MessageBubble: View {
     let message: Message
     let sender: String?
 
@@ -410,7 +418,7 @@ private struct MessageBubble: View {
                 if let sender {
                     Text(sender)
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.accent)
                         .padding(.leading, 12)
                 }
                 if let photo = message.photo {
@@ -420,16 +428,21 @@ private struct MessageBubble: View {
                         .italic(message.status == "unreadable")
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
-                        .background(message.mine ? Color.accentColor : Color(.secondarySystemBackground),
-                                    in: RoundedRectangle(cornerRadius: 16))
-                        .foregroundStyle(message.mine ? Color.white : Color.primary)
+                        .foregroundStyle(Theme.text)
+                        .background(message.mine ? Theme.mine : Theme.raised, in: shape)
                 }
                 Text(note)
-                    .font(.caption2)
-                    .foregroundStyle(message.status == "failed" ? Color.red : Color.secondary)
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(message.status == "failed" ? Theme.error : Theme.quiet)
             }
             if !message.mine { Spacer(minLength: 40) }
         }
+    }
+
+    /// Sahibine bakan köşe sivridir.
+    private var shape: UnevenRoundedRectangle {
+        UnevenRoundedRectangle(topLeadingRadius: Theme.card, bottomLeadingRadius: message.mine ? Theme.card : 4,
+                               bottomTrailingRadius: message.mine ? 4 : Theme.card, topTrailingRadius: Theme.card)
     }
 
     private var note: String {

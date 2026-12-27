@@ -1235,6 +1235,10 @@ impl GroupEngine {
         self.core.groups.is_encrypted(conversation_id)
     }
 
+    pub fn may_call(&self, conversation_id: String, user_id: String) -> bool {
+        self.core.groups.may_call(conversation_id, user_id)
+    }
+
     pub fn open(
         &self,
         sender_id: String,

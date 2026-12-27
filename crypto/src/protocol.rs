@@ -70,6 +70,12 @@ pub enum ItemKind {
     Avatar,
 }
 
+impl ItemKind {
+    fn is_call(self) -> bool {
+        matches!(self, Self::CallOffer | Self::CallAnswer | Self::CallIce)
+    }
+}
+
 /// Şifrelenecek içerik. `id` mesaj ya da arama kimliğidir ve zarfın içine yazılır.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct Item {
@@ -294,6 +300,8 @@ impl CryptoMachine {
         let is_text = matches!(item.kind, ItemKind::Message | ItemKind::Edit);
         if is_text {
             state.pin_direct(&conversation, &peer)?;
+        } else if item.kind.is_call() {
+            state.check_direct(&conversation, &peer)?;
         }
 
         let mut theirs = state.recipients(&peer);
@@ -372,9 +380,11 @@ impl CryptoMachine {
         if !matches {
             return Err(CryptoError::ContextMismatch);
         }
+        let other = if from_me { &payload.o } else { &payload.f };
         if matches!(payload.t, ItemKind::Message | ItemKind::Edit) {
-            let other = if from_me { &payload.o } else { &payload.f };
             state.pin_direct(&payload.c, other)?;
+        } else if payload.t.is_call() {
+            state.check_direct(&payload.c, other)?;
         }
         Ok(OpenedItem {
             kind: payload.t,
@@ -424,6 +434,14 @@ impl State {
             out.insert(curve.to_owned(), (envelope.kind, envelope.body));
         }
         Ok(())
+    }
+
+    /// Arama sohbeti sabitlemez ama sabitlenmişe uyar: sunucu birebir aramaya üçüncü birini sokamasın.
+    fn check_direct(&self, conversation: &str, peer: &str) -> Result<(), CryptoError> {
+        match self.direct.get(conversation) {
+            Some(known) if known != peer => Err(CryptoError::ContextMismatch),
+            _ => Ok(()),
+        }
     }
 
     fn pin_direct(&mut self, conversation: &str, peer: &str) -> Result<(), CryptoError> {

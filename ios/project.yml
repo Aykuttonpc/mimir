@@ -35,6 +35,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         # Yalnızca standart algoritmalar var, Fransa'da dağıtılmıyor: Apple belge istemiyor.
         ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen: { UIColorName: Zemin, UIImageName: KuyuBuyuk }
         # Arama, ekran kilitlenince de sürsün.
         UIBackgroundModes: [audio]
         NSMicrophoneUsageDescription: Aramada sesini karşındakilere iletmek için.
@@ -44,11 +45,11 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.aykutcincik.mimir
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Mimir
-        INFOPLIST_KEY_UILaunchScreen_Generation: YES
         # Yan durmaya yalnızca arama ekranı izin verir (Orientation.swift).
         INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
     dependencies:
       - framework: MimirCore.xcframework
         embed: false

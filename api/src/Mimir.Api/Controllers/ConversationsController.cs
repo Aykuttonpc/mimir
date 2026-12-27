@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Mimir.Api.Contracts;
@@ -214,6 +215,7 @@ public class ConversationsController : ControllerBase
 
     // POST /api/conversations — DM (idempotent) veya Group
     [HttpPost]
+    [EnableRateLimiting("conversation-create")]
     public async Task<IActionResult> Create([FromBody] CreateConversationRequest req, CancellationToken ct)
     {
         if (!Enum.TryParse<ConversationType>(req.Type, ignoreCase: true, out var type))
@@ -223,6 +225,7 @@ public class ConversationsController : ControllerBase
 
     // POST /api/conversations/encrypted — baştan şifreli grup; kimliği istemci seçer, yanıtı kaybolan istek yinelenebilir
     [HttpPost("encrypted")]
+    [EnableRateLimiting("conversation-create")]
     public async Task<IActionResult> CreateEncrypted([FromBody] CreateEncryptedGroupRequest req, CancellationToken ct)
     {
         if (req.Id == Guid.Empty) return BadRequest(new { error = "invalid_id" });

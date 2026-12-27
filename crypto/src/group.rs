@@ -547,6 +547,16 @@ impl GroupMachine {
         Ok(out)
     }
 
+    /// Bu kişiyle bu sohbette arama bağlantısı kurulabilir mi? Şifreli grupta aramadakileri sunucu
+    /// söyler, üyeliği ise doğrulanmış ağaç; düz sohbette bakılacak ağaç yoktur.
+    pub fn may_call(&self, conversation_id: String, user_id: String) -> bool {
+        if !self.is_encrypted(conversation_id.clone()) {
+            return true;
+        }
+        let user = normalize(&user_id);
+        self.members(conversation_id).is_ok_and(|all| all.iter().any(|l| l.user_id == user))
+    }
+
     /// Yazmadan önce gereken bakım. Rehber önce tazelenmiş olmalı. `member_users` sunucunun
     /// üye listesidir; grubun kendisinin tanımadığı kimse buradan eklenmez.
     /// `rejoining` yeniden eklenmek isteyen cihazların Curve25519 anahtarlarıdır.

@@ -27,6 +27,9 @@ concurrency:
   group: deploy-apk-prod
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
@@ -36,16 +39,16 @@ jobs:
         working-directory: android
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Setup JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
 
       # Aynı numarayla çıkan APK telefonlara güncelleme olarak görünmezdi.
       - name: Release version
@@ -117,34 +120,45 @@ jobs:
           mkdir -p ~/.ssh
           echo "$SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
-          ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts
+          echo "$VPS_HOST ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA6r1lcFJskWIz49w5nOpXHLML+FKlKhb1lvoutKfkO0" >> ~/.ssh/known_hosts
           echo "✅ SSH setup ok (key=$(wc -c < ~/.ssh/deploy_key) bytes, host=$VPS_HOST)"
 
       - name: Upload APK to VPS
+        env:
+          TARGET: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
+          SURUM: ${{ steps.ver.outputs.version }}
         run: |
-          VERSION=${{ steps.ver.outputs.version }}
+          VERSION="$SURUM"
           REMOTE_APK="/opt/mimir/apks/mimir-${VERSION}.apk"
-          ssh -i ~/.ssh/deploy_key ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} \
+          ssh -i ~/.ssh/deploy_key "$TARGET" \
             "sudo mkdir -p /opt/mimir/apks && sudo chown deploy:deploy /opt/mimir/apks"
           scp -i ~/.ssh/deploy_key app/build/outputs/apk/release/app-release.apk \
-            ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:"$REMOTE_APK"
+            "$TARGET:$REMOTE_APK"
           # Sabit bağlantı (aykutonpc.com/mimir/apk) hep son sürümü göstersin.
-          ssh -i ~/.ssh/deploy_key ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} \
+          ssh -i ~/.ssh/deploy_key "$TARGET" \
             "ln -sfn mimir-${VERSION}.apk /opt/mimir/apks/mimir.apk"
           echo "📤 Uploaded → $REMOTE_APK"
 
       - name: Update versions (eski sürümler kapanır)
+        env:
+          TARGET: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
+          SURUM: ${{ steps.ver.outputs.version }}
+          FORCE: ${{ inputs.force || 'true' }}
         run: |
-          VERSION=${{ steps.ver.outputs.version }}
-          ssh -i ~/.ssh/deploy_key ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} \
-            bash -s -- android "$VERSION" "${{ inputs.force || 'true' }}" \
+          VERSION="$SURUM"
+          ssh -i ~/.ssh/deploy_key "$TARGET" \
+            bash -s -- android "$VERSION" "$FORCE" \
             "https://aykutonpc.com/mimir/app/mimir-${VERSION}.apk" < ../api/scripts/app-version.sh
+          ssh -i ~/.ssh/deploy_key "$TARGET" bash -s -- android < ../api/scripts/eski-surum-sil.sh \
+            || echo "::warning::Eski sürümler silinemedi"
 
       - name: Healthcheck
+        env:
+          TARGET: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
         run: |
           for i in $(seq 1 12); do
             sleep 5
-            STATUS=$(ssh -i ~/.ssh/deploy_key ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} \
+            STATUS=$(ssh -i ~/.ssh/deploy_key "$TARGET" \
               "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:9001/health")
             echo "Attempt $i: /health → $STATUS"
             [ "$STATUS" = "200" ] && exit 0
@@ -153,16 +167,18 @@ jobs:
           exit 1
 
       - name: Upload APK as workflow artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: mimir-${{ steps.ver.outputs.version }}.apk
           path: android/app/build/outputs/apk/release/app-release.apk
           retention-days: 14
 
       - name: Summary
+        env:
+          SURUM: ${{ steps.ver.outputs.version }}
+          FORCE: ${{ inputs.force || 'true' }}
         run: |
-          VERSION=${{ steps.ver.outputs.version }}
-          FORCE="${{ inputs.force || 'true' }}"
+          VERSION="$SURUM"
           {
             echo "## ✅ APK Deploy Tamam"
             echo ""

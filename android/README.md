@@ -92,7 +92,7 @@ Dark:  #8FB4DC (frost blue)        + #E5C589 (warm amber)
 
 ## 📚 Architecture Decisions
 
-Documented in [`.claudeteam/DECISIONS.md`](.claudeteam/DECISIONS.md). Key mobile ADRs:
+Documented in [`docs/adr`](../docs/adr). Key mobile ADRs:
 
 - **ADR-007** Path-prefix routing (`https://aykutonpc.com/mimir/`)
 - **ADR-008** Separate backend + mobile repos

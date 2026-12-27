@@ -13,7 +13,7 @@ struct SecurityView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            MimirList {
                 ErrorText(message: error)
                 if let view {
                     Section {

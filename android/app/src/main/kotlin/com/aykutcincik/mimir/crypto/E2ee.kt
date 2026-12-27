@@ -233,6 +233,10 @@ object E2ee {
         save(item)
     }
 
+    /** Şifreli grupta aramaya yalnızca grubun doğrulanmış üyeleri bağlanır; listeyi sunucu belirleyemez. */
+    suspend fun mayCall(conversationId: String, userId: String): Boolean =
+        locked { it.engine.mayCall(conversationId, userId) }
+
     /** Arama sinyali: kaydedilmez, yalnızca çözülür. Açılamazsa `null`. */
     suspend fun openCall(senderId: String, content: String): OpenedItem? {
         if (!isSealed(content)) return null

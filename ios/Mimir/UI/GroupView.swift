@@ -25,7 +25,7 @@ struct GroupView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            MimirList {
                 ErrorText(message: error)
                 if manages {
                     Section("Grubun adı") {
@@ -69,6 +69,7 @@ struct GroupView: View {
         Section {
             if members.count > 1 {
                 Button("Gruptan çık", role: .destructive) { asksLeave = true }
+                    .foregroundStyle(Theme.error)
                     .confirmationDialog(role == "Owner"
                                         ? "Sahiplik bir yöneticiye, yoksa en eski üyeye geçer. Grubun mesajları cihazlarından silinir."
                                         : "Grubun mesajları cihazlarından silinir.",
@@ -78,6 +79,7 @@ struct GroupView: View {
             }
             if role == "Owner" {
                 Button("Grubu sil", role: .destructive) { asksDelete = true }
+                    .foregroundStyle(Theme.error)
                     .confirmationDialog("“\(group?.name ?? title)” ve bütün mesajları herkes için silinir. Geri alınamaz.",
                                         isPresented: $asksDelete, titleVisibility: .visible) {
                         Button("Herkes için sil", role: .destructive) { perform("deleteGroup", closes: true) }
@@ -92,7 +94,7 @@ struct GroupView: View {
             Text(member.userId == session.me?.id ? "\(member.username) (sen)" : member.username)
             Spacer()
             if member.role != "Member" {
-                Text(member.role == "Owner" ? "Sahibi" : "Yönetici").font(.caption).foregroundStyle(.secondary)
+                Text(member.role == "Owner" ? "Sahibi" : "Yönetici").font(.caption).foregroundStyle(Theme.quiet)
             }
         }
         .swipeActions {

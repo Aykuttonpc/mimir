@@ -47,50 +47,62 @@ public class PomodoroController(
     }
 
     [HttpPost("{id:guid}/seat")]
+    [EnableRateLimiting("room-write")]
     public Task<IActionResult> Join(Guid id, CancellationToken ct) => AsMember(id, () => rooms.JoinAsync(id, Me, ct), ct);
 
     [HttpDelete("{id:guid}/seat")]
+    [EnableRateLimiting("room-write")]
     public Task<IActionResult> Leave(Guid id, CancellationToken ct) => AsMember(id, () => rooms.LeaveAsync(id, Me, ct), ct);
 
     [HttpPut("{id:guid}/goal")]
+    [EnableRateLimiting("room-write")]
     public Task<IActionResult> Goal(Guid id, [FromBody] PomodoroGoalRequest req, CancellationToken ct) =>
         AsMember(id, () => rooms.GoalAsync(id, Me, req, ct), ct);
 
     [HttpPut("{id:guid}/goal/result")]
+    [EnableRateLimiting("room-write")]
     public Task<IActionResult> GoalResult(Guid id, [FromBody] PomodoroGoalResultRequest req, CancellationToken ct) =>
         AsMember(id, () => rooms.GoalResultAsync(id, Me, req.Done, ct), ct);
 
     // ───── Kişinin kendi listesi: yalnızca Me'nin kayıtlarına dokunur ─────
 
     [HttpPut("{id:guid}/lesson")]
+    [EnableRateLimiting("room-write")]
     public Task<IActionResult> PickLesson(Guid id, [FromBody] PomodoroPickLessonRequest req, CancellationToken ct) =>
         AsMember(id, () => rooms.PickLessonAsync(id, Me, req.LessonId, ct), ct);
 
     [HttpPost("{id:guid}/lessons")]
+    [EnableRateLimiting("room-write")]
     public Task<IActionResult> AddLesson(Guid id, [FromBody] PomodoroLessonRequest req, CancellationToken ct) =>
         AsMember(id, () => rooms.ListAsync(id, Me, (list, _) => list.AddLessonAsync(Me, req.Name, ct), ct), ct);
 
     [HttpPut("{id:guid}/lessons/{lessonId:guid}")]
+    [EnableRateLimiting("room-write")]
     public Task<IActionResult> RenameLesson(Guid id, Guid lessonId, [FromBody] PomodoroLessonRequest req, CancellationToken ct) =>
         AsMember(id, () => rooms.ListAsync(id, Me, (list, _) => list.RenameLessonAsync(Me, lessonId, req.Name, ct), ct), ct);
 
     [HttpDelete("{id:guid}/lessons/{lessonId:guid}")]
+    [EnableRateLimiting("room-write")]
     public Task<IActionResult> DeleteLesson(Guid id, Guid lessonId, CancellationToken ct) =>
         AsMember(id, () => rooms.ListAsync(id, Me, (list, _) => list.DeleteLessonAsync(Me, lessonId, ct), ct), ct);
 
     [HttpPost("{id:guid}/tasks")]
+    [EnableRateLimiting("room-write")]
     public Task<IActionResult> AddTask(Guid id, [FromBody] PomodoroTaskRequest req, CancellationToken ct) =>
         AsMember(id, () => rooms.ListAsync(id, Me, (list, _) => list.AddTaskAsync(Me, req.Text, req.LessonId, ct), ct), ct);
 
     [HttpPut("{id:guid}/tasks/{taskId:guid}")]
+    [EnableRateLimiting("room-write")]
     public Task<IActionResult> TickTask(Guid id, Guid taskId, [FromBody] PomodoroTaskDoneRequest req, CancellationToken ct) =>
         AsMember(id, () => rooms.ListAsync(id, Me, (list, now) => list.TickAsync(Me, taskId, req.Done, now, ct), ct), ct);
 
     [HttpDelete("{id:guid}/tasks/{taskId:guid}")]
+    [EnableRateLimiting("room-write")]
     public Task<IActionResult> DeleteTask(Guid id, Guid taskId, CancellationToken ct) =>
         AsMember(id, () => rooms.ListAsync(id, Me, (list, _) => list.DeleteTaskAsync(Me, taskId, ct), ct), ct);
 
     [HttpPost("{id:guid}/tasks/clear")]
+    [EnableRateLimiting("room-write")]
     public Task<IActionResult> ClearTasks(Guid id, [FromBody] PomodoroClearTasksRequest req, CancellationToken ct) =>
         AsMember(id, () => rooms.ListAsync(id, Me, (list, _) => list.ClearDoneAsync(Me, req.LessonId, ct), ct), ct);
 
@@ -101,18 +113,22 @@ public class PomodoroController(
         await IsRoomMember(id, ct) ? Ok(await board.ReadAsync(id, Me, ct)) : NotFound();
 
     [HttpPost("{id:guid}/cards")]
+    [EnableRateLimiting("room-write")]
     public Task<IActionResult> AddCard(Guid id, [FromBody] PomodoroCardRequest req, CancellationToken ct) =>
         OnBoard(id, async (b, now) => (await b.AddAsync(id, Me, req, now, ct)).Error, ct);
 
     [HttpPut("{id:guid}/cards/{cardId:guid}")]
+    [EnableRateLimiting("room-write")]
     public Task<IActionResult> EditCard(Guid id, Guid cardId, [FromBody] PomodoroCardRequest req, CancellationToken ct) =>
         OnBoard(id, (b, now) => b.EditAsync(id, Me, cardId, req, now, ct), ct);
 
     [HttpPut("{id:guid}/cards/{cardId:guid}/state")]
+    [EnableRateLimiting("room-write")]
     public Task<IActionResult> MoveCard(Guid id, Guid cardId, [FromBody] PomodoroCardMoveRequest req, CancellationToken ct) =>
         OnBoard(id, (b, now) => b.MoveAsync(id, Me, cardId, req.State, now, ct), ct);
 
     [HttpDelete("{id:guid}/cards/{cardId:guid}")]
+    [EnableRateLimiting("room-write")]
     public Task<IActionResult> DeleteCard(Guid id, Guid cardId, CancellationToken ct) =>
         OnBoard(id, (b, _) => b.DeleteAsync(id, Me, cardId, ct), ct);
 
@@ -142,6 +158,7 @@ public class PomodoroController(
 
     // Kişinin kendi günlük çalışma hedefi; 0 hedefi kaldırır.
     [HttpPut("{id:guid}/daily-goal")]
+    [EnableRateLimiting("room-write")]
     public async Task<IActionResult> DailyGoal(Guid id, [FromBody] PomodoroDailyGoalRequest req, CancellationToken ct) =>
         req.Minutes is > 0 and < LevelRules.MinGoal
             ? BadRequest(new { error = "invalid_goal" })
@@ -149,6 +166,7 @@ public class PomodoroController(
 
     // Boş duran sayacı odadaki herkes başlatabilir; oda yöneticiyi beklemesin.
     [HttpPost("{id:guid}/start")]
+    [EnableRateLimiting("room-write")]
     public async Task<IActionResult> Start(Guid id, CancellationToken ct)
     {
         var idle = await db.PomodoroRooms.AnyAsync(r => r.ConversationId == id && r.Phase == PomodoroPhase.Idle, ct);
@@ -159,19 +177,24 @@ public class PomodoroController(
     }
 
     [HttpPost("{id:guid}/pause")]
+    [EnableRateLimiting("room-write")]
     public Task<IActionResult> Pause(Guid id, CancellationToken ct) => AsManager(id, () => rooms.PauseAsync(id, ct), ct);
 
     [HttpPost("{id:guid}/skip")]
+    [EnableRateLimiting("room-write")]
     public Task<IActionResult> Skip(Guid id, CancellationToken ct) => AsManager(id, () => rooms.SkipAsync(id, ct), ct);
 
     [HttpPost("{id:guid}/stop")]
+    [EnableRateLimiting("room-write")]
     public Task<IActionResult> Stop(Guid id, CancellationToken ct) => AsManager(id, () => rooms.StopAsync(id, ct), ct);
 
     [HttpPut("{id:guid}/settings")]
+    [EnableRateLimiting("room-write")]
     public Task<IActionResult> Settings(Guid id, [FromBody] PomodoroSettingsRequest req, CancellationToken ct) =>
         AsManager(id, () => rooms.SettingsAsync(id, req, ct), ct);
 
     [HttpPut("{id:guid}/plan")]
+    [EnableRateLimiting("room-write")]
     public async Task<IActionResult> Plan(Guid id, [FromBody] PomodoroPlanRequest req, CancellationToken ct)
     {
         var now = DateTimeOffset.UtcNow;
@@ -181,14 +204,17 @@ public class PomodoroController(
     }
 
     [HttpDelete("{id:guid}/plan")]
+    [EnableRateLimiting("room-write")]
     public Task<IActionResult> CancelPlan(Guid id, CancellationToken ct) => AsManager(id, () => rooms.PlanAsync(id, Me, null, ct), ct);
 
     [HttpPut("{id:guid}/plan/vote")]
+    [EnableRateLimiting("room-write")]
     public Task<IActionResult> Vote(Guid id, [FromBody] PomodoroVoteRequest req, CancellationToken ct) =>
         AsMember(id, () => rooms.VoteAsync(id, Me, req.Joining, ct), ct);
 
     // Sayacı kimlerin yöneteceğini yalnızca grup yöneticisi seçer.
     [HttpPut("{id:guid}/managers/{userId:guid}")]
+    [EnableRateLimiting("room-write")]
     public async Task<IActionResult> Manager(Guid id, Guid userId, [FromBody] PomodoroManagerRequest req, CancellationToken ct)
     {
         if (await convs.GetActiveMemberAsync(id, Me, ct) is not { } me) return NotFound();

@@ -92,18 +92,18 @@ struct PhotoBubble: View {
             if image != nil { opened = true } else if problem != nil, !gone { problem = nil; attempt += 1 }
         } label: {
             ZStack {
-                Color(.secondarySystemBackground)
+                Theme.raised
                 if let image {
                     Image(uiImage: image).resizable().scaledToFill()
                 } else if let problem {
-                    Text(problem).font(.footnote).foregroundStyle(Color.secondary).multilineTextAlignment(.center).padding(8)
+                    Text(problem).font(.footnote).foregroundStyle(Theme.quiet).multilineTextAlignment(.center).padding(8)
                 } else {
                     ProgressView()
                 }
             }
             .frame(width: size.width, height: size.height)
-            .clipShape(RoundedRectangle(cornerRadius: 16))
-            .contentShape(RoundedRectangle(cornerRadius: 16))
+            .clipShape(RoundedRectangle(cornerRadius: Theme.card))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.card))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -191,7 +191,7 @@ struct PhotoDraft: View {
                         .scaledToFit()
                         .clipShape(RoundedRectangle(cornerRadius: 14))
                         .accessibilityLabel("Göndereceğin fotoğraf")
-                    Text(title).font(.footnote).foregroundStyle(.secondary)
+                    Text(title).font(.footnote).foregroundStyle(Theme.quiet)
                 } else if problem == nil {
                     ProgressView("Fotoğraf hazırlanıyor…")
                 }
@@ -199,6 +199,7 @@ struct PhotoDraft: View {
             }
             .padding()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.bg.ignoresSafeArea())
             .navigationTitle("Fotoğraf gönder")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Mimir.Api.Contracts;
@@ -198,6 +199,7 @@ public class MessagesController : ControllerBase
 
     // POST /api/messages/{conversationId}
     [HttpPost("{conversationId:guid}")]
+    [EnableRateLimiting("message-send")]
     public async Task<IActionResult> Send(
         Guid conversationId,
         [FromBody] SendMessageRequest req,
@@ -260,6 +262,7 @@ public class MessagesController : ControllerBase
 
     // PATCH /api/messages/{id}
     [HttpPatch("{id:guid}")]
+    [EnableRateLimiting("message-send")]
     public async Task<IActionResult> Edit(Guid id, [FromBody] EditMessageRequest req, CancellationToken ct)
     {
         var me = CurrentUserId;
@@ -270,6 +273,8 @@ public class MessagesController : ControllerBase
         {
             if (msg.DeletedAt is not null) return NotFound();
             if (msg.SenderId != me) return Forbid();
+            // Gruptan çıkarılan, henüz teslim edilmemiş mesajıyla gruba yeni söz sokamaz.
+            if (await _conversations.GetActiveMemberAsync(msg.ConversationId, me, ct) is null) return Forbid();
         }
         else
         {
@@ -302,6 +307,7 @@ public class MessagesController : ControllerBase
 
     // DELETE /api/messages/{id}?conversationId=... — silme, bekleyen cihazlara da iletilir
     [HttpDelete("{id:guid}")]
+    [EnableRateLimiting("message-send")]
     public async Task<IActionResult> Delete(Guid id, [FromQuery] Guid? conversationId, CancellationToken ct)
     {
         var me = CurrentUserId;

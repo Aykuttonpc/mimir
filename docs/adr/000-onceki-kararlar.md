@@ -1,38 +1,6 @@
-# Decisions Log (ADR-Style)
+# Önceki kararlar (ADR-002 – ADR-023)
 
-> Her önemli teknik/ürün kararı buraya yazılır.
-> Format: tarih ↑ olacak şekilde, en yeni en üstte.
-> "Önemli" tanımı: 2 hafta sonra "neden böyle yaptık?" sorusunu doğurabilecek her şey.
-
----
-
-## Şablon
-
-```
-### ADR-NNN — [Karar başlığı]
-
-- **Tarih:** YYYY-MM-DD
-- **Durum:** Önerildi / Kabul edildi / Geri çekildi / Yerine geçen ADR-XXX
-- **Karar verenler:** [Roller / kişiler]
-
-**Bağlam:**
-[Neden karar gerekiyordu? Hangi problem?]
-
-**Değerlendirilen Seçenekler:**
-1. [Seçenek A] — [artısı/eksisi]
-2. [Seçenek B] — [artısı/eksisi]
-
-**Karar:**
-[Hangisi seçildi]
-
-**Rationale:**
-[Neden bu seçildi]
-
-**Sonuçlar / Trade-off'lar:**
-[Bu kararın yan etkileri, kabul ettiğimiz dezavantajlar]
-```
-
----
+Mobil ve sunucu ayrı depolardayken tutulan kayıtlar; en yenisi üstte.
 
 ## ADR-023 — Release İmzalama Ayrıştırıldı (public debug key → repo-dışı release keystore)
 
@@ -574,7 +542,6 @@ Seçenek 3 — SMS verify iptal, Phone alanı opsiyonel.
 - DB user + name: `instaclone` → `mimir`
 - JWT: `instaclone-api` / `instaclone-mobile` → `mimir-api` / `mimir-mobile`
 - Mobile repo (Sprint #3): `instaclone-mobile` → `mimir-mobile`
-- 7 `.claudeteam/` dökümanında string referansları güncellendi
 
 **Maliyet:**
 ~30 dk. Yatırım küçükken (sadece deployment iskelet + boş DB) yapıldığı için ucuz. Erteleme ileride 10x pahalanırdı.
@@ -789,25 +756,3 @@ Kullanıcının vizyonu net: kapalı, kişisel network + admin onay + kişisel m
 - (−) Operasyonel sorumluluk (uptime, backup, security patch — DevOps/SRE'ye düşer)
 - (−) Bug surface ↑ (Firebase battle-tested → kendi kod yeni)
 - ⚠️ Sprint #2-3 boyunca Firebase'le **paralel çalışma yok** — branch ayrı, eski kod silinene kadar dokunma
-
----
-
-## ADR-001 — Enterprise Takım Context'i Bu Projede Aktive Edildi
-
-- **Tarih:** 2026-05-08
-- **Durum:** Kabul edildi
-- **Karar verenler:** Kullanıcı, PO
-
-**Bağlam:**
-Global enterprise takım promptu (`~/.claude_enterprise_team.md`) zaten yüklüydü. Bu projede ek olarak `.claudeteam/` context dizini açıldı → karar geçmişi, mimari, sprint disiplini bu repo'da yaşar.
-
-Tetikleyen vizyon: Firebase'den self-host VPS'e geçiş + admin-onaylı kapalı sosyal ağ + güvenli kişisel mesajlaşma. Çok-epic'li bir iş, scope ve kararlar kayıt altında olmalı.
-
-**Karar:**
-`/enterpriseteam` slash command ile `~/.claude/team-template/` üzerinden bootstrap yapıldı.
-
-**Sonraki adımlar:**
-- T-001: İlk takım toplantısı (scope + kritik kararlar)
-- T-002: PROJECT_CONTEXT.md ve ARCHITECTURE.md gerçek içerikle doldurulacak
-- T-003: Mevcut stack TECH_RADAR.md'ye haritalanacak
-- T-004: ADR-002 (Firebase exit kararı)
