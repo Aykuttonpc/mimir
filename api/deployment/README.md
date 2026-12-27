@@ -60,7 +60,4 @@ docker exec mimir-redis redis-cli -a "$REDIS_PASSWORD" ping
 
 ## Bağlantılı Dökümanlar
 
-- VPS rehberi: `D:\AYKUTONPC-VPS-REHBERI.md`
-- Mimari: `.claudeteam/ARCHITECTURE.md`
-- Kararlar: `.claudeteam/DECISIONS.md` (ADR-006, 007, 008)
-- Sprint: `.claudeteam/SPRINT_BOARD.md` (T-006, T-008, T-015)
+- Kararlar: [`docs/adr`](../../docs/adr)
