@@ -788,3 +788,68 @@ fn elli_uye_olcumu() {
         println!("diskteki durum {} B", d[1].disk.values().map(|v| v.len()).sum::<usize>());
     }
 }
+
+/// Bütün istemcilerin okuması gereken, dosyada duran örnekler: bir cihazın saklanmış durumu ve
+/// ona sırayla gelen zarflarla commit.
+const VECTOR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vektorler/grup-1.json");
+
+#[test]
+fn kayitli_grup_ornekleri_acilir() {
+    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(VECTOR).unwrap()).unwrap();
+    let text = |v: &serde_json::Value| v.as_str().unwrap().to_owned();
+    let machine = CryptoMachine::restore(text(&v["cihaz"]), KEY.to_vec()).unwrap();
+    let parts = v["grup"].as_object().unwrap().iter();
+    let parts = parts.map(|(name, value)| StatePart { name: name.clone(), value: Some(text(value)) }).collect();
+    let groups = GroupMachine::restore(machine, parts, KEY.to_vec()).unwrap();
+    assert!(groups.is_encrypted(GRUP.into()));
+    for step in v["adimlar"].as_array().unwrap() {
+        if let Some(epoch) = step["donem"].as_u64() {
+            let change = groups.apply_commit(GRUP.into(), 1, epoch, text(&step["commit"])).unwrap().unwrap();
+            assert_eq!(change.removed.len(), 1);
+            continue;
+        }
+        let wire = text(&step["zarf"]);
+        assert!(wire.starts_with("mimir-e2ee:g1:1:"));
+        let opened = groups.open(user(0), GRUP.into(), text(&step["id"]), wire).unwrap();
+        assert_eq!((format!("{:?}", opened.kind), opened.body), (text(&step["tur"]), text(&step["metin"])));
+    }
+}
+
+/// Örnekleri yeniden üretir. Tel biçimi bilerek değişmedikçe çalıştırılmaz: eskisi açılmaya devam etmelidir.
+#[test]
+#[ignore = "örnek dosyasını yeniden yazar"]
+fn grup_ornegi_yaz() {
+    let mut devs = group(3);
+    let state = devs[1].m.export_state(KEY.to_vec()).unwrap();
+    let disk = devs[1].disk.clone();
+    let note = mimir_crypto::PhotoNote {
+        id: "aaaaaaaa-0000-0000-0000-00000000000f".into(),
+        key: vec![3; 32],
+        digest: vec![4; 32],
+        size: 1000,
+        width: 640,
+        height: 480,
+    };
+    let photo = mimir_crypto::photo_body(note.clone()).unwrap();
+    assert_eq!(mimir_crypto::body_kind(photo.clone()), mimir_crypto::BodyKind::Photo { note });
+    let mut steps = Vec::new();
+    for (n, kind, body) in [
+        (1, ItemKind::Message, "merhaba 👋 ğüşıöç"),
+        (1, ItemKind::Edit, "düzeltildi"),
+        (2, ItemKind::Message, photo.as_str()),
+    ] {
+        let id = format!("eeeeeeee-0000-0000-0000-{n:012}");
+        let wire = devs[0].g.seal(Item { kind, ..item(&id, body) }).unwrap();
+        steps.push(serde_json::json!({ "id": id, "tur": format!("{kind:?}"), "zarf": wire, "metin": body }));
+    }
+    let gone = devs[2].id();
+    let out = devs[0].change(vec![], vec![gone], &[]);
+    steps.push(serde_json::json!({ "donem": out.epoch, "commit": out.commit }));
+    devs[0].accept(&out);
+    let id = "eeeeeeee-0000-0000-0000-000000000003";
+    let wire = devs[0].seal(id, "sonraki dönem").unwrap();
+    steps.push(serde_json::json!({ "id": id, "tur": "Message", "zarf": wire, "metin": "sonraki dönem" }));
+    let all = serde_json::json!({ "cihaz": state, "grup": disk, "adimlar": steps });
+    std::fs::create_dir_all(std::path::Path::new(VECTOR).parent().unwrap()).unwrap();
+    std::fs::write(VECTOR, serde_json::to_string_pretty(&all).unwrap() + "\n").unwrap();
+}
