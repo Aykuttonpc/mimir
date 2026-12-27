@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(target_os = "linux")]
+mod chime;
 mod storage;
 
 use std::sync::atomic::AtomicBool;
@@ -105,6 +107,25 @@ fn open_store(app: &AppHandle) -> Result<Open, String> {
     })
 }
 
+/// `false`: bu sistemde sesi pencere kendisi çalar.
+#[tauri::command]
+async fn chime(focus: bool) -> bool {
+    #[cfg(target_os = "linux")]
+    return match tauri::async_runtime::spawn_blocking(move || chime::play(focus)).await {
+        Ok(Ok(())) => true,
+        Ok(Err(e)) => {
+            eprintln!("{e}");
+            false
+        }
+        Err(_) => false,
+    };
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = focus;
+        false
+    }
+}
+
 fn on_update(app: &AppHandle, update: Update) {
     let received = matches!(update, Update::Changed { received, .. } if received > 0);
     let focused = app
@@ -128,7 +149,10 @@ fn on_update(app: &AppHandle, update: Update) {
         } else {
             text.clone()
         };
-        let _ = app.notification().builder().title(title).body(body).show();
+        // Pencere öndeyken sayaç ve ses zaten haber verir; masaüstü bildirimi ekranı kapatmasın.
+        if !focused {
+            let _ = app.notification().builder().title(title).body(body).show();
+        }
     }
     let _ = app.emit("update", update);
 }
@@ -158,7 +182,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            call, voice, frame, fullscreen, reset, download
+            call, voice, frame, fullscreen, reset, download, chime
         ])
         .build(tauri::generate_context!())
         .expect("pencere açılamadı")

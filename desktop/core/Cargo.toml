@@ -12,9 +12,13 @@ ureq = { version = "3", features = ["json"] }
 tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
 rusqlite = { version = "0.37", features = ["bundled"] }
 chacha20poly1305 = "0.10"
+base64 = "0.22"
 getrandom = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
 time = { version = "0.3", features = ["parsing", "formatting"] }
 uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+proptest = { version = "1", default-features = false, features = ["std"] }

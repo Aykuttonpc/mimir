@@ -2,6 +2,9 @@ package com.aykutcincik.mimir.ui
 
 import android.content.Intent
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,13 +50,13 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.aykutcincik.mimir.Apis
+import com.aykutcincik.mimir.Avatars
 import com.aykutcincik.mimir.data.ApiResult
 import com.aykutcincik.mimir.data.MeDto
 import com.aykutcincik.mimir.data.UpdatePrivacyRequest
 import androidx.compose.material3.Switch
 import com.aykutcincik.mimir.ui.components.MimirAvatar
 import com.aykutcincik.mimir.ui.components.MimirCard
-import com.aykutcincik.mimir.ui.components.MimirGradientPanel
 import com.aykutcincik.mimir.ui.components.MimirSecondaryButton
 import com.aykutcincik.mimir.ui.components.MimirTopBar
 import com.aykutcincik.mimir.ui.theme.ThemeMode
@@ -100,7 +103,7 @@ fun ProfileTab(
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             if (loading) {
@@ -117,34 +120,37 @@ fun ProfileTab(
 
             Spacer(Modifier.height(4.dp))
 
-            // Profile header — gradient
-            MimirGradientPanel(modifier = Modifier.fillMaxWidth()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    MimirAvatar(username = u.username, size = 72.dp, ring = true, online = true)
-                    Spacer(Modifier.size(16.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "@${u.username}",
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = Color.White,
-                        )
-                        Text(
-                            text = u.email,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.85f),
-                        )
-                        if (u.isAdmin) {
-                            Spacer(Modifier.height(6.dp))
-                            Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.tertiary) {
-                                Text(
-                                    text = "ADMIN",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onTertiary,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                )
+            MimirCard {
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        MimirAvatar(username = u.username, size = 72.dp, ring = true, online = true)
+                        Spacer(Modifier.size(16.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "@${u.username}",
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = u.email,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (u.isAdmin) {
+                                Spacer(Modifier.height(6.dp))
+                                Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.secondary) {
+                                    Text(
+                                        text = "ADMIN",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSecondary,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                    )
+                                }
                             }
                         }
                     }
+                    Spacer(Modifier.height(12.dp))
+                    AvatarButtons(u.username)
                 }
             }
 
@@ -195,7 +201,7 @@ fun ProfileTab(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(12.dp))
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.medium,
@@ -203,8 +209,8 @@ fun ProfileTab(
                     ) {
                         Text(
                             text = u.friendKey ?: "(henüz üretilmedi)",
-                            style = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Monospace),
-                            color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace),
+                            color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                         )
                     }
@@ -267,7 +273,7 @@ fun ProfileTab(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ThemeChip("Sistem", Icons.Filled.AutoAwesome, themeMode == ThemeMode.System) {
                             scope.launch { themePref.set(ThemeMode.System) }
@@ -301,7 +307,7 @@ fun ProfileTab(
                 }
             }
 
-            Spacer(Modifier.height(40.dp))
+            Spacer(Modifier.height(48.dp))
         }
     }
 }
@@ -344,6 +350,43 @@ private fun ActionRow(
             Spacer(Modifier.size(14.dp))
             Text(label, style = MaterialTheme.typography.bodyLarge, color = tint)
         }
+    }
+}
+
+@Composable
+private fun AvatarButtons(username: String) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    fun save(work: suspend () -> String?) {
+        busy = true
+        scope.launch {
+            work()?.let { Toast.makeText(ctx, it, Toast.LENGTH_LONG).show() }
+            busy = false
+        }
+    }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) save { Avatars.set(ctx, uri) }
+    }
+    val has = username in Avatars.photos
+    Column {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MimirSecondaryButton(
+                text = if (has) "Fotoğrafı değiştir" else "Fotoğraf seç",
+                modifier = Modifier.weight(1f),
+                enabled = !busy,
+                onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            )
+            if (has) {
+                MimirSecondaryButton(text = "Kaldır", enabled = !busy, onClick = { save { Avatars.remove() } })
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "Fotoğrafını yalnızca arkadaşların görür. Mesajların gibi cihazında şifrelenir, sunucu açamaz.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

@@ -23,16 +23,17 @@ WORKDIR /app
 # wget — healthcheck için
 RUN apk add --no-cache wget
 
-# Non-root user + DataProtection-Keys dizini (volume mount altında permission denied'i önler)
+# Non-root user + DataProtection-Keys ve fotoğraf dizinleri (volume mount altında permission denied'i önler)
 RUN addgroup -S mimir && adduser -S mimir -G mimir \
-    && mkdir -p /home/mimir/.aspnet/DataProtection-Keys \
-    && chown -R mimir:mimir /home/mimir/.aspnet
+    && mkdir -p /home/mimir/.aspnet/DataProtection-Keys /home/mimir/photos \
+    && chown -R mimir:mimir /home/mimir/.aspnet /home/mimir/photos
 USER mimir
 
 COPY --from=build --chown=mimir:mimir /app/publish .
 
 ENV ASPNETCORE_URLS=http://+:8080 \
     DOTNET_RUNNING_IN_CONTAINER=true \
+    Photos__Directory=/home/mimir/photos \
     DOTNET_NOLOGO=true \
     DOTNET_CLI_TELEMETRY_OPTOUT=true
 

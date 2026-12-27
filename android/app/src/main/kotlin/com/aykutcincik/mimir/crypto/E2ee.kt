@@ -8,6 +8,10 @@ import com.aykutcincik.mimir.crypto.ffi.ClaimedKey
 import com.aykutcincik.mimir.crypto.ffi.CryptoException
 import com.aykutcincik.mimir.crypto.ffi.CryptoMachine
 import com.aykutcincik.mimir.crypto.ffi.DirectoryDevice
+import com.aykutcincik.mimir.crypto.ffi.FlowException
+import com.aykutcincik.mimir.crypto.ffi.GroupEngine
+import com.aykutcincik.mimir.crypto.ffi.GroupException
+import com.aykutcincik.mimir.crypto.ffi.GroupMachine
 import com.aykutcincik.mimir.crypto.ffi.Item
 import com.aykutcincik.mimir.crypto.ffi.ItemKind
 import com.aykutcincik.mimir.crypto.ffi.OpenedItem
@@ -20,6 +24,7 @@ import com.aykutcincik.mimir.data.KeysApi
 import com.aykutcincik.mimir.data.OneTimeKeyDto
 import com.aykutcincik.mimir.data.RegisterCryptoDeviceRequest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
@@ -30,15 +35,22 @@ import kotlinx.coroutines.withContext
 open class E2eeException(message: String) : Exception(message)
 
 /** Karşı tarafın cihazı kullanıcı onayı bekliyor. */
-class NeedsApprovalException : E2eeException("Güvenlik kodu değişti. Devam etmek için kişinin cihazlarını onayla.")
+class NeedsApprovalException(
+    message: String = "Güvenlik kodu değişti. Devam etmek için kişinin cihazlarını onayla.",
+) : E2eeException(message)
 
 /** Geçici engel: sunucuya ulaşılamadı. İş sonra yeniden denenir. */
-class E2eeNetworkException : E2eeException("Şifreleme anahtarları alınamadı. Bağlantını kontrol edip tekrar dene.")
+class E2eeNetworkException(
+    message: String = "Şifreleme anahtarları alınamadı. Bağlantını kontrol edip tekrar dene.",
+) : E2eeException(message)
 
 /** Uçtan uca şifreleme oturumu (ADR-024). Cihaz güveni ve zarf kuralları `crypto/` çekirdeğindedir. */
 object E2ee {
     const val UNREADABLE = "🔒 Bu mesaj bu cihazda açılamıyor"
     const val PREVIEW = "🔒 Şifreli mesaj"
+
+    /** Mühürlü fotoğraf anahtarının sohbet yerine taşıdığı ad. */
+    internal const val AVATAR_CONTEXT = "avatar"
 
     private const val TAG = "MimirE2ee"
     private const val PREFS = "e2ee"
@@ -50,8 +62,17 @@ object E2ee {
         val accessToken: String,
         val store: SecureStore,
         val machine: CryptoMachine,
-        val api: KeysApi,
-    )
+        val groups: GroupMachine,
+    ) {
+        val api: KeysApi = Apis.keys(accessToken)
+        private val link = GroupLink(userId, store, accessToken) { id, force -> refreshForGroup(id, force) }
+        val engine = GroupEngine(machine, groups, store.pickleKey, link)
+
+        fun closeApis() {
+            api.close()
+            link.close()
+        }
+    }
 
     /** Güvenlik ekranı satırı. */
     data class Device(
@@ -60,6 +81,8 @@ object E2ee {
         val label: String,
         val trusted: Boolean,
         val thisDevice: Boolean,
+        /** Kendi öbür cihazımla ortak kod; iki ekranda aynıysa araya giren yoktur. */
+        val code: String? = null,
     )
 
     data class Security(val trust: PeerTrust, val safetyNumber: String?, val devices: List<Device>)
@@ -98,22 +121,28 @@ object E2ee {
         }
 
     /** Bu cihazdaki kimliği ve mesajları siler, yenisini kurar. Yalnızca kullanıcı isteyince çağrılır. */
-    suspend fun reset(context: Context, accessToken: String, userId: String): Boolean = withContext(Dispatchers.IO) {
+    suspend fun reset(context: Context, accessToken: String, userId: String): Boolean {
+        erase(context, userId)
+        return sync(context, accessToken, userId)
+    }
+
+    /** [reset]'in yalnızca silen yarısı; kaldırılan cihazın oturumu kalmadığı için yenisi kurulamaz. */
+    suspend fun erase(context: Context, userId: String) = withContext(Dispatchers.IO) {
         mutex.withLock {
-            session?.let { it.api.close(); it.store.close() }
+            session?.let { it.closeApis(); it.store.close() }
             session = null
             Apis.deviceId = null
             prefs(context).edit().remove(deviceIdKey(userId)).remove(rotatedKey(userId)).commit()
             SecureStore.wipe(context.applicationContext, userId)
             _broken.value = false
+            _unapproved.value = false
         }
-        sync(context, accessToken, userId)
     }
 
     /** Çıkışta: sonraki kullanıcı bu oturumla iş yapmasın. */
     suspend fun close() = withContext(Dispatchers.IO) {
         mutex.withLock {
-            session?.let { it.api.close(); it.store.close() }
+            session?.let { it.closeApis(); it.store.close() }
             session = null
             Apis.deviceId = null
             _unapproved.value = false
@@ -185,6 +214,25 @@ object E2ee {
         persist(s)
     }
 
+    /** [receive]'in grup zarfı için olanı. Grup durumu, mesajlar kaydedildikten sonra topluca yazılır. */
+    internal suspend fun receiveGroup(
+        senderId: String,
+        conversationId: String,
+        id: String,
+        content: String,
+        save: (OpenedItem?) -> Unit,
+    ) = locked { s ->
+        val item = translated {
+            try {
+                s.engine.open(senderId, conversationId, id, content)
+            } catch (e: FlowException.Group) {
+                Log.w(TAG, "grup zarfı açılamadı: ${e.kind.javaClass.simpleName}")
+                null
+            }
+        }
+        save(item)
+    }
+
     /** Arama sinyali: kaydedilmez, yalnızca çözülür. Açılamazsa `null`. */
     suspend fun openCall(senderId: String, content: String): OpenedItem? {
         if (!isSealed(content)) return null
@@ -192,6 +240,36 @@ object E2ee {
         receive(senderId, null, null, content) { opened = it }
         return opened
     }
+
+    // ───────────── Gruplar ─────────────
+
+    /** Grup bu cihazda şifreli diye sabitlendi mi? Sunucu bunu geri alamaz. */
+    fun isGroupEncrypted(conversationId: String): Boolean =
+        session?.engine?.isEncrypted(conversationId) == true
+
+    /** Ortak grup akışını çalıştırır. Mesaj indirebilen işler [MessageBox.withGroups] ile çağrılır. */
+    internal suspend fun <T> withEngine(block: (GroupEngine) -> T): T = locked { s -> translated { block(s.engine) } }
+
+    /**
+     * Profil fotoğrafının anahtarını, güvenilen cihazların her birine ayrı mühürler (ADR-032).
+     * @return cihazın curve25519 anahtarından zarfa
+     */
+    internal suspend fun sealAvatar(userId: String, curves: List<String>, version: String, note: String): Map<String, String> =
+        locked { s ->
+            val trust = refreshDirectory(s, userId, force = false)
+            if (userId != s.userId && (trust == PeerTrust.NO_DEVICES || trust == PeerTrust.IDENTITY_CHANGED)) return@locked emptyMap()
+            val ready = s.machine.devicesOf(userId).filter { it.trusted && it.active && it.curve25519 in curves }
+            if (ready.isEmpty()) return@locked emptyMap()
+            openMissing(s, userId)
+            val item = Item(ItemKind.AVATAR, AVATAR_CONTEXT, version, note, System.currentTimeMillis())
+            ready.mapNotNull { d ->
+                try {
+                    d.curve25519 to s.machine.seal(userId, item, d.curve25519)
+                } catch (e: CryptoException) {
+                    null
+                }
+            }.toMap().also { persist(s) }
+        }
 
     /** Bu kullanıcının açık deposu; şifreleme başlatılamadıysa `null`. */
     internal fun storeOf(userId: String): SecureStore? = session?.takeIf { it.userId == userId }?.store
@@ -216,7 +294,10 @@ object E2ee {
                 val thisDevice = d.curve25519 == own
                 val entry = known[d.curve25519]
                 if (entry == null && !thisDevice) return@mapNotNull null
-                Device(d.deviceId, d.curve25519, d.label.orEmpty(), thisDevice || entry?.trusted == true, thisDevice)
+                Device(
+                    d.deviceId, d.curve25519, d.label.orEmpty(), thisDevice || entry?.trusted == true, thisDevice,
+                    code = if (mine && !thisDevice) s.machine.ownDeviceCode(d.curve25519) else null,
+                )
             },
         )
     }
@@ -224,29 +305,56 @@ object E2ee {
     /** Kullanıcının ekranda gördüğü cihazlara güvenir; o sırada eklenen başka biri kapsanmaz. */
     suspend fun trustDevices(userId: String, curves: List<String>) = locked { s ->
         curves.forEach { guard { s.machine.trustDevice(userId, it) } }
+        s.engine.recheck()
         persist(s)
     }
 
-    suspend fun approveOwnDevice(device: Device) = locked { s ->
-        val signature = guard { s.machine.approveOwnDevice(device.curve25519) }
-        persist(s)
-        noteOwnDevices(s)
-        val approval = DeviceApprovalDto(s.machine.identityKeys().ed25519, signature)
-        if (s.api.approveDevice(device.deviceId, approval) !is ApiResult.Success) throw E2eeNetworkException()
+    suspend fun approveOwnDevice(device: Device) {
+        locked { s ->
+            val signature = guard { s.machine.approveOwnDevice(device.curve25519) }
+            persist(s)
+            noteOwnDevices(s)
+            val approval = DeviceApprovalDto(s.machine.identityKeys().ed25519, signature)
+            if (s.api.approveDevice(device.deviceId, approval) !is ApiResult.Success) throw E2eeNetworkException()
+        }
+        updateGroups()
     }
 
-    suspend fun removeOwnDevice(device: Device) = locked { s ->
-        if (s.api.removeDevice(device.deviceId) !is ApiResult.Success) throw E2eeNetworkException()
+    suspend fun removeOwnDevice(device: Device) {
+        locked { s ->
+            if (s.api.removeDevice(device.deviceId) !is ApiResult.Success) throw E2eeNetworkException()
+            refreshDirectory(s, s.userId, force = true)
+        }
+        updateGroups()
+    }
+
+    /** Hesabın cihazları değişti: onay bekleyen var mı, yeniden bakılır. */
+    suspend fun refreshOwnDevices() = locked { s ->
         refreshDirectory(s, s.userId, force = true)
-        Unit
+        s.engine.recheck()
+    }
+
+    /** Onaylanan cihaz gruplara girer, kaldırılan çıkar ve anahtar yenilenir. */
+    private suspend fun updateGroups() {
+        try {
+            MessageBox.withGroups { it.addOwnDevices() }
+        } catch (e: E2eeException) {
+            // Karar geçerli; gruplara sıradaki mesajdan önce işlenir.
+            Log.w(TAG, "cihaz değişikliği gruplara işlenemedi: ${e.message}")
+        }
     }
 
     // ───────────── İç işler ─────────────
 
     private suspend fun <T> locked(block: suspend (Session) -> T): T = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            block(session ?: throw E2eeException("Bu cihazda şifreleme hazır değil."))
-        }
+        suspend fun step(): T = block(session ?: throw E2eeException("Bu cihazda şifreleme hazır değil."))
+        if (currentCoroutineContext()[Held] != null) step() else mutex.withLock { step() }
+    }
+
+    private inline fun <T> translated(block: () -> T): T = try {
+        block()
+    } catch (e: FlowException) {
+        throw e.toE2ee()
     }
 
     private inline fun <T> guard(block: () -> T): T = try {
@@ -261,9 +369,9 @@ object E2ee {
     private fun open(context: Context, accessToken: String, userId: String): Session? {
         session?.let {
             if (it.userId == userId && it.accessToken == accessToken) return it
-            it.api.close()
+            it.closeApis()
             if (it.userId == userId) {
-                return Session(userId, accessToken, it.store, it.machine, Apis.keys(accessToken)).also { s -> session = s }
+                return Session(userId, accessToken, it.store, it.machine, it.groups).also { s -> session = s }
             }
             it.store.close()
             session = null
@@ -272,6 +380,8 @@ object E2ee {
         return try {
             val store = SecureStore(context.applicationContext, userId)
             val saved = store.readState()
+            // Kimliksiz kalan grup anahtarları yeni kimlikle açılamaz.
+            if (saved == null) store.groups.clear()
             val machine = if (saved == null) {
                 CryptoMachine.create(userId).also { store.writeState(it.exportState(store.pickleKey)) }
             } else {
@@ -281,10 +391,15 @@ object E2ee {
                     throw BrokenStoreException(e)
                 }
             }
+            val groups = try {
+                GroupMachine.restore(machine, store.groups.parts(), store.pickleKey)
+            } catch (e: GroupException) {
+                throw BrokenStoreException(e)
+            }
             directoryAge.clear()
             _broken.value = false
             Apis.deviceId = prefs(context).getString(deviceIdKey(userId), null)
-            Session(userId, accessToken, store, machine, Apis.keys(accessToken)).also { session = it }
+            Session(userId, accessToken, store, machine, groups).also { session = it }
         } catch (e: BrokenStoreException) {
             Log.e(TAG, "kayıtlı kimlik açılamadı", e)
             _broken.value = true
@@ -297,14 +412,16 @@ object E2ee {
 
     private suspend fun publish(context: Context, s: Session) {
         val keys = s.machine.identityKeys()
-        val me = s.api.registerDevice(
+        val reply = s.api.registerDevice(
             RegisterCryptoDeviceRequest(
                 curve25519 = keys.curve25519,
                 ed25519 = keys.ed25519,
                 label = deviceLabel(context),
                 signature = s.machine.registrationSignature(),
             ),
-        ).orNetworkError()
+        )
+        if (reply is ApiResult.Error) DeviceRemoval.note(context, s.userId, reply)
+        val me = reply.orNetworkError()
         Apis.deviceId = me.deviceId
         prefs(context).edit().putString(deviceIdKey(s.userId), me.deviceId).apply()
 
@@ -339,6 +456,7 @@ object E2ee {
             }
         }
         refreshDirectory(s, s.userId, force = true)
+        translated { s.engine.publishKeyPackages() }
     }
 
     private suspend fun openWithRefresh(
@@ -347,7 +465,10 @@ object E2ee {
         s.machine.open(senderId, conversationId, id, content)
     } catch (e: CryptoException.UnknownDevice) {
         // Rehberimiz eski olabilir: karşı taraf yeni cihaz eklemiştir.
-        refreshDirectory(s, senderId, force = true)
+        val listed = s.api.userDevices(senderId)
+        // Arkadaşlık ya da ortak sohbet bitmiş: mesaj kuyrukta bekler, ötekileri durdurmaz.
+        if (listed is ApiResult.Error && listed.code == 404) throw NeedsApprovalException()
+        applyDirectory(s, senderId, listed.orNetworkError())
         s.machine.open(senderId, conversationId, id, content)
     } catch (e: CryptoException.UntrustedDevice) {
         refreshDirectory(s, senderId, force = false)
@@ -373,6 +494,13 @@ object E2ee {
         val age = System.currentTimeMillis() - (directoryAge[userId] ?: 0)
         if (!force && age in 0 until DIRECTORY_TTL_MS) return s.machine.trust(userId)
         return applyDirectory(s, userId, fetchDevices(s, userId))
+    }
+
+    private suspend fun refreshForGroup(userId: String, force: Boolean) {
+        val s = session ?: throw FlowException.Network()
+        val age = System.currentTimeMillis() - (directoryAge[userId] ?: 0)
+        if (!force && age in 0 until DIRECTORY_TTL_MS) return
+        applyDirectory(s, userId, s.api.userDevices(userId).orFlow())
     }
 
     private fun applyDirectory(s: Session, userId: String, listed: List<CryptoDeviceDto>): PeerTrust {

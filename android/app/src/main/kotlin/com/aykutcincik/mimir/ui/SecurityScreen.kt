@@ -24,11 +24,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.aykutcincik.mimir.crypto.E2ee
 import com.aykutcincik.mimir.crypto.E2eeException
 import com.aykutcincik.mimir.ui.components.MimirCard
 import com.aykutcincik.mimir.ui.components.MimirPrimaryButton
+import com.aykutcincik.mimir.ui.components.MimirSecondaryButton
 import com.aykutcincik.mimir.ui.components.MimirTopBar
 import kotlinx.coroutines.launch
 
@@ -41,6 +43,7 @@ fun SecurityScreen(userId: String, username: String?, onBack: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<E2ee.Device?>(null) }
+    var approved by remember { mutableStateOf<String?>(null) }
 
     fun run(block: suspend () -> Unit) {
         if (busy) return
@@ -74,7 +77,7 @@ fun SecurityScreen(userId: String, username: String?, onBack: () -> Unit) {
 
             if (!mine) {
                 MimirCard {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Güvenlik kodu", style = MaterialTheme.typography.titleMedium)
                         Text(
                             current.safetyNumber ?: "Bu kişinin şifreleme destekli cihazı yok.",
@@ -91,12 +94,36 @@ fun SecurityScreen(userId: String, username: String?, onBack: () -> Unit) {
                 }
             }
 
-            current.devices.forEach { device ->
+            val pendingOwn = if (mine) current.devices.filter { !it.trusted } else emptyList()
+            approved?.takeIf { pendingOwn.isEmpty() }?.let {
+                Text(
+                    "$it onaylandı. Öbür cihazında da bu kodu onayladıysan mesajların ikisine birden gelir; " +
+                        "onaylamadıysan orada da \"İncele\"ye dokun.",
+                )
+            }
+            if (pendingOwn.isNotEmpty()) {
+                Text("Öbür cihazında da Mimir'i aç. Orada aynı kod görünüyorsa iki cihazda da onayla.")
+                pendingOwn.forEach { device ->
+                    PendingDeviceCard(
+                        device = device,
+                        busy = busy,
+                        onApprove = { run { E2ee.approveOwnDevice(device); approved = device.label } },
+                        onRemove = { removing = device },
+                    )
+                }
+                Text(
+                    "Öbür cihazında kod görünmüyorsa oradaki Mimir'i güncelle. Tanımadığın cihazı kaldır ve " +
+                        "şifreni değiştir.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            (current.devices - pendingOwn.toSet()).forEach { device ->
                 DeviceCard(
                     device = device,
                     mine = mine,
                     busy = busy,
-                    onApprove = { run { E2ee.approveOwnDevice(device) } },
                     onRemove = { removing = device },
                 )
             }
@@ -123,8 +150,8 @@ fun SecurityScreen(userId: String, username: String?, onBack: () -> Unit) {
             title = { Text("Cihaz kaldırılsın mı?") },
             text = {
                 Text(
-                    "${device.label} artık yeni mesajları açamaz. Cihaz sende değilse şifreni de değiştir; " +
-                        "yoksa yeniden eklenebilir.",
+                    "${device.label} hesabından çıkarılır, oturumu kapanır ve şifreli gruplarının anahtarı yenilenir. " +
+                        "O cihaz aynı kayıtla geri dönemez. Cihaz sende değilse şifreni de değiştir.",
                 )
             },
             confirmButton = {
@@ -140,12 +167,11 @@ private fun DeviceCard(
     device: E2ee.Device,
     mine: Boolean,
     busy: Boolean,
-    onApprove: () -> Unit,
     onRemove: () -> Unit,
 ) {
     MimirCard {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
@@ -154,19 +180,89 @@ private fun DeviceCard(
                     when {
                         device.thisDevice -> "Bu cihaz"
                         device.trusted -> "Onaylı"
-                        mine -> "Onay bekliyor. Sen mi ekledin?"
                         else -> "Onay bekliyor"
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (device.trusted) MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (device.trusted) MaterialTheme.colorScheme.tertiary
                     else MaterialTheme.colorScheme.error,
                 )
             }
             if (mine && !device.thisDevice) {
-                if (!device.trusted) TextButton(onClick = onApprove, enabled = !busy) { Text("Onayla") }
                 TextButton(onClick = onRemove, enabled = !busy) { Text("Kaldır") }
             }
         }
+    }
+}
+
+/** Onay bekleyen kendi cihazım: iki cihazda da aynı kod ve tek dokunuş. */
+@Composable
+private fun PendingDeviceCard(device: E2ee.Device, busy: Boolean, onApprove: () -> Unit, onRemove: () -> Unit) {
+    MimirCard {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(device.label.ifBlank { "Adsız cihaz" }, style = MaterialTheme.typography.titleSmall)
+            Text("Onayını bekliyor", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            device.code?.let {
+                Text(it, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.titleLarge)
+            }
+            MimirPrimaryButton(
+                text = "Kodlar aynı, onayla",
+                enabled = !busy && device.code != null,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = onApprove,
+            )
+            MimirSecondaryButton(
+                text = "Bu cihaz benim değil, kaldır",
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = onRemove,
+            )
+        }
+    }
+}
+
+/** Kaldırılan cihazda: kayıt yerinde durur, silmeyi kullanıcı seçer. */
+@Composable
+fun DeviceRemovedScreen(onErase: () -> Unit) {
+    var asking by remember { mutableStateOf(false) }
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            "Bu cihaz hesabından kaldırıldı",
+            style = MaterialTheme.typography.headlineSmall,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            "Hesabının başka bir cihazı bu telefonu kaldırdı. Buradan mesaj alınıp gönderilemez.",
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            "Eski mesajların bu telefonda duruyor ama artık açılamıyor. Yeniden girmek için önce onları silmelisin; " +
+                "telefon hesabına yeni bir cihaz olarak eklenir. Kaldıran sen değilsen şifreni değiştir.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        MimirSecondaryButton(
+            text = "Mesajları sil ve yeniden gir",
+            modifier = Modifier.fillMaxWidth(),
+            onClick = { asking = true },
+        )
+    }
+    if (asking) {
+        AlertDialog(
+            onDismissRequest = { asking = false },
+            title = { Text("Mesajlar silinsin mi?") },
+            text = { Text("Bu telefondaki mesajlar kalıcı olarak silinir. Öbür cihazlarındakiler durur.") },
+            confirmButton = {
+                TextButton(onClick = { asking = false; onErase() }) {
+                    Text("Sil ve yeniden gir", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { asking = false }) { Text("Vazgeç") } },
+        )
     }
 }
 

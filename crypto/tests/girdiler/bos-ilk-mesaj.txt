@@ -1,0 +1,1 @@
+mimir-e2ee:2:{"s":"{GONDEREN}","r":{"{ALICI}":[0,""]}}

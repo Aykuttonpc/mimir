@@ -19,13 +19,14 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
-/** Pomodoro odası ve grup araması. Yanıtlar odayı çizen sayfaya olduğu gibi verilir. */
+/** Yanıtı olduğu gibi veren istemci: Pomodoro odası, grup araması ve grup şifrelemesi. */
 class RoomApi(
     private val accessToken: String,
     baseUrl: String = MimirApi.DEFAULT_BASE_URL,
     private val appVersion: String = "0.0.0",
     private val appPlatform: String = "android",
     private val onVersionGate: () -> Unit = {},
+    private val deviceId: () -> String? = { null },
 ) {
     private val client: HttpClient = HttpClient(OkHttp) {
         expectSuccess = false
@@ -34,6 +35,7 @@ class RoomApi(
             header(HttpHeaders.Authorization, "Bearer $accessToken")
             header("X-App-Version", appVersion)
             header("X-App-Platform", appPlatform)
+            deviceId()?.let { header("X-Device-Id", it) }
         }
         HttpResponseValidator {
             validateResponse { response ->

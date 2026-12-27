@@ -13,6 +13,7 @@ public class MessagePurgeService : BackgroundService
 
     /// <summary> Uygulama her açılışta kaydını yeniler; bu kadar görünmeyen cihaz silinmiş sayılır. </summary>
     public static readonly TimeSpan DeviceIdle = TimeSpan.FromDays(90);
+    public static readonly TimeSpan KeyPackageAge = TimeSpan.FromDays(60);
     private static readonly TimeSpan Interval = TimeSpan.FromHours(1);
 
     private readonly IServiceScopeFactory _scopes;
@@ -38,6 +39,14 @@ public class MessagePurgeService : BackgroundService
                 await db.CryptoDevices.Where(d => d.LastSeenAt < idle).ExecuteDeleteAsync(stoppingToken);
                 var removed = await db.Messages
                     .Where(m => !db.MessageDeliveries.Any(d => d.MessageId == m.Id))
+                    .ExecuteDeleteAsync(stoppingToken);
+                await db.MlsCommits.Where(c => c.CreatedAt < idle).ExecuteDeleteAsync(stoppingToken);
+                await db.MlsWelcomes
+                    .Where(w => !db.MlsWelcomeTargets.Any(t => t.WelcomeId == w.Id))
+                    .ExecuteDeleteAsync(stoppingToken);
+                // İstemci paketlerini 90 günde siler; daha eskisiyle eklenen cihaz daveti açamazdı.
+                var expired = DateTime.UtcNow - KeyPackageAge;
+                await db.MlsKeyPackages.Where(p => !p.LastResort && p.CreatedAt < expired)
                     .ExecuteDeleteAsync(stoppingToken);
                 if (removed > 0) _logger.LogInformation("Bekleyeni kalmayan mesajlar silindi: {Count}", removed);
             }

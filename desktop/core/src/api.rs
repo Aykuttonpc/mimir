@@ -1,5 +1,6 @@
 //! Sunucu uç noktaları ve oturum yenileme.
 
+use std::io::Read;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -17,6 +18,11 @@ const VERSION: &str = match option_env!("MIMIR_APP_VERSION") {
 };
 const PLATFORM: &str = if cfg!(target_os = "ios") { "ios" } else { "desktop" };
 const TOKENS: &str = "tokens";
+const REMOVED: &str = "deviceRemoved";
+/// Yavaş bağlantıda 2 MB'lık fotoğraf 20 saniyeye sığmaz.
+const TRANSFER: Duration = Duration::from_secs(150);
+/// En büyük boyda 100 mesajlık bir sayfa (kaçış karakterleriyle) sığmalı; sığmazsa eşitleme kilitlenir.
+const MAX_REPLY: u64 = 64 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -95,6 +101,18 @@ impl Api {
         check(status, reply).map(|_| ())
     }
 
+    pub fn forgot_password(&self, account: &str) -> Result<()> {
+        let (status, reply) = self.raw("POST", "api/auth/forgot-password", Some(&json!({ "usernameOrEmail": account })), None)?;
+        check(status, reply).map(|_| ())
+    }
+
+    /// Hesabın yeni durumunu döndürür (`Active`, `PendingAdmin`).
+    pub fn reset_password(&self, account: &str, code: &str, new: &str) -> Result<String> {
+        let body = json!({ "usernameOrEmail": account, "code": code, "newPassword": new });
+        let (status, reply) = self.raw("POST", "api/auth/reset-password", Some(&body), None)?;
+        Ok(check(status, reply)?["status"].as_str().unwrap_or_default().to_owned())
+    }
+
     /// Giriş gerektirmez; eski sürüm daha giriş ekranında durdurulur.
     pub fn version(&self) -> Result<VersionView> {
         let (status, reply) = self.raw("GET", &format!("api/app/version?platform={PLATFORM}"), None, None)?;
@@ -109,6 +127,11 @@ impl Api {
 
     pub fn signed_in(&self) -> bool {
         self.tokens.lock().unwrap().is_some()
+    }
+
+    /// Uygulama kapanıp açılsa da kaldırıldığını söyler; yerel kayıt silinene dek sürer.
+    pub fn device_removed(&self) -> Result<bool> {
+        Ok(self.store.get(REMOVED)?.unwrap_or(false))
     }
 
     pub fn logout(&self) {
@@ -136,6 +159,10 @@ impl Api {
         if status == 401 {
             *guard = None;
             self.store.remove(TOKENS)?;
+            if removed(&body) {
+                self.store.put(REMOVED, &true)?;
+                return Err(Error::DeviceRemoved);
+            }
             return Err(Error::SignedOut);
         }
         let fresh: Tokens = decode(check(status, body)?)?;
@@ -152,6 +179,12 @@ impl Api {
     pub fn send(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value> {
         let token = self.access_token(None)?;
         let (status, reply) = self.raw(method, path, body.as_ref(), Some(&token))?;
+        if status == 410 && removed(&reply) {
+            self.store.remove(TOKENS)?;
+            self.store.put(REMOVED, &true)?;
+            *self.tokens.lock().unwrap() = None;
+            return Err(Error::DeviceRemoved);
+        }
         if status != 401 {
             return check(status, reply);
         }
@@ -160,7 +193,52 @@ impl Api {
         check(status, reply)
     }
 
-    fn raw(&self, method: &str, path: &str, body: Option<&Value>, token: Option<&str>) -> Result<(u16, Value)> {
+    /// Ham baytları yükler; yanıt JSON'dur.
+    pub fn upload(&self, path: &str, body: &[u8]) -> Result<Value> {
+        let (status, reply) = self.transfer(|token| {
+            self.request("POST", path, Some(token))
+                .header("Content-Type", "application/octet-stream")
+                .body(body)
+                .map_err(|_| Error::Network)
+                .and_then(|r| {
+                    let r = self.agent.configure_request(r).timeout_global(Some(TRANSFER)).build();
+                    self.agent.run(r).map_err(|_| Error::Network)
+                })
+        }, MAX_REPLY)?;
+        check(status, serde_json::from_slice(&reply).unwrap_or(Value::Null))
+    }
+
+    /// Ham baytları indirir. Sınırı aşan yanıt kesilir; çağıran uzunluktan anlar.
+    pub fn download(&self, path: &str, limit: u64) -> Result<Vec<u8>> {
+        let (status, reply) = self.transfer(|token| {
+            self.request("GET", path, Some(token)).body(()).map_err(|_| Error::Network).and_then(|r| {
+                let r = self.agent.configure_request(r).timeout_global(Some(TRANSFER)).build();
+                self.agent.run(r).map_err(|_| Error::Network)
+            })
+        }, limit + 1)?;
+        if (200..300).contains(&status) {
+            return Ok(reply);
+        }
+        check(status, serde_json::from_slice(&reply).unwrap_or(Value::Null)).map(|_| Vec::new())
+    }
+
+    fn transfer(
+        &self,
+        run: impl Fn(&str) -> Result<ureq::http::Response<ureq::Body>>,
+        limit: u64,
+    ) -> Result<(u16, Vec<u8>)> {
+        let token = self.access_token(None)?;
+        let mut response = run(&token)?;
+        if response.status().as_u16() == 401 {
+            response = run(&self.access_token(Some(&token))?)?;
+        }
+        let mut bytes = Vec::new();
+        let status = response.status().as_u16();
+        response.body_mut().as_reader().take(limit).read_to_end(&mut bytes).map_err(|_| Error::Network)?;
+        Ok((status, bytes))
+    }
+
+    fn request(&self, method: &str, path: &str, token: Option<&str>) -> ureq::http::request::Builder {
         let mut request = ureq::http::Request::builder()
             .method(method)
             .uri(format!("{}{path}", self.base))
@@ -172,6 +250,11 @@ impl Api {
         if let Some(device) = self.device_id.lock().unwrap().as_deref() {
             request = request.header("X-Device-Id", device);
         }
+        request
+    }
+
+    fn raw(&self, method: &str, path: &str, body: Option<&Value>, token: Option<&str>) -> Result<(u16, Value)> {
+        let request = self.request(method, path, token);
         let result = match body {
             Some(body) => request
                 .header("Content-Type", "application/json")
@@ -185,15 +268,20 @@ impl Api {
         };
         let mut response = result?;
         let status = response.status().as_u16();
-        let text = response.body_mut().read_to_string().map_err(|_| Error::Network)?;
+        let text = response.body_mut().with_config().limit(MAX_REPLY).read_to_string().map_err(|_| Error::Network)?;
         Ok((status, serde_json::from_str(&text).unwrap_or(Value::Null)))
     }
+}
+
+fn removed(body: &Value) -> bool {
+    body["error"] == "device_removed"
 }
 
 fn check(status: u16, body: Value) -> Result<Value> {
     match status {
         200..=299 => Ok(body),
         426 => Err(Error::UpgradeRequired),
+        401 if removed(&body) => Err(Error::DeviceRemoved),
         401 if body["error"].is_null() => Err(Error::SignedOut),
         502..=504 => Err(Error::Network),
         _ => Err(Error::Refused(status, body["error"].as_str().unwrap_or_default().to_owned())),

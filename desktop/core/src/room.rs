@@ -56,11 +56,23 @@ struct SignalRow {
 }
 
 impl Client {
-    pub fn create_group(&self, name: &str, members: &[String], pomodoro: bool) -> Result<String> {
-        let body = json!({ "type": "Group", "name": name, "memberIds": members, "pomodoro": pomodoro });
-        let reply: Value = self.api.call("POST", "api/conversations", Some(body))?;
-        self.refresh_conversations()?;
-        Ok(reply["id"].as_str().ok_or(Error::NotFound)?.to_owned())
+    /// Üyeleri ve rolleriyle grubun ayrıntısı.
+    pub fn group(&self, conversation: &str) -> Result<Value> {
+        self.api.call("GET", &format!("api/conversations/{conversation}"), None)
+    }
+
+    pub fn rename_group(&self, conversation: &str, name: &str) -> Result<()> {
+        self.api.send("PATCH", &format!("api/conversations/{conversation}"), Some(json!({ "name": name })))?;
+        self.refresh_conversations()
+    }
+
+    pub fn add_member(&self, conversation: &str, user: &str) -> Result<()> {
+        self.add_members(conversation, &[user.to_owned()])
+    }
+
+    pub fn delete_group(&self, conversation: &str) -> Result<()> {
+        self.api.send("DELETE", &format!("api/conversations/{conversation}"), None)?;
+        self.refresh_conversations()
     }
 
     /// Odadaki her düğme bir eylemdir; yanıt odanın güncel durumudur.
@@ -72,6 +84,15 @@ impl Client {
             "leave" => ("DELETE", "/seat"),
             "goal" => ("PUT", "/goal"),
             "goalResult" => ("PUT", "/goal/result"),
+            "pickLesson" => ("PUT", "/lesson"),
+            "addLesson" => ("POST", "/lessons"),
+            "renameLesson" => ("PUT", "/lessons/"),
+            "deleteLesson" => ("DELETE", "/lessons/"),
+            "addTask" => ("POST", "/tasks"),
+            "tickTask" => ("PUT", "/tasks/"),
+            "deleteTask" => ("DELETE", "/tasks/"),
+            "clearTasks" => ("POST", "/tasks/clear"),
+            "dailyGoal" => ("PUT", "/daily-goal"),
             "start" => ("POST", "/start"),
             "pause" => ("POST", "/pause"),
             "skip" => ("POST", "/skip"),
@@ -85,10 +106,16 @@ impl Client {
             other => return Err(Error::BadCommand(other.to_owned())),
         };
         let mut path = format!("api/pomodoro/{conversation}{path}");
-        if action == "manager" {
-            path += value["userId"].as_str().ok_or_else(|| Error::BadCommand("userId".into()))?;
+        let target = match action {
+            "manager" => Some("userId"),
+            "renameLesson" | "deleteLesson" => Some("lessonId"),
+            "tickTask" | "deleteTask" => Some("taskId"),
+            _ => None,
+        };
+        if let Some(target) = target {
+            path += value[target].as_str().ok_or_else(|| Error::BadCommand(target.into()))?;
         }
-        let state = self.api.send(method, &path, (!value.is_null()).then_some(value))?;
+        let state = self.api.send(method, &path, (method != "DELETE" && !value.is_null()).then_some(value))?;
         if state.is_object() {
             self.quiet.lock().unwrap().follow(conversation, &state);
         }
@@ -131,7 +158,13 @@ impl Client {
     }
 
     pub fn leave_call(&self, conversation: &str, session: &str) -> Result<()> {
-        *self.call_session.lock().unwrap() = None;
+        {
+            // Başka aramaya geçilmişse geç gelen ayrılış yeni oturumu silmesin.
+            let mut current = self.call_session.lock().unwrap();
+            if current.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(session)) {
+                *current = None;
+            }
+        }
         self.api.send("DELETE", &format!("api/groups/{conversation}/call/{session}"), None).map(|_| ())
     }
 

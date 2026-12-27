@@ -11,6 +11,7 @@ import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.patch
 import io.ktor.client.request.post
+import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.http.ContentType
@@ -27,6 +28,7 @@ class FriendsApi(
     private val appVersion: String = "0.0.0",
     private val appPlatform: String = "android",
     private val onVersionGate: () -> Unit = {},
+    private val deviceId: () -> String? = { null },
 ) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; encodeDefaults = false }
 
@@ -38,6 +40,7 @@ class FriendsApi(
             header(HttpHeaders.Authorization, "Bearer $accessToken")
             header("X-App-Version", appVersion)
             header("X-App-Platform", appPlatform)
+            deviceId()?.let { header("X-Device-Id", it) }
         }
         install(ContentNegotiation) { json(this@FriendsApi.json) }
         HttpResponseValidator {
@@ -114,6 +117,40 @@ class FriendsApi(
         val r: HttpResponse = client.delete("api/friends/$userId")
         if (r.status == HttpStatusCode.NoContent || r.status.value in 200..299)
             ApiResult.Success(Unit) else ApiResult.Error(r.status.value)
+    }.getOrElse { ApiResult.Failure(it) }
+
+    // ─────────── Profil fotoğrafı ───────────
+
+    suspend fun avatars(): ApiResult<List<AvatarRef>> = runCatching {
+        parseResult<List<AvatarRef>>(client.get("api/avatars"))
+    }.getOrElse { ApiResult.Failure(it) }
+
+    suspend fun avatar(userId: String): ApiResult<AvatarDataDto> = runCatching {
+        parseResult<AvatarDataDto>(client.get("api/avatars/$userId"))
+    }.getOrElse { ApiResult.Failure(it) }
+
+    suspend fun setAvatar(sealed: AvatarDataDto): ApiResult<Unit> = runCatching {
+        val r: HttpResponse = client.put("api/avatars/me") { setBody(sealed) }
+        if (r.status.value in 200..299) ApiResult.Success(Unit) else ApiResult.Error(r.status.value)
+    }.getOrElse { ApiResult.Failure(it) }
+
+    suspend fun missingAvatarKeys(): ApiResult<AvatarMissingDto> = runCatching {
+        parseResult<AvatarMissingDto>(client.get("api/avatars/me/missing"))
+    }.getOrElse { ApiResult.Failure(it) }
+
+    suspend fun shareAvatar(version: String, keys: List<AvatarKeyDto>): ApiResult<Unit> = runCatching {
+        val r: HttpResponse = client.put("api/avatars/me/keys") { setBody(ShareAvatarRequest(version, keys)) }
+        if (r.status.value in 200..299) ApiResult.Success(Unit) else ApiResult.Error(r.status.value)
+    }.getOrElse { ApiResult.Failure(it) }
+
+    suspend fun dropAvatarKey(userId: String): ApiResult<Unit> = runCatching {
+        val r: HttpResponse = client.delete("api/avatars/$userId/key")
+        if (r.status.value in 200..299) ApiResult.Success(Unit) else ApiResult.Error(r.status.value)
+    }.getOrElse { ApiResult.Failure(it) }
+
+    suspend fun removeAvatar(): ApiResult<Unit> = runCatching {
+        val r: HttpResponse = client.delete("api/avatars/me")
+        if (r.status.value in 200..299) ApiResult.Success(Unit) else ApiResult.Error(r.status.value)
     }.getOrElse { ApiResult.Failure(it) }
 
     private suspend inline fun <reified Resp> parseResult(resp: HttpResponse): ApiResult<Resp> =

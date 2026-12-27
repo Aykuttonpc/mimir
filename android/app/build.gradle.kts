@@ -9,24 +9,19 @@ plugins {
 }
 
 // Release imzalama parametreleri repo disinda: signing.properties (gitignored).
-// Dosya yoksa build kirilmaz, debug key'e duser — ama o key public repo'da oldugu
-// icin o cikti dagitilamaz.
+// Dosya yoksa release APK imzasiz cikar; Android imzasiz APK'yi kurmaz.
 val signingProps = Properties().apply {
     val propsFile = rootProject.file("signing.properties")
     if (propsFile.exists()) propsFile.inputStream().use { load(it) }
 }
-// Yol başka bir makineye aitse (ör. Linux'ta Windows yolu) dosya bulunamaz;
-// derleme kırılmak yerine debug key'e düşer.
+// Yol başka bir makineye aitse (ör. Linux'ta Windows yolu) dosya bulunamaz.
 val releaseStoreFile: File? = signingProps.getProperty("storeFile")?.let { path ->
     File(path).takeIf { it.isAbsolute } ?: File(rootProject.projectDir, path)
 }
 val hasReleaseSigning = releaseStoreFile?.isFile == true
 
 if (!hasReleaseSigning) {
-    logger.warn(
-        "Release keystore bulunamadi -> release build DEBUG key ile imzalanacak. " +
-        "O keystore ve parolasi public repo'da; bu ciktiyi DAGITMA."
-    )
+    logger.warn("Release keystore bulunamadi -> release APK imzasiz cikacak ve kurulamaz.")
 }
 
 android {
@@ -46,17 +41,8 @@ android {
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
 
-    // Sabit debug keystore — her build ayni imzayi uretir, APK seamless update
-    // (Android signature mismatch ile "uygulama yuklenemedi" hatasi olmaz).
-    // Parolasi bilerek repo'da: bu key SADECE debug icin, guvenlik sinirinda degil.
+    // Debug icin ayar yok: Gradle her makinede kendi debug anahtarini uretir.
     signingConfigs {
-        create("mimirDebug") {
-            storeFile = file("mimir-debug.keystore")
-            storePassword = "mimirdebug"
-            keyAlias = "mimirdebug"
-            keyPassword = "mimirdebug"
-        }
-
         if (hasReleaseSigning) {
             create("release") {
                 storeFile = releaseStoreFile
@@ -68,15 +54,10 @@ android {
     }
 
     buildTypes {
-        debug {
-            signingConfig = signingConfigs.getByName("mimirDebug")
-        }
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName(
-                if (hasReleaseSigning) "release" else "mimirDebug"
-            )
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 
@@ -99,6 +80,9 @@ android {
 
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("room-assets"))
 
+    // Kural sınamaları Android sınıfı çağırmaz; yalnızca yüklenmeleri hata vermesin.
+    testOptions { unitTests.isReturnDefaultValues = true }
+
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -106,10 +90,11 @@ android {
     }
 }
 
-// Oda ve grup araması ekranı PC ile aynı dosyalardır; kopyası depoya girmez.
+// Oda ekranı PC ile aynı dosyalardır; kopyası depoya girmez.
 val copyRoomPages = tasks.register<Sync>("copyRoomPages") {
     from(rootProject.file("../desktop/app/ui")) {
-        include("room.html", "style.css", "room.css", "dom.js", "call.js", "room.js", "phone.js", "odul/*.webp")
+        include("room.html", "style.css", "room.css", "dom.js", "room.js", "tur.js", "levels.js", "lessons.js", "phone.js", "odul/*.webp",
+            "tur-sahne.js", "odul/tur-*.glb", "three/three.module.min.js", "three/three.core.min.js")
         into("room")
     }
     into(layout.buildDirectory.dir("room-assets"))
@@ -157,7 +142,7 @@ dependencies {
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.messaging.ktx)
 
-    // WebRTC voice call (Sprint #12)
+    // Birebir ve grup aramaları
     implementation(libs.webrtc.android)
 
     // Uçtan uca şifreleme çekirdeği (Rust) JNA üzerinden çağrılır
@@ -168,7 +153,13 @@ dependencies {
     implementation(libs.play.services.code.scanner)
 
     testImplementation(libs.junit)
+    testImplementation(libs.json)
+    testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
+    // Compose sınaması eski bir Espresso getirir; runner ile aynı kuşaktan olsun.
+    androidTestImplementation(libs.androidx.test.espresso.core)
+    androidTestImplementation(libs.compose.ui.test.junit4)
+    androidTestImplementation(libs.kotlinx.coroutines.test)
 }

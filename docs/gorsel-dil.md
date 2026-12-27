@@ -55,16 +55,20 @@ Rakam yan yana değişiyorsa (saat, süre) eş genişlikte rakam kullanılır. C
 
 - **Düğme:** ana (dolu `primary`), ikincil (`edge` çizgili), tehlikeli (`error` yazılı, çizgili). Bağlantı düğmesi altı çizili.
 - **Liste satırı:** 40'lık yuvarlak resim, ad 15/600, altında 13 `quiet`, sağda saat ve altın sayaç. Seçili satır `hover` zeminli, solunda 3'lük altın çizgi.
-- **Kişi resmi:** adın baş harfi, serif, kişiye sabit renk `hsl(h 45% 34%)` üstüne beyaz. Pomodoro grubunda kuyu resmi, düz grupta baş harf.
+- **Kişi resmi:** adın baş harfi, serif, kişiye sabit renk `hsl(h 45% 32%)` üstüne beyaz. Pomodoro grubunda kuyu resmi, düz grupta baş harf.
 - **Balon:** kendi balonun sağda `mine`, karşı taraf solda `raised`. Saat balonun yanında, küçük.
 - **Boş ekran:** kuyu resmi, altında tek cümle. Süs metni eklenmez.
 - **Mikrofon:** simge ve yazı birlikte. Kapalıyken simgenin üstü çizili, düğme dolu `error`.
-- **Oda:** sayaç halkasını çeviren 24 run taşı süre ilerledikçe yanar. Runlar yalnızca burada kullanılır.
+- **Oda:** sayaç halkasını çeviren 24 run taşı süre ilerledikçe yanar. Runlar yalnızca odada ve tur sonu sahnesinde kullanılır.
 
 ## Hareket
 
 Renk 120 ms, yer değiştirme 180 ms, `ease-out`. Kendiliğinden dönen tek yer oda (halka, tekne, 3B ödüller). Sistemde animasyon kapalıysa hiçbiri oynamaz; yerini duran hâli alır, bilgi kaybolmaz.
 
+Tur sonu sahnesi yalnızca odak süresi gerçekten dolunca, 6 saniye (uzun molada ve son turda 7) oynar; dokunma ve Esc kapatır, arama düğmelerini örtmez. İki temada da gecedir. Sözler `tur.js` içindedir: kısa, özgün, mitolojiye uygun; alıntı gibi gösterilmez.
+
 ## Resimler
 
 `desktop/app/ui/odul/*.webp`, 256 px, saydam zemin. En küçük 24 birimde kullanılır; daha küçüğünde çizgi simge gerekir. Resim süs olduğundan erişilebilir adı boştur, adı yanındaki yazı ya da düğme taşır.
+
+Tur sonu modelleri `tasarim/tur/uret.py` ile Blender'da üretilir (`odul/tur-*.glb`). `odul/tur-*.webp` sahnelerin 900 px duran hâlidir; hareket kapalıyken ya da WebGL yokken görünür.

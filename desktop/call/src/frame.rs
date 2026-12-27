@@ -5,6 +5,10 @@ use std::sync::Arc;
 use libwebrtc::native::yuv_helper;
 use libwebrtc::video_frame::{I420Buffer, VideoBuffer};
 
+/// VP8 tam bu boyda, çok çekirdekli makinede sekiz iş parçacığını boşa döndürüyor (üç kat işlemci).
+/// Alttan iki satır atmak bunu önler; ölçeklemek yazıyı bulanıklaştırırdı.
+const FULL_HD: (u32, u32) = (1920, 1080);
+
 /// Kopyalanmadan paylaşılan I420 kare; aynı kare birden çok bağlantıya gider.
 #[derive(Clone)]
 pub struct Frame(Arc<I420Buffer>);
@@ -158,12 +162,17 @@ impl Frame {
     /// Oran korunarak kutuya sığdırılır; küçük kare büyütülmez.
     pub fn fit(&self, max_width: u32, max_height: u32) -> Self {
         let (w, h) = fitted(self.width(), self.height(), max_width, max_height);
-        if (w, h) == (self.width(), self.height()) {
-            return self.clone();
+        let fitted = if (w, h) == (self.width(), self.height()) {
+            self.clone()
+        } else {
+            // scale kaynağı yazılabilir ister; kare paylaşıldığı için kopyası ölçeklenir.
+            let mut source = duplicate(&self.0);
+            Self::new(source.scale(w as i32, h as i32))
+        };
+        if (w, h) == FULL_HD {
+            return Self::new(top_left(&fitted.0, w, h - 2));
         }
-        // scale kaynağı yazılabilir ister; kare paylaşıldığı için kopyası ölçeklenir.
-        let mut source = duplicate(&self.0);
-        Self::new(source.scale(w as i32, h as i32))
+        fitted
     }
 
     pub fn same_picture(&self, other: &Frame) -> bool {
@@ -194,9 +203,13 @@ impl Frame {
 }
 
 fn duplicate(source: &I420Buffer) -> I420Buffer {
-    let (w, h) = (source.width(), source.height());
-    let (cw, ch) = (source.chroma_width(), source.chroma_height());
+    top_left(source, source.width(), source.height())
+}
+
+/// Sol üstten `w`×`h` parçanın kopyası.
+fn top_left(source: &I420Buffer, w: u32, h: u32) -> I420Buffer {
     let mut out = I420Buffer::new(w, h);
+    let (cw, ch) = (out.chroma_width(), out.chroma_height());
     let ((sy, su, sv), (dy, du, dv)) = (source.strides(), out.strides());
     let (y, u, v) = source.data();
     let (oy, ou, ov) = out.data_mut();
@@ -271,6 +284,19 @@ mod tests {
         assert_eq!(fitted(3440, 1440, 1920, 1920), (1920, 802));
         assert_eq!(fitted(640, 480, 320, 180), (240, 180));
         assert_eq!(fitted(300, 200, 1280, 720), (300, 200));
+    }
+
+    #[test]
+    fn full_hd_loses_two_rows_but_no_sharpness() {
+        let (w, h) = (1920usize, 1080usize);
+        let mut data: Vec<u8> = (0..w * h).map(|i| if (i / w + i % w) % 2 == 0 { 235 } else { 16 }).collect();
+        data.resize(w * h * 3 / 2, 128);
+        let screen = Frame::from_raw(Raw::Nv12, &data, 1920, 1080).unwrap();
+        let sent = screen.fit(1920, 1920);
+        assert_eq!((sent.width(), sent.height()), (1920, 1078));
+        assert_eq!(sent.planes().0[..w * 1078], data[..w * 1078]);
+        let bigger = Frame::new(I420Buffer::new_black(2560, 1440)).fit(1920, 1920);
+        assert_eq!(bigger.height(), 1078);
     }
 
     #[test]

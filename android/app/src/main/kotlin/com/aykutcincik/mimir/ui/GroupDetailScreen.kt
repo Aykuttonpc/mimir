@@ -1,6 +1,5 @@
 package com.aykutcincik.mimir.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,13 +12,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.PersonRemove
 import androidx.compose.material3.AlertDialog
@@ -44,15 +42,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.aykutcincik.mimir.Apis
+import com.aykutcincik.mimir.crypto.E2ee
+import com.aykutcincik.mimir.crypto.E2eeException
+import com.aykutcincik.mimir.crypto.MessageBox
+import com.aykutcincik.mimir.crypto.NeedsApprovalException
 import com.aykutcincik.mimir.data.ApiResult
 import com.aykutcincik.mimir.data.ConversationDetailDto
 import com.aykutcincik.mimir.data.ConversationMemberDto
 import com.aykutcincik.mimir.data.FriendDto
 import com.aykutcincik.mimir.ui.components.MimirAvatar
+import com.aykutcincik.mimir.ui.components.WellPicture
+import com.aykutcincik.mimir.ui.components.mimirFieldColors
 import kotlinx.coroutines.launch
 
 /**
@@ -67,6 +70,8 @@ fun GroupDetailScreen(
     conversationId: String,
     onBack: () -> Unit,
     onLeft: () -> Unit,
+    onOpenSecurity: ((title: String) -> Unit)? = null,
+    onReview: ((userId: String, username: String) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val msgApi = remember(accessToken) { Apis.messaging(accessToken) }
@@ -79,6 +84,7 @@ fun GroupDetailScreen(
     var renameText by remember { mutableStateOf("") }
     var addOpen by remember { mutableStateOf(false) }
     var leaveConfirm by remember { mutableStateOf(false) }
+    var deleteConfirm by remember { mutableStateOf(false) }
     var removeConfirm by remember { mutableStateOf<ConversationMemberDto?>(null) }
 
     suspend fun reload() {
@@ -89,6 +95,31 @@ fun GroupDetailScreen(
             is ApiResult.Failure -> errorText = "Bağlantı hatası: ${r.cause.message}"
         }
         loading = false
+    }
+
+    fun decide(done: suspend () -> Unit, onApproval: suspend () -> Unit = {}, work: suspend () -> Unit) {
+        scope.launch {
+            try {
+                work()
+                done()
+            } catch (e: NeedsApprovalException) {
+                errorText = e.message
+                onApproval()
+            } catch (e: E2eeException) {
+                errorText = e.message
+            }
+        }
+    }
+
+    /** Onay bekleyen, eklenecek kişi değil gruptaki biri de olabilir. */
+    suspend fun review(friend: FriendDto) {
+        val waiting = try {
+            E2ee.security(friend.userId).devices.any { !it.trusted }
+        } catch (_: E2eeException) {
+            false
+        }
+        if (waiting) onReview?.invoke(friend.userId, friend.username)
+        else onOpenSecurity?.invoke(detail?.name ?: "Grup")
     }
 
     LaunchedEffect(conversationId) { reload() }
@@ -128,26 +159,20 @@ fun GroupDetailScreen(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(96.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.secondaryContainer),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Default.Group,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.size(56.dp),
-                    )
-                }
+                if (d.pomodoro) WellPicture(size = 120.dp)
+                else MimirAvatar(username = d.name ?: "?", size = 96.dp, group = true)
                 Spacer(Modifier.size(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // Düğmenin eşi kadar boşluk; ad resmin tam altında ortalanır.
+                    if (isAdmin) Spacer(Modifier.size(48.dp))
                     Text(
                         text = d.name ?: "(adsız grup)",
                         style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                     if (isAdmin) {
                         IconButton(onClick = {
@@ -185,6 +210,33 @@ fun GroupDetailScreen(
                     danger = true,
                     modifier = Modifier.weight(1f),
                 )
+                if (myRole == "Owner") {
+                    ActionTile(
+                        icon = Icons.Default.Delete,
+                        label = "Grubu sil",
+                        onClick = { deleteConfirm = true },
+                        danger = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+            if (onOpenSecurity != null) {
+                val encrypted = E2ee.isGroupEncrypted(conversationId)
+                Surface(
+                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                    shape = MaterialTheme.shapes.medium,
+                    onClick = { onOpenSecurity(d.name ?: "Grup") },
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                        Text("Şifreleme", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            if (encrypted) "Uçtan uca şifreli" else "Uçtan uca şifreli değil",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (encrypted) MaterialTheme.colorScheme.tertiary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
             Spacer(Modifier.size(16.dp))
 
@@ -192,7 +244,7 @@ fun GroupDetailScreen(
             Text(
                 text = "Üyeler",
                 style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.padding(horizontal = 20.dp),
+                modifier = Modifier.padding(horizontal = 16.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             LazyColumn(
@@ -222,6 +274,7 @@ fun GroupDetailScreen(
                     value = renameText,
                     onValueChange = { if (it.length <= 100) renameText = it },
                     singleLine = true,
+                    colors = mimirFieldColors(),
                     modifier = Modifier.fillMaxWidth(),
                 )
             },
@@ -250,13 +303,11 @@ fun GroupDetailScreen(
         AddMemberDialog(
             accessToken = accessToken,
             existingIds = existingIds,
-            onAdd = { userId ->
-                scope.launch {
-                    when (val r = msgApi.addMember(conversationId, userId)) {
-                        is ApiResult.Success -> { addOpen = false; reload() }
-                        is ApiResult.Error -> errorText = "Eklenemedi (HTTP ${r.code}) ${r.errorKey ?: ""}"
-                        is ApiResult.Failure -> errorText = "Bağlantı: ${r.cause.message}"
-                    }
+            onAdd = { friend ->
+                // Hata iletinin arkasında kalmasın diye pencere önce kapanır.
+                addOpen = false
+                decide(done = { reload() }, onApproval = { review(friend) }) {
+                    MessageBox.withGroups { it.addMembers(conversationId, listOf(friend.userId)) }
                 }
             },
             onDismiss = { addOpen = false },
@@ -265,32 +316,48 @@ fun GroupDetailScreen(
 
     // Leave confirm
     if (leaveConfirm) {
-        val isOwner = myRole == "Owner"
+        val alone = detail?.members?.size == 1
         AlertDialog(
             onDismissRequest = { leaveConfirm = false },
-            title = { Text(if (isOwner) "Owner ayrılamaz" else "Gruptan ayrıl") },
+            title = { Text("Gruptan ayrıl") },
             text = {
                 Text(
-                    if (isOwner) "Grup sahibi gruptan ayrılamaz. Önce başka bir üyeyi admin yapıp sahipliği devretmen gerekir (yakında)."
-                    else "Bu gruptan ayrılmak istediğine emin misin? Tekrar eklenmek için bir admin'in seni davet etmesi gerekir."
+                    when {
+                        alone -> "Grupta senden başka kimse yok. Ayrılırsan grup ve mesajları silinir."
+                        myRole == "Owner" -> "Grubun sahibi sensin. Ayrılırsan sahiplik bir yöneticiye, yoksa en eski üyeye geçer."
+                        else -> "Grubun mesajları bu telefondan silinir. Geri dönmen için bir yöneticinin seni eklemesi gerekir."
+                    }
                 )
             },
             confirmButton = {
-                if (!isOwner) TextButton(onClick = {
+                TextButton(onClick = {
                     leaveConfirm = false
+                    decide(done = { onLeft() }) { MessageBox.leave(accessToken, currentUserId, conversationId) }
+                }) { Text("Ayrıl") }
+            },
+            dismissButton = { TextButton(onClick = { leaveConfirm = false }) { Text("Vazgeç") } },
+        )
+    }
+
+    // Delete group confirm
+    if (deleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { deleteConfirm = false },
+            title = { Text("Grubu sil") },
+            text = { Text("\"${detail?.name ?: "Grup"}\" mesajları ve odasıyla birlikte herkes için silinir. Geri alınamaz.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    deleteConfirm = false
                     scope.launch {
-                        when (val r = msgApi.removeMember(conversationId, currentUserId)) {
+                        when (val r = msgApi.deleteGroup(conversationId)) {
                             is ApiResult.Success -> onLeft()
-                            is ApiResult.Error -> errorText = "Ayrılınamadı (HTTP ${r.code}) ${r.errorKey ?: ""}"
+                            is ApiResult.Error -> errorText = "Silinemedi (HTTP ${r.code}) ${r.errorKey ?: ""}"
                             is ApiResult.Failure -> errorText = "Bağlantı: ${r.cause.message}"
                         }
                     }
-                }) { Text("Ayrıl") }
-                else TextButton(onClick = { leaveConfirm = false }) { Text("Tamam") }
+                }) { Text("Herkes için sil", color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = if (!isOwner) {
-                { TextButton(onClick = { leaveConfirm = false }) { Text("Vazgeç") } }
-            } else null,
+            dismissButton = { TextButton(onClick = { deleteConfirm = false }) { Text("Vazgeç") } },
         )
     }
 
@@ -304,12 +371,8 @@ fun GroupDetailScreen(
             confirmButton = {
                 TextButton(onClick = {
                     removeConfirm = null
-                    scope.launch {
-                        when (val r = msgApi.removeMember(conversationId, targetRemove.userId)) {
-                            is ApiResult.Success -> reload()
-                            is ApiResult.Error -> errorText = "Çıkarılamadı (HTTP ${r.code})"
-                            is ApiResult.Failure -> errorText = "Bağlantı: ${r.cause.message}"
-                        }
+                    decide(done = { reload() }, onApproval = { onOpenSecurity?.invoke(detail?.name ?: "Grup") }) {
+                        MessageBox.withGroups { it.removeMember(conversationId, targetRemove.userId) }
                     }
                 }) { Text("Çıkar") }
             },
@@ -331,8 +394,7 @@ private fun ActionTile(
     Surface(
         modifier = modifier,
         shape = MaterialTheme.shapes.large,
-        color = if (danger) MaterialTheme.colorScheme.errorContainer
-                else MaterialTheme.colorScheme.primaryContainer,
+        color = MaterialTheme.colorScheme.surface,
         onClick = onClick,
     ) {
         Column(
@@ -342,15 +404,13 @@ private fun ActionTile(
             Icon(
                 icon,
                 contentDescription = null,
-                tint = if (danger) MaterialTheme.colorScheme.onErrorContainer
-                       else MaterialTheme.colorScheme.onPrimaryContainer,
+                tint = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
             )
             Spacer(Modifier.size(6.dp))
             Text(
                 label,
                 style = MaterialTheme.typography.labelMedium,
-                color = if (danger) MaterialTheme.colorScheme.onErrorContainer
-                        else MaterialTheme.colorScheme.onPrimaryContainer,
+                color = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
             )
         }
     }
@@ -366,7 +426,6 @@ private fun MemberRow(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
-        tonalElevation = 1.dp,
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -377,13 +436,13 @@ private fun MemberRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "@${m.username}${if (isMe) " (sen)" else ""}",
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.titleSmall,
                 )
                 if (m.role != "Member") {
                     Text(
-                        text = m.role,
+                        text = if (m.role == "Owner") "Sahibi" else "Yönetici",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = MaterialTheme.colorScheme.secondary,
                     )
                 }
             }
@@ -405,7 +464,7 @@ private fun MemberRow(
 private fun AddMemberDialog(
     accessToken: String,
     existingIds: Set<String>,
-    onAdd: (String) -> Unit,
+    onAdd: (FriendDto) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -437,7 +496,7 @@ private fun AddMemberDialog(
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = MaterialTheme.shapes.medium,
-                            onClick = { onAdd(f.userId) },
+                            onClick = { onAdd(f) },
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),

@@ -66,6 +66,8 @@
 .race, .feed { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .racer { display: flex; align-items: baseline; gap: 8px; }
 .racer strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
+/* Taşma gizlenince satır küçülebiliyor ve ş, ç, ğ, p, y harflerinin altı kesiliyordu. */
+.seat strong, .place strong, .racer strong { line-height: 1.6; min-height: calc(1.6em + 4px); padding-block: 2px; margin-block: -2px; }
 .race .me strong { font-weight: 600; }
 .rank { min-width: 1.5em; }
 .rank svg { font-size: 23px; }
@@ -103,7 +105,76 @@
 .field.check { display: flex; justify-content: space-between; align-items: center; padding: 4px 0; }
 .field.check input { width: 20px; height: 20px; }
 
+.levels, .levelcard > div, .daygoal { display: grid; gap: 8px; min-width: 0; }
+.levels { gap: 12px; }
+.levelcard { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; background: var(--panel); }
+.levelcard > div { flex: 1; }
+.levelcard > .glyph { flex: none; width: 56px; height: 56px; }
+.levelcard strong { font: 600 18px/1.3 var(--serif); }
+.levels small, .levelnews small { font-size: 13px; color: var(--quiet); }
+.daynow { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-variant-numeric: tabular-nums; }
+.race { grid-template-columns: minmax(0, 1fr); }
+.racer .total { white-space: nowrap; }
+.lv { font-size: 13px; color: var(--quiet); white-space: nowrap; }
+.levelnews { display: flex; align-items: center; gap: 12px; width: min(440px, 100%); padding: 12px 14px; border-radius: 14px; background: var(--panel); animation: appear .18s ease-out; }
+.levelnews > .glyph { flex: none; width: 44px; height: 44px; }
+.levelnews p { flex: 1; display: grid; min-width: 0; }
+.guide { display: grid; gap: 14px; }
+.rules { margin: 0; padding-left: 20px; display: grid; gap: 4px; font-size: 14px; }
+.badges { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+.badges li { display: grid; grid-template-columns: 40px minmax(0, 1fr); column-gap: 10px; align-content: center; }
+.badges .glyph { grid-row: span 2; align-self: center; width: 40px; height: 40px; }
+.badges small { font-size: 13px; color: var(--quiet); }
+.badges .locked .glyph { filter: grayscale(1); opacity: .4; }
+.badges .locked strong { font-weight: 400; color: var(--quiet); }
+.badges .here strong { color: var(--accent); }
+
+.lessons, .lessonlist, .lesson .body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.lessons > .quiet, .lessons small { font-size: 13px; color: var(--quiet); }
+.lessons .goal { width: 100%; }
+.lessons .goal button { flex: none; }
+.lessonempty, .lessonnews { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; background: var(--panel); }
+.lessonempty .glyph { flex: none; width: 48px; height: 48px; }
+.lessonnews p { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--ok); }
+.lesson { border-radius: 14px; background: var(--panel); }
+.lesson.chosen { box-shadow: inset 3px 0 var(--accent); }
+.lesson > summary { padding: 12px 14px; border-radius: 14px; cursor: pointer; }
+.lesson summary:hover { background: var(--hover); }
+.lesson > summary small { display: block; padding-left: 1.1em; font-variant-numeric: tabular-nums; }
+.lesson .head { display: inline-flex; vertical-align: top; align-items: baseline; gap: 10px; width: calc(100% - 1.4em); }
+.lesson .head strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.lesson .count { font-size: 13px; color: var(--quiet); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.lesson .body { padding: 2px 14px 14px; }
+.lesson ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.lesson ul:empty { display: none; }
+.lesson li { display: flex; align-items: center; gap: 6px; }
+.lesson li label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 36px; cursor: pointer; }
+.lesson li label span { min-width: 0; overflow-wrap: anywhere; }
+.lesson li small { display: block; color: var(--accent); }
+.lesson li input { flex: none; width: 20px; height: 20px; margin: 0; }
+.lesson .pickgoal { flex: none; padding-inline: 10px; font-size: 13px; }
+.lesson li .icon { flex: none; }
+.finished > summary { padding: 6px 0; border-radius: 10px; font-size: 13px; color: var(--quiet); cursor: pointer; }
+.finished li .text { color: var(--quiet); text-decoration: line-through; }
+.finished > button { margin-top: 8px; }
+.lessons small.now { color: var(--accent); }
+.roomsheet .what { overflow-wrap: anywhere; }
+
+/* Tur sonu sahnesi iki temada da gecedir; renkleri bu yüzden sabit. */
+.roundend { position: fixed; z-index: 3; overflow: hidden; background: #050b10; color: #ece6d8; cursor: pointer; animation: appear .35s ease-out; transition: opacity .3s ease-out; }
+.roundend.leaving { opacity: 0; pointer-events: none; }
+.roundend canvas, .roundend img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .5s ease-out; }
+.roundend.on canvas, .roundend.on img { opacity: 1; }
+.roundend .words { position: absolute; inset: auto 0 0; display: grid; justify-items: center; gap: 8px; padding: 96px 24px max(32px, 7%); text-align: center; background: linear-gradient(transparent, rgb(4 9 14 / .78) 45%, rgb(4 9 14 / .92)); }
+.roundend .words > * { animation: surface .7s ease-out both .7s; }
+.roundend span { color: #e5c07b; font-weight: 600; }
+.roundend p { max-width: 30em; font: 600 clamp(20px, 2.6vw, 30px)/1.35 var(--serif); }
+/* Satır önce cümle sonunda kırılsın. */
+.roundend b { display: inline-block; font-weight: inherit; text-wrap: balance; }
+
 @media (max-width: 860px) { .room { grid-template-columns: minmax(0, 1fr); } }
+@keyframes appear { from { opacity: 0; } }
+@keyframes surface { from { opacity: 0; transform: translateY(10px); } }
 @keyframes breathe { 50% { box-shadow: 0 0 34px color-mix(in srgb, var(--glow) 45%, transparent); } }
 @keyframes speak { to { box-shadow: 0 0 0 7px color-mix(in srgb, var(--ok) 55%, transparent); } }
 @keyframes arrive { from { transform: translateY(18px) scale(.8); opacity: 0; } }
@@ -116,20 +187,15 @@
 }
 @keyframes rest { 0%, 90% { opacity: 1; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .room * { animation-duration: .01s !important; transition: none !important; }
+  .room * { animation-duration: .01s !important; animation-delay: 0s !important; transition: none !important; }
   .room .floating { bottom: 46%; animation: rest 2.6s steps(1) forwards !important; }
 }
 
 /* Telefon kabuğu */
 body.phone { overflow: auto; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
-/* Mikrofon düğmesi aramada kaydırmadan elinin altında kalır. */
-body.phone .callbar.live { position: fixed; z-index: 2; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); background: var(--raised); box-shadow: 0 6px 24px rgb(0 0 0 / .3); }
-body.phone .callbar.live .voices { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; }
-body.phone .callbar.live .callbuttons { width: 100%; }
-body.phone .callbar.live .callbuttons button { flex: 1; }
-body.phone:has(.callbar.live) { padding-bottom: 170px; }
 body.phone .room { overflow: visible; padding: 16px; }
 body.phone button { min-height: 44px; }
-body.phone .callslot .live button { font-size: 15px; }
 body.phone input { font-size: 16px; }
-body.phone #only-call { padding: 24px 16px; display: grid; gap: 18px; text-align: center; }
+body.phone .lesson li label, body.phone .finished > summary { min-height: 44px; }
+body.phone .finished > summary { padding-block: 11px; }
+body.phone .lesson li .icon { width: 44px; }

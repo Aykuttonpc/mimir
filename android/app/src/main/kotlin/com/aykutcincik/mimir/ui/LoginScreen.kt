@@ -22,20 +22,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.aykutcincik.mimir.data.ApiResult
 import com.aykutcincik.mimir.data.AuthResponse
 import com.aykutcincik.mimir.data.LoginRequest
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import com.aykutcincik.mimir.ui.components.MimirPrimaryButton
 import com.aykutcincik.mimir.ui.components.MimirTextField
 import com.aykutcincik.mimir.ui.components.MimirTextLink
+import com.aykutcincik.mimir.ui.components.WellPicture
 import kotlinx.coroutines.launch
 
 @Composable
@@ -43,6 +38,7 @@ fun LoginScreen(
     onLoggedIn: (AuthResponse) -> Unit,
     onAccountPending: (username: String) -> Unit,
     onGoToRegister: () -> Unit,
+    onForgotPassword: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val api = remember { com.aykutcincik.mimir.Apis.mimir() }
@@ -56,48 +52,28 @@ fun LoginScreen(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 28.dp),
+            .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Spacer(Modifier.height(80.dp))
+        Spacer(Modifier.height(48.dp))
 
-        // Brand mark — circular gradient with M
-        Box(
-            modifier = Modifier
-                .size(96.dp)
-                .clip(CircleShape)
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(
-                            MaterialTheme.colorScheme.primary,
-                            MaterialTheme.colorScheme.tertiary,
-                        )
-                    )
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = "M",
-                style = MaterialTheme.typography.displayMedium.copy(fontWeight = FontWeight.Bold),
-                color = androidx.compose.ui.graphics.Color.White,
-            )
-        }
-
-        Spacer(Modifier.height(20.dp))
+        WellPicture(size = 160.dp)
+        Spacer(Modifier.height(16.dp))
 
         Text(
             text = "Mimir",
-            style = MaterialTheme.typography.displayLarge.copy(fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.primary,
+            style = MaterialTheme.typography.displayLarge,
+            color = MaterialTheme.colorScheme.onBackground,
         )
+        Spacer(Modifier.height(4.dp))
         Text(
             text = "Bilgelik kuyusunun başı",
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
-        Spacer(Modifier.height(48.dp))
+        Spacer(Modifier.height(32.dp))
 
         MimirTextField(
             value = usernameOrEmail,
@@ -107,7 +83,7 @@ fun LoginScreen(
             enabled = !loading,
         )
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(12.dp))
 
         MimirTextField(
             value = password,
@@ -126,7 +102,7 @@ fun LoginScreen(
             )
         }
 
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(24.dp))
 
         Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             MimirPrimaryButton(
@@ -146,6 +122,7 @@ fun LoginScreen(
                             is ApiResult.Error -> {
                                 errorText = when (r.errorKey) {
                                     "invalid_credentials" -> "Kullanıcı adı veya şifre hatalı."
+                                    "vpn_required" -> "Yönetici hesabına yalnızca VPN açıkken girilir. VPN'i açıp yeniden dene."
                                     "account_not_active" -> { onAccountPending(usernameOrEmail); null }
                                     else -> "Giriş başarısız (HTTP ${r.code}${r.errorKey?.let { " — $it" } ?: ""})."
                                 }
@@ -164,8 +141,9 @@ fun LoginScreen(
         }
 
         Spacer(Modifier.height(16.dp))
+        MimirTextLink(text = "Şifremi unuttum", onClick = onForgotPassword)
         MimirTextLink(text = "Davet token'ım var, kayıt ol", onClick = onGoToRegister)
 
-        Spacer(Modifier.height(40.dp))
+        Spacer(Modifier.height(48.dp))
     }
 }

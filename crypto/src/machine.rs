@@ -195,6 +195,10 @@ impl CryptoMachine {
         self.lock().decrypt(&peer_curve25519, &envelope)
     }
 
+    pub(crate) fn user_id(&self) -> String {
+        self.lock().user_id.clone()
+    }
+
     pub(crate) fn lock(&self) -> MutexGuard<'_, State> {
         // Zehirlenmiş kilitte durum yine de tutarlıdır: vodozemac çağrıları yarıda bırakmaz.
         self.state.lock().unwrap_or_else(|e| e.into_inner())

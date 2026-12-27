@@ -35,12 +35,10 @@ public class RoomPulse(IHubContext<DmHub> hub, IPushDispatcher push)
     public async Task NotifyAsync(IEnumerable<Guid> users, Guid conversation, string kind, string title, string text)
     {
         var notice = new RoomNoticeDto(conversation, kind, title, text, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
-        foreach (var user in users)
-        {
-            _notices[user] = notice;
-            await hub.Clients.Group($"user-{user}").SendAsync("RoomNotice", notice);
-            await push.SendPomodoroSignalAsync(user);
-        }
+        var all = users.ToList();
+        foreach (var user in all) _notices[user] = notice;
+        await hub.Clients.Groups(all.ConvertAll(u => $"user-{u}")).SendAsync("RoomNotice", notice);
+        foreach (var user in all) await push.SendPomodoroSignalAsync(user, kind == "plan");
     }
 
     public RoomNoticeDto? NoticeOf(Guid user) =>

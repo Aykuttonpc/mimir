@@ -28,6 +28,7 @@ struct LoginView: View {
                     ErrorText(message: error)
                 }
                 Section {
+                    NavigationLink("Şifremi unuttum") { ResetView(account: username) }
                     NavigationLink("Davetim var, kayıt ol") { RegisterView() }
                 }
             }
@@ -62,7 +63,7 @@ struct RegisterView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
             }
-            Section("Hesap") {
+            Section {
                 TextField("E-posta", text: $email)
                     .textContentType(.emailAddress)
                     .keyboardType(.emailAddress)
@@ -74,6 +75,10 @@ struct RegisterView: View {
                     .autocorrectionDisabled()
                 SecureField("Parola", text: $password)
                     .textContentType(.newPassword)
+            } header: {
+                Text("Hesap")
+            } footer: {
+                Text("Kullanıcı adı en az 3 karakter: Türkçe karakter ve boşluk olmadan harf, rakam, alt çizgi. Parola en az 8 karakter.")
             }
             Section {
                 Button {
@@ -91,20 +96,118 @@ struct RegisterView: View {
         .navigationTitle("Kayıt")
     }
 
+    // Sunucudaki kuralların aynısı; sunucu hangi alanı reddettiğini söylemez.
+    private var problem: String? {
+        if !email.contains("@") { return "Geçerli bir e-posta adresi yaz." }
+        if name.range(of: "^[a-zA-Z0-9_]{3,50}$", options: .regularExpression) == nil {
+            return "Kullanıcı adında yalnızca harf, rakam ve alt çizgi olabilir; Türkçe karakter ve boşluk olmaz. 3-50 karakter."
+        }
+        // Sunucu uzunluğu UTF-16 birimiyle sayar.
+        if !(8...72).contains(password.utf16.count) { return "Parola 8-72 karakter olmalı." }
+        return nil
+    }
+
+    private var name: String { username.trimmingCharacters(in: .whitespaces) }
+
     private func submit() async {
+        error = problem
+        if error != nil { return }
         isBusy = true
-        error = nil
         defer { isBusy = false }
         do {
             let response = try await APIClient.register(RegisterRequest(
                 invitationToken: invitation.trimmingCharacters(in: .whitespacesAndNewlines),
                 email: email.trimmingCharacters(in: .whitespaces),
-                username: username.trimmingCharacters(in: .whitespaces),
+                username: name,
                 password: password
             ))
             result = response.message
         } catch {
             self.error = error.localizedDescription
         }
+    }
+}
+
+/// Kod isteme ve yeni parola; doğrulama e-postası ulaşmayan kayıtlar da buradan ilerler.
+struct ResetView: View {
+    @EnvironmentObject private var session: Session
+    @State var account: String
+    @State private var sent = false
+    @State private var code = ""
+    @State private var password = ""
+    @State private var again = ""
+    @State private var error: String?
+    @State private var result: String?
+    @State private var isBusy = false
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("Kullanıcı adı ya da e-posta", text: $account)
+                    .textContentType(.username)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .disabled(sent)
+            } footer: {
+                Text(sent
+                    ? "Bu hesap varsa e-postasına 8 haneli bir kod gitti. Gelmediyse istenmeyen posta klasörüne de bak."
+                    : "E-postana 15 dakika geçerli bir kod göndeririz. Doğrulama e-postası ulaşmadıysa da bu yolu kullan.")
+            }
+            if sent && result == nil {
+                Section {
+                    TextField("E-postadaki kod", text: $code)
+                        .textContentType(.oneTimeCode)
+                        .keyboardType(.numberPad)
+                    SecureField("Yeni parola", text: $password).textContentType(.newPassword)
+                    SecureField("Yeni parola, tekrar", text: $again).textContentType(.newPassword)
+                } footer: {
+                    Text("Parola en az 8 karakter.")
+                }
+            }
+            Section {
+                if let result {
+                    Text(result)
+                } else {
+                    Button {
+                        Task { await (sent ? reset() : request()) }
+                    } label: {
+                        if isBusy { ProgressView() } else { Text(sent ? "Parolayı yenile" : "Kod gönder") }
+                    }
+                    .disabled(isBusy || account.isEmpty || (sent && (code.isEmpty || password.isEmpty)))
+                    if sent {
+                        Button("Kod gelmedi, yeniden gönder") { Task { await request() } }.disabled(isBusy)
+                    }
+                }
+                ErrorText(message: error)
+            }
+        }
+        .navigationTitle("Şifre yenile")
+    }
+
+    private func request() async {
+        await run {
+            try await session.core.run("forgotPassword", ["account": account])
+            code = ""
+            sent = true
+        }
+    }
+
+    private func reset() async {
+        // Sunucu uzunluğu UTF-16 birimiyle sayar.
+        guard (8...72).contains(password.utf16.count) else { error = "Parola 8-72 karakter olmalı."; return }
+        guard password == again else { error = "Parolalar aynı değil."; return }
+        await run {
+            let status: String = try await session.core.call("resetPassword", ["account": account, "code": code, "password": password])
+            result = status == "Active"
+                ? "Parolan yenilendi. Geri dönüp yeni parolanla gir."
+                : "Parolan yenilendi, e-postan doğrulandı. Yönetici onaylayınca giriş yapabilirsin."
+        }
+    }
+
+    private func run(_ work: () async throws -> Void) async {
+        isBusy = true
+        error = nil
+        defer { isBusy = false }
+        do { try await work() } catch { self.error = error.localizedDescription }
     }
 }

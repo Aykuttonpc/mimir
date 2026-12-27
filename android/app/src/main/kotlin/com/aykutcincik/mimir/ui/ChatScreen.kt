@@ -1,5 +1,9 @@
 package com.aykutcincik.mimir.ui
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -7,13 +11,16 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -23,11 +30,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -39,11 +45,10 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
-import com.aykutcincik.mimir.ui.components.MimirAvatar
-import com.aykutcincik.mimir.ui.components.SecurityBanner
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -58,17 +63,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aykutcincik.mimir.crypto.E2ee
 import com.aykutcincik.mimir.crypto.E2eeException
 import com.aykutcincik.mimir.crypto.MessageBox
+import com.aykutcincik.mimir.crypto.PhotoBox
+import com.aykutcincik.mimir.crypto.ffi.BodyKind
+import com.aykutcincik.mimir.crypto.ffi.GroupSecurityView
 import com.aykutcincik.mimir.crypto.ffi.PeerTrust
+import com.aykutcincik.mimir.crypto.ffi.bodyKind
+import com.aykutcincik.mimir.crypto.ffi.bodyPreview
 import com.aykutcincik.mimir.data.ApiResult
 import com.aykutcincik.mimir.data.MessageDto
 import com.aykutcincik.mimir.realtime.RealtimeClient
+import com.aykutcincik.mimir.ui.components.MimirAvatar
+import com.aykutcincik.mimir.ui.components.SecurityBanner
+import com.aykutcincik.mimir.ui.components.mimirFieldColors
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -94,6 +108,7 @@ fun ChatScreen(
     onStartCall: ((peerUserId: String) -> Unit)? = null,
     onOpenSecurity: ((peerUserId: String) -> Unit)? = null,
     onOpenRoom: ((title: String, pomodoro: Boolean) -> Unit)? = null,
+    onOpenGroupSecurity: ((title: String, encrypt: Boolean) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
@@ -116,6 +131,19 @@ fun ChatScreen(
     var trust by remember { mutableStateOf<PeerTrust?>(null) }
     val blocked by MessageBox.blocked.collectAsState()
     var errorText by remember { mutableStateOf<String?>(null) }
+    var encrypted by remember { mutableStateOf(isGroup && E2ee.isGroupEncrypted(conversationId)) }
+    var guard by remember { mutableStateOf<GroupSecurityView?>(null) }
+
+    /** Ağ yokken son bilinen durum kalır. */
+    suspend fun checkGroup() {
+        if (!isGroup) return
+        try {
+            guard = MessageBox.withGroups { it.security(conversationId) }
+        } catch (_: E2eeException) {
+            // Şifreli olduğu yine de cihazdaki kayıttan bilinir.
+        }
+        encrypted = E2ee.isGroupEncrypted(conversationId)
+    }
 
     /** Bekleyenleri indirir ve sohbeti cihazdaki kayıttan yükler; bağlantı yoksa eldeki gösterilir. */
     suspend fun refreshLocal() {
@@ -124,6 +152,10 @@ fun ChatScreen(
         errorText = if (local == null) "Bu cihazda şifreleme hazır değil. Uygulamayı yeniden aç." else null
         messages.clear()
         messages.addAll(local.orEmpty())
+        if (isGroup) {
+            encrypted = E2ee.isGroupEncrypted(conversationId)
+            if (groupUnsettled(encrypted, guard) || blocked.isNotEmpty()) checkGroup()
+        }
     }
 
     suspend fun refreshTrust() {
@@ -152,6 +184,8 @@ fun ChatScreen(
     var peerTyping by remember { mutableStateOf(false) }
     var peerOnline by remember { mutableStateOf(false) }
     var peerLastSeen by remember { mutableStateOf<String?>(null) }
+    // Yanıt gelmeden "uzun zaman önce" yazmak yanlış bilgi olurdu.
+    var presenceKnown by remember { mutableStateOf(false) }
     var typingResetJob by remember { mutableStateOf<Job?>(null) }
     var lastTypingSent by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
@@ -160,6 +194,9 @@ fun ChatScreen(
     var editingMessage by remember { mutableStateOf<MessageDto?>(null) }
     var editText by remember { mutableStateOf("") }
     var deletingMessage by remember { mutableStateOf<MessageDto?>(null) }
+
+    var pickedPhoto by remember { mutableStateOf<Uri?>(null) }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { pickedPhoto = it }
 
     LaunchedEffect(conversationId) {
         // Conversation detail (members + DM peer presence info)
@@ -186,6 +223,7 @@ fun ChatScreen(
                             val friendsApi = com.aykutcincik.mimir.Apis.friends(accessToken)
                             val list = friendsApi.listFriends()
                             if (list is ApiResult.Success) {
+                                presenceKnown = true
                                 list.value.firstOrNull { it.userId == peerUserId }?.let {
                                     peerOnline = it.isOnline
                                     peerLastSeen = it.lastSeenAt
@@ -213,9 +251,17 @@ fun ChatScreen(
             when (ev) {
                 is RealtimeClient.RealtimeEvent.Connected -> {
                     connected = true
+                    guard = null
                     refreshLocal()
                     refreshTrust()
                 }
+                is RealtimeClient.RealtimeEvent.GroupKeysChanged ->
+                    if (ev.event.conversationId == conversationId) {
+                        refreshLocal()
+                        checkGroup()
+                    }
+                // Onay bekleyen kendi cihazı gruba yazmayı durdurur; uyarı hemen değişsin.
+                is RealtimeClient.RealtimeEvent.DevicesChanged -> checkGroup()
                 is RealtimeClient.RealtimeEvent.Disconnected -> connected = false
                 is RealtimeClient.RealtimeEvent.Received -> {
                     if (ev.msg.conversationId == conversationId) {
@@ -238,17 +284,20 @@ fun ChatScreen(
                     val pid = peerUserId
                     if (pid != null && ev.event.userId == pid) {
                         peerOnline = ev.event.online
+                        presenceKnown = true
                         if (ev.event.lastSeenAt != null) peerLastSeen = ev.event.lastSeenAt
                     }
                 }
                 is RealtimeClient.RealtimeEvent.MemberAdded -> {
                     if (ev.event.conversationId == conversationId) {
                         memberUsernames[ev.event.member.userId] = ev.event.member.username
+                        checkGroup()
                     }
                 }
                 is RealtimeClient.RealtimeEvent.MemberRemoved -> {
                     if (ev.event.conversationId == conversationId) {
                         memberUsernames.remove(ev.event.userId)
+                        if (ev.event.userId != currentUserId) checkGroup()
                     }
                 }
                 is RealtimeClient.RealtimeEvent.Renamed,
@@ -300,26 +349,30 @@ fun ChatScreen(
         }
     }
 
+    val security = groupTrust(encrypted, guard, currentUserId)
     Scaffold(
         topBar = {
-            CenterAlignedTopAppBar(
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+            // Hazır çubuğun boyu sabit; büyük yazıda "şifreli değil" uyarısı kesilirdi.
+            Surface(color = MaterialTheme.colorScheme.background) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(TopAppBarDefaults.windowInsets)
+                        .heightIn(min = 64.dp)
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Geri")
+                    }
+                    Row(
+                        modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         if (isGroup) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(androidx.compose.foundation.shape.CircleShape)
-                                    .background(MaterialTheme.colorScheme.secondaryContainer),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    Icons.Default.Group,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.size(22.dp),
-                                )
-                            }
+                            if (pomodoro == true) WellIcon(size = 36.dp)
+                            else MimirAvatar(username = displayName, size = 36.dp, group = true)
                         } else {
                             MimirAvatar(username = displayName, size = 36.dp, online = peerOnline)
                         }
@@ -327,16 +380,31 @@ fun ChatScreen(
                         Column {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    text = if (isGroup) displayName else "@$displayName",
+                                    text = if (isGroup) groupName else "@$displayName",
                                     style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
                                 )
+                                if (isGroup && security.locked) {
+                                    Spacer(Modifier.size(4.dp))
+                                    Icon(
+                                        Icons.Filled.Lock,
+                                        contentDescription = "Uçtan uca şifreli, ayrıntıyı göster",
+                                        tint = MaterialTheme.colorScheme.tertiary,
+                                        modifier = Modifier
+                                            .clickable { onOpenGroupSecurity?.invoke(groupName, false) }
+                                            .padding(4.dp)
+                                            .size(16.dp),
+                                    )
+                                }
                                 val peer = peerUserId
                                 if (peer != null && (trust == PeerTrust.TRUSTED || trust == PeerTrust.NEW_DEVICE)) {
                                     Spacer(Modifier.size(4.dp))
                                     Icon(
                                         Icons.Filled.Lock,
                                         contentDescription = "Uçtan uca şifreli, güvenlik kodunu göster",
-                                        tint = MaterialTheme.colorScheme.primary,
+                                        tint = MaterialTheme.colorScheme.tertiary,
                                         modifier = Modifier
                                             .clickable { onOpenSecurity?.invoke(peer) }
                                             .padding(4.dp)
@@ -348,25 +416,20 @@ fun ChatScreen(
                                 !connected -> "bağlanıyor…"
                                 peerTyping && !isGroup -> "yazıyor…"
                                 peerTyping && isGroup -> "biri yazıyor…"
-                                isGroup -> "${memberUsernames.size} üye · uçtan uca şifreli değil"
+                                isGroup -> if (memberUsernames.isEmpty()) security.text
+                                    else "${security.text} · ${memberUsernames.size} üye"
                                 peerOnline -> "çevrimiçi"
+                                !presenceKnown -> ""
                                 else -> "son görülme: ${com.aykutcincik.mimir.util.PresenceFormat.lastSeenLabel(peerLastSeen)}"
                             }
                             Text(
                                 text = statusLine,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (peerOnline || peerTyping) MaterialTheme.colorScheme.primary
+                                color = if (peerOnline || peerTyping) MaterialTheme.colorScheme.tertiary
                                 else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Geri")
-                    }
-                },
-                actions = {
                     val isRoom = pomodoro
                     if (isGroup && isRoom != null && onOpenRoom != null) {
                         IconButton(onClick = { onOpenRoom(groupName, isRoom) }) {
@@ -376,7 +439,7 @@ fun ChatScreen(
                     }
                     if (isGroup && onOpenGroupDetail != null) {
                         IconButton(onClick = onOpenGroupDetail) {
-                            Icon(Icons.Filled.Info, contentDescription = "Grup bilgisi")
+                            Icon(Icons.Filled.Info, contentDescription = "Grup bilgisi", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     val pid = peerUserId
@@ -389,14 +452,19 @@ fun ChatScreen(
                             )
                         }
                     }
-                },
-                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                ),
-            )
+                }
+            }
         },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+            security.banner?.takeIf { isGroup }?.let { text ->
+                val encrypts = security.offersEncryption
+                SecurityBanner(
+                    text,
+                    action = if (encrypts) "Şifrelemeyi aç" else "İncele",
+                    onClick = { onOpenGroupSecurity?.invoke(groupName, encrypts) },
+                )
+            }
             val peer = peerUserId
             if (peer != null && (peer in blocked || trust == PeerTrust.IDENTITY_CHANGED)) {
                 SecurityBanner(
@@ -421,13 +489,20 @@ fun ChatScreen(
                 )
             } else {
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize().weight(1f).padding(horizontal = 8.dp),
+                    modifier = Modifier.fillMaxSize().weight(1f).padding(horizontal = 16.dp),
                     state = listState,
+                    contentPadding = PaddingValues(vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     items(messages, key = { it.id }) { m ->
+                        if (m.id.startsWith("notice:")) {
+                            GroupNoticeRow(m.content)
+                            return@items
+                        }
                         MessageBubble(
                             m = m,
+                            accessToken = accessToken,
+                            currentUserId = currentUserId,
                             isMine = m.senderId == currentUserId,
                             isGroup = isGroup,
                             senderUsername = memberUsernames[m.senderId],
@@ -453,9 +528,17 @@ fun ChatScreen(
 
             if (editingMessage == null) sendError?.let { SendErrorText(it) }
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                IconButton(
+                    onClick = {
+                        photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                    enabled = !sending,
+                ) {
+                    Icon(Icons.Filled.Photo, contentDescription = "Fotoğraf gönder", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 OutlinedTextField(
                     value = input,
                     onValueChange = ::handleInputChange,
@@ -464,9 +547,10 @@ fun ChatScreen(
                     modifier = Modifier.weight(1f),
                     enabled = !sending,
                     maxLines = 4,
-                    shape = MaterialTheme.shapes.extraLarge,
+                    shape = MaterialTheme.shapes.large,
+                    colors = mimirFieldColors(),
                 )
-                Spacer(Modifier.size(10.dp))
+                Spacer(Modifier.size(8.dp))
                 FilledIconButton(
                     onClick = {
                         val content = input.trim()
@@ -490,9 +574,11 @@ fun ChatScreen(
                                     realtime.sendTyping(conversationId, false)
                                     lastTypingSent = false
                                 }
+                                if (isGroup && groupUnsettled(encrypted, guard)) checkGroup()
                             } catch (e: E2eeException) {
                                 sendError = e.message
                                 refreshTrust()
+                                checkGroup()
                             }
                             sending = false
                         }
@@ -511,6 +597,26 @@ fun ChatScreen(
         }
     }
 
+    pickedPhoto?.let { uri ->
+        PhotoDraftDialog(
+            uri = uri,
+            title = if (isGroup) groupName else "@$displayName",
+            send = { draft ->
+                try {
+                    PhotoBox.send(
+                        accessToken, currentUserId, conversationId, if (isGroup) null else resolvePeer(), isGroup, draft,
+                    )
+                } catch (e: E2eeException) {
+                    refreshTrust()
+                    throw e
+                }
+                messages.clear()
+                messages.addAll(MessageBox.page(currentUserId, conversationId).orEmpty())
+            },
+            onClose = { pickedPhoto = null },
+        )
+    }
+
     // Edit dialog
     val editing = editingMessage
     if (editing != null) {
@@ -524,6 +630,7 @@ fun ChatScreen(
                         onValueChange = { editText = it; sendError = null },
                         modifier = Modifier.fillMaxWidth(),
                         maxLines = 6,
+                        colors = mimirFieldColors(),
                     )
                     sendError?.let { SendErrorText(it) }
                 }
@@ -596,10 +703,24 @@ private fun SendErrorText(text: String) {
     )
 }
 
+/** Üyelik ve anahtar değişikliği; sunucudan değil, doğrulanmış grup kaydından gelir. */
+@Composable
+private fun GroupNoticeRow(text: String) {
+    Text(
+        text = text,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodySmall,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 6.dp),
+    )
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MessageBubble(
     m: MessageDto,
+    accessToken: String,
+    currentUserId: String,
     isMine: Boolean,
     isGroup: Boolean,
     senderUsername: String?,
@@ -609,13 +730,14 @@ private fun MessageBubble(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val bg = if (isMine) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
-    val fg = if (isMine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+    val kind = remember(m.content) { bodyKind(m.content) }
+    val bg = if (isMine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
+    val fg = if (isMine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
     val align = if (isMine) Alignment.End else Alignment.Start
     val shape = RoundedCornerShape(
-        topStart = 16.dp, topEnd = 16.dp,
-        bottomStart = if (isMine) 16.dp else 4.dp,
-        bottomEnd = if (isMine) 4.dp else 16.dp,
+        topStart = 14.dp, topEnd = 14.dp,
+        bottomStart = if (isMine) 14.dp else 4.dp,
+        bottomEnd = if (isMine) 4.dp else 14.dp,
     )
     Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = align) {
         Box {
@@ -628,33 +750,37 @@ private fun MessageBubble(
                         onClick = {},
                         onLongClick = onLongPress,
                     )
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(if (kind is BodyKind.Photo) PaddingValues(4.dp) else PaddingValues(horizontal = 12.dp, vertical = 8.dp)),
             ) {
                 Column {
                     if (isGroup && !isMine && senderUsername != null) {
                         Text(
                             text = "@$senderUsername",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.secondary,
                         )
                     }
-                    Text(
-                        text = m.content,
-                        color = fg,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+                    if (kind is BodyKind.Photo) {
+                        PhotoBubble(accessToken, currentUserId, m.id, kind.note, isMine, onLongPress)
+                    } else {
+                        Text(
+                            text = remember(m.content) { bodyPreview(m.content) },
+                            color = fg,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
                     if (m.editedAt != null) {
                         Text(
                             text = "düzenlendi",
                             style = MaterialTheme.typography.labelSmall.copy(fontStyle = FontStyle.Italic),
-                            color = fg.copy(alpha = 0.7f),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
             }
             if (isMine) {
                 DropdownMenu(expanded = menuOpen, onDismissRequest = onDismissMenu) {
-                    DropdownMenuItem(text = { Text("Düzenle") }, onClick = onEdit)
+                    if (kind is BodyKind.Text) DropdownMenuItem(text = { Text("Düzenle") }, onClick = onEdit)
                     DropdownMenuItem(text = { Text("Sil") }, onClick = onDelete)
                 }
             }

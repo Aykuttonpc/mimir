@@ -162,7 +162,8 @@ fn onaylanan_bilgisayar_her_yerde_calisir() {
     assert_eq!(receive(&telefon, BERK, "m1", &wire).unwrap(), "ikinize de");
     assert_eq!(receive(&pc, BERK, "m1", &wire).unwrap(), "ikinize de");
 
-    // Bilgisayardan yazılan telefonda da görünür.
+    // Bilgisayardan yazılan, bilgisayar telefonu onaylayınca telefonda da görünür.
+    pc.approve_own_device(curve(&telefon)).unwrap();
     sessions(&pc, BERK, &[&berk]);
     sessions(&pc, ALI, &[&telefon]);
     let wire = pc.seal(BERK.into(), message("m2", "pc'den"), None).unwrap();
@@ -239,4 +240,70 @@ fn guven_kararlari_saklanir() {
     assert_eq!(ali.update_directory(BERK.into(), vec![entry(&berk)]), PeerTrust::Trusted);
     let wire = ali.seal(BERK.into(), message("m1", "hâlâ buradayız"), None).unwrap();
     assert_eq!(receive(&berk, ALI, "m1", &wire).unwrap(), "hâlâ buradayız");
+}
+
+#[test]
+fn ilk_gorulen_kendi_cihazina_kendiliginden_guvenilmez() {
+    let (ali, berk, hayalet) = (machine(ALI), machine(BERK), machine(ALI));
+    let trust = ali.update_directory(ALI.into(), vec![entry(&ali), entry(&hayalet)]);
+    assert_eq!(trust, PeerTrust::IdentityChanged);
+    ali.update_directory(BERK.into(), vec![entry(&berk)]);
+    assert!(ali.missing_sessions(ALI.into()).is_empty());
+
+    // Sunucu hayaleti iki tarafa da gösterse bile kodlar tutmaz.
+    berk.update_directory(BERK.into(), vec![entry(&berk)]);
+    berk.update_directory(ALI.into(), vec![entry(&ali), entry(&hayalet)]);
+    assert_ne!(ali.safety_number(BERK.into()), berk.safety_number(ALI.into()));
+
+    // Cihaz gerçekten Ali'ninse onayladığında kodlar yeniden aynı olur.
+    ali.approve_own_device(curve(&hayalet)).unwrap();
+    assert_eq!(ali.safety_number(BERK.into()), berk.safety_number(ALI.into()));
+}
+
+#[test]
+fn kendi_cihaz_kodu_iki_cihazda_ayni_araya_girende_farkli() {
+    let (telefon, pc, hayalet) = (machine(ALI), machine(ALI), machine(ALI));
+    let all = || vec![entry(&telefon), entry(&pc), entry(&hayalet)];
+    telefon.update_directory(ALI.into(), all());
+    pc.update_directory(ALI.into(), all());
+
+    let code = telefon.own_device_code(curve(&pc)).unwrap();
+    assert_eq!(pc.own_device_code(curve(&telefon)).unwrap(), code);
+    assert_eq!(code.chars().filter(char::is_ascii_digit).count(), 60);
+    assert_ne!(telefon.own_device_code(curve(&hayalet)).unwrap(), code);
+
+    // Bir cihazın onaylanması ötekilerin kodunu değiştirmez.
+    telefon.approve_own_device(curve(&hayalet)).unwrap();
+    assert_eq!(telefon.own_device_code(curve(&pc)).unwrap(), code);
+
+    // Rehberden kalkan cihaz karşılaştırılmaz.
+    telefon.update_directory(ALI.into(), vec![entry(&telefon)]);
+    assert_eq!(telefon.own_device_code(curve(&pc)), None);
+}
+
+#[test]
+fn onayli_eski_cihaz_yeni_cihaza_otekileri_de_tanitir() {
+    let (telefon, tablet, pc) = (machine(ALI), machine(ALI), machine(ALI));
+    telefon.update_directory(ALI.into(), vec![entry(&telefon), entry(&tablet)]);
+    let signature = telefon.approve_own_device(curve(&tablet)).unwrap();
+    let mut approved = entry(&tablet);
+    approved.approved_by = Some(ApprovedBy { ed25519: telefon.identity_keys().ed25519, signature });
+    let list = || vec![entry(&telefon), approved.clone(), entry(&pc)];
+
+    pc.update_directory(ALI.into(), list());
+    assert!(pc.devices_of(ALI.into()).iter().all(|d| !d.trusted));
+    pc.approve_own_device(curve(&telefon)).unwrap();
+    assert_eq!(pc.update_directory(ALI.into(), list()), PeerTrust::Trusted);
+}
+
+#[test]
+fn eski_surumde_guvenilen_kendi_cihazi_guvenilir_kalir() {
+    let (telefon, pc) = (machine(ALI), machine(ALI));
+    telefon.update_directory(ALI.into(), vec![entry(&telefon), entry(&pc)]);
+    // Eski sürüm ilk görülen cihazı kendiliğinden güvenilir yazıyordu; kayıt aynı biçimde.
+    telefon.trust_device(ALI.into(), curve(&pc)).unwrap();
+    let state = telefon.export_state(KEY.to_vec()).unwrap();
+    let telefon = CryptoMachine::restore(state, KEY.to_vec()).unwrap();
+    let trust = telefon.update_directory(ALI.into(), vec![entry(&telefon), entry(&pc)]);
+    assert_eq!(trust, PeerTrust::Trusted);
 }

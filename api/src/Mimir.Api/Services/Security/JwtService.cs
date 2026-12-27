@@ -10,7 +10,7 @@ public record AccessToken(string Value, DateTime ExpiresAt);
 
 public interface IJwtService
 {
-    AccessToken IssueAccessToken(User user);
+    AccessToken IssueAccessToken(User user, Guid? session = null);
     int RefreshTokenDays { get; }
 }
 
@@ -22,7 +22,7 @@ public class JwtService : IJwtService
 
     public int RefreshTokenDays => int.TryParse(_config["Jwt:RefreshTokenDays"], out var d) ? d : 30;
 
-    public AccessToken IssueAccessToken(User user)
+    public AccessToken IssueAccessToken(User user, Guid? session = null)
     {
         var key = _config["Jwt:Key"]!;
         var issuer = _config["Jwt:Issuer"]!;
@@ -37,6 +37,8 @@ public class JwtService : IJwtService
             new("username", user.Username),
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
         };
+        if (session is not null)
+            claims.Add(new Claim(SessionGate.Claim, session.Value.ToString()));
         if (user.IsAdmin)
             claims.Add(new Claim("admin", "true"));
 

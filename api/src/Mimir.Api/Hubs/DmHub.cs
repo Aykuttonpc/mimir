@@ -26,6 +26,8 @@ public class DmHub : Hub
     private readonly PresenceTracker _presence;
     private readonly IPushDispatcher _push;
     private readonly PendingCallStore _calls;
+    private readonly GroupCallService _groupCalls;
+    private readonly SessionGate _gate;
     private readonly ILogger<DmHub> _logger;
 
     public DmHub(
@@ -35,6 +37,8 @@ public class DmHub : Hub
         PresenceTracker presence,
         IPushDispatcher push,
         PendingCallStore calls,
+        GroupCallService groupCalls,
+        SessionGate gate,
         ILogger<DmHub> logger)
     {
         _db = db;
@@ -43,6 +47,8 @@ public class DmHub : Hub
         _presence = presence;
         _push = push;
         _calls = calls;
+        _groupCalls = groupCalls;
+        _gate = gate;
         _logger = logger;
     }
 
@@ -56,9 +62,18 @@ public class DmHub : Hub
     public override async Task OnConnectedAsync()
     {
         var userId = CurrentUserId;
+        // Önce kaydedilir, sonra sorulur: tam bu sırada kaldırılan cihaz arada kaçamaz.
+        _gate.Track(userId, Context);
+        if (SessionGate.SessionOf(Context.User) is { } session &&
+            await _gate.ClosedReasonAsync(_db, session, Context.ConnectionAborted) is { } reason)
+        {
+            _gate.Untrack(Context.ConnectionId);
+            throw new HubException(reason);
+        }
         await Groups.AddToGroupAsync(Context.ConnectionId, $"user-{userId}");
 
         var transitioned = _presence.TrackConnect(userId);
+        _groupCalls.Deliver(userId);
         _logger.LogDebug("DM Hub connected: user={UserId} conn={ConnId} firstConn={First}",
             userId, Context.ConnectionId, transitioned);
         if (transitioned && await SharesLastSeenAsync(userId))
@@ -71,6 +86,7 @@ public class DmHub : Hub
     public override async Task OnDisconnectedAsync(Exception? exception)
     {
         var userId = CurrentUserId;
+        _gate.Untrack(Context.ConnectionId);
         await Groups.RemoveFromGroupAsync(Context.ConnectionId, $"user-{userId}");
 
         var transitioned = _presence.TrackDisconnect(userId);
@@ -157,9 +173,20 @@ public class DmHub : Hub
             .Where(u => u.Id == me).Select(u => u.Username).FirstOrDefaultAsync() ?? "";
 
         var offer = new IncomingCallEvent(me, callerUsername, sdpOffer);
+        Post(toGuid, "IncomingCall", offer);
+        // Uyanan telefon teklifi hemen sorar; kayıt uyandırmadan önce biter.
         await _calls.SaveAsync(toGuid, offer);
-        await Clients.Group($"user-{toGuid}").SendAsync("IncomingCall", offer);
-        await _push.SendIncomingCallSignalAsync(toGuid);
+        _ = WakeAsync(toGuid);
+    }
+
+    // Bağlantı başına tek çağrı işlenir: burada beklenen her şey aynı kişinin sonraki ağ adreslerini de bekletir.
+    private void Post(Guid user, string name, object body) =>
+        _ = Clients.Group($"user-{user}").SendAsync(name, body);
+
+    private async Task WakeAsync(Guid user)
+    {
+        try { await _push.SendIncomingCallSignalAsync(user); }
+        catch (Exception ex) { _logger.LogWarning("Arama uyandırması gönderilemedi: {Error}", ex.GetType().Name); }
     }
 
     private static void RequireSealed(string? payload)
@@ -169,10 +196,10 @@ public class DmHub : Hub
     }
 
     // Aynı hesabın çalmaya devam eden öteki cihazları sussun.
-    private async Task SettleIncomingAsync(Guid me, Guid caller)
+    private Task SettleIncomingAsync(Guid me, Guid caller)
     {
-        await _calls.ClearAsync(me, caller);
-        await Clients.OthersInGroup($"user-{me}").SendAsync("CallHandled", new CallHandledEvent(caller));
+        _ = Clients.OthersInGroup($"user-{me}").SendAsync("CallHandled", new CallHandledEvent(caller));
+        return _calls.ClearAsync(me, caller);
     }
 
     public async Task AnswerCall(string toUserId, string sdpAnswer)
@@ -181,9 +208,8 @@ public class DmHub : Hub
         if (!Guid.TryParse(toUserId, out var toGuid)) throw new HubException("invalid_user_id");
         if (!await _friends.AreAcceptedAsync(me, toGuid)) throw new HubException("not_friends");
         RequireSealed(sdpAnswer);
+        Post(toGuid, "CallAnswered", new CallAnsweredEvent(me, sdpAnswer));
         await SettleIncomingAsync(me, toGuid);
-        await Clients.Group($"user-{toGuid}")
-            .SendAsync("CallAnswered", new CallAnsweredEvent(me, sdpAnswer));
     }
 
     public async Task SendIceCandidate(string toUserId, string candidate)
@@ -192,8 +218,7 @@ public class DmHub : Hub
         if (!Guid.TryParse(toUserId, out var toGuid)) return;
         if (!await _friends.AreAcceptedAsync(me, toGuid)) return;
         RequireSealed(candidate);
-        await Clients.Group($"user-{toGuid}")
-            .SendAsync("IceCandidate", new IceCandidateEvent(me, candidate));
+        Post(toGuid, "IceCandidate", new IceCandidateEvent(me, candidate));
     }
 
     public async Task RejectCall(string toUserId)
@@ -201,9 +226,8 @@ public class DmHub : Hub
         var me = CurrentUserId;
         if (!Guid.TryParse(toUserId, out var toGuid)) return;
         if (!await _friends.AreAcceptedAsync(me, toGuid)) return;
+        Post(toGuid, "CallRejected", new CallSimpleEvent(me));
         await SettleIncomingAsync(me, toGuid);
-        await Clients.Group($"user-{toGuid}")
-            .SendAsync("CallRejected", new CallSimpleEvent(me));
     }
 
     public async Task EndCall(string toUserId)
@@ -211,9 +235,8 @@ public class DmHub : Hub
         var me = CurrentUserId;
         if (!Guid.TryParse(toUserId, out var toGuid)) return;
         if (!await _friends.AreAcceptedAsync(me, toGuid)) return;
+        Post(toGuid, "CallEnded", new CallSimpleEvent(me));
         // Arayan vazgeçtiyse karşıda bekleyen teklif de geçersizdir.
         await _calls.ClearAsync(toGuid, me);
-        await Clients.Group($"user-{toGuid}")
-            .SendAsync("CallEnded", new CallSimpleEvent(me));
     }
 }

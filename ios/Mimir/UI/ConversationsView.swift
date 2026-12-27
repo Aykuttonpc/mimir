@@ -29,12 +29,16 @@ struct ConversationsView: View {
                     .accessibilityLabel("Yeni grup")
             }
             .sheet(isPresented: $createsGroup) {
-                NewGroupView { path.append($0) }
+                NewGroupView { group in
+                    path.append(group)
+                    if group.pomodoro { path.append(RoomTarget(id: group.id, title: group.title)) }
+                }
             }
             .navigationDestination(for: RoomTarget.self) { RoomView(target: $0) }
             .navigationDestination(for: Conversation.self) { conversation in
                 ChatView(conversationId: conversation.id, title: conversation.title,
-                         peer: conversation.peer, direct: conversation.direct, pomodoro: conversation.pomodoro)
+                         peer: conversation.peer, direct: conversation.direct, pomodoro: conversation.pomodoro,
+                         startsEncrypted: conversation.encrypted)
             }
             .refreshable { await load("refreshConversations") }
             .task(id: session.revision) { await load("conversations") }
@@ -57,12 +61,14 @@ private struct ConversationRow: View {
     let conversation: Conversation
 
     var body: some View {
-        HStack {
+        HStack(spacing: 12) {
+            if conversation.pomodoro {
+                Image("Kuyu").frame(width: 40, height: 40)
+            } else {
+                AvatarView(name: conversation.title, group: !conversation.direct)
+            }
             VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    if conversation.pomodoro { Image("Kuyu").foregroundStyle(.tint) }
-                    Text(conversation.title).font(.headline)
-                }
+                Text(conversation.title).font(.headline)
                 if let last = conversation.lastText {
                     Text(last)
                         .font(.subheadline)

@@ -32,8 +32,10 @@ builder.Services.AddDbContext<MimirDbContext>(opts => opts.UseNpgsql(connStr));
 // ─────────────────────────── Redis ─────────────────────────────
 var redisConnStr = builder.Configuration["Redis:ConnectionString"]
     ?? throw new InvalidOperationException("Redis:ConnectionString missing");
-builder.Services.AddSingleton<IConnectionMultiplexer>(_ =>
-    ConnectionMultiplexer.Connect(redisConnStr));
+// Redis geç açılırsa ilk istekler hata alıp canlı bağlantıları düşürmesin; bağlantı arkadan denenir.
+var redisOptions = ConfigurationOptions.Parse(redisConnStr);
+redisOptions.AbortOnConnectFail = false;
+builder.Services.AddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(redisOptions));
 
 // ─────────────────────────── Auth (JWT) ────────────────────────
 var jwt = builder.Configuration.GetSection("Jwt");
@@ -66,18 +68,42 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                 if (!string.IsNullOrEmpty(accessToken) && path.StartsWithSegments("/hubs"))
                     ctx.Token = accessToken;
                 return Task.CompletedTask;
-            }
+            },
+            // Kaldırılan cihazın elindeki belirteç, süresi dolmadan da geçersizdir.
+            OnTokenValidated = async ctx =>
+            {
+                if (SessionGate.SessionOf(ctx.Principal) is not { } session) return;
+                var services = ctx.HttpContext.RequestServices;
+                var reason = await services.GetRequiredService<SessionGate>().ClosedReasonAsync(
+                    services.GetRequiredService<MimirDbContext>(), session, ctx.HttpContext.RequestAborted);
+                if (reason is null) return;
+                ctx.HttpContext.Items[SessionGate.Claim] = reason;
+                ctx.Fail(reason);
+            },
+            OnChallenge = ctx =>
+            {
+                if (ctx.HttpContext.Items[SessionGate.Claim] is not string reason) return Task.CompletedTask;
+                ctx.HandleResponse();
+                ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                return ctx.Response.WriteAsJsonAsync(new { error = reason });
+            },
         };
     });
 builder.Services.AddAuthorization(opts =>
 {
-    opts.AddPolicy("Admin", p => p.RequireClaim("admin", "true"));
+    opts.AddPolicy("Admin", p => p.RequireClaim("admin", "true").AddRequirements(new AdminNetworkRequirement()));
 });
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton<AdminNetwork>();
+builder.Services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationHandler>(s => s.GetRequiredService<AdminNetwork>());
 
 // ─────────────────────────── App Services ──────────────────────
 builder.Services.AddSingleton<TokenGenerator>();
 builder.Services.AddSingleton<IPasswordHasher, BCryptPasswordHasher>();
 builder.Services.AddSingleton<IJwtService, JwtService>();
+builder.Services.AddSingleton<PasswordReset>();
+builder.Services.AddSingleton<SessionGate>();
+builder.Services.AddScoped<DeviceSessions>();
 
 // Email: Smtp:Host varsa gerçek SMTP, yoksa console fallback (mock)
 var smtpHost = builder.Configuration["Smtp:Host"];
@@ -95,18 +121,26 @@ builder.Services.AddScoped<IFriendshipChecker, FriendshipChecker>();
 // Sprint #14 — Conversation domain helper (membership lookup, idempotent DM, activity touch)
 builder.Services.AddScoped<Mimir.Api.Services.Conversations.IConversationService,
     Mimir.Api.Services.Conversations.ConversationService>();
+builder.Services.AddScoped<Mimir.Api.Services.Conversations.GroupKeyService>();
 
 // FCM push (ADR-017) — signal-only. Singleton, eager-resolved aşağıda.
-builder.Services.AddSingleton<IPushDispatcher, FcmDispatcher>();
+builder.Services.AddSingleton<FcmDispatcher>();
+builder.Services.AddSingleton<ApnsDispatcher>();
+builder.Services.AddSingleton<IPushDispatcher, PushFanout>();
 
 // Presence tracker (Sprint #11) — in-memory, single-instance MVP. Multi-replica → Redis.
 builder.Services.AddSingleton<PresenceTracker>();
 builder.Services.AddSingleton<Mimir.Api.Services.Calls.PendingCallStore>();
 builder.Services.AddSingleton<Mimir.Api.Services.Calls.GroupCallService>();
+builder.Services.AddHostedService<Mimir.Api.Services.Calls.CallHandover>();
 builder.Services.AddSingleton<Mimir.Api.Services.Pomodoro.RoomPulse>();
+builder.Services.AddScoped<Mimir.Api.Services.Pomodoro.LessonService>();
+builder.Services.AddScoped<Mimir.Api.Services.Pomodoro.LevelService>();
 builder.Services.AddScoped<Mimir.Api.Services.Pomodoro.PomodoroService>();
 builder.Services.AddHostedService<Mimir.Api.Services.Pomodoro.RoomClock>();
 builder.Services.AddHostedService<Mimir.Api.Services.Conversations.MessagePurgeService>();
+builder.Services.AddSingleton<Mimir.Api.Services.Photos.PhotoStore>();
+builder.Services.AddHostedService<Mimir.Api.Services.Photos.PhotoPurgeService>();
 
 // ─────────────────────────── Rate Limit (T-014) ─────────────────
 // IP-based fixed window. Single-instance MVP'de yeterli; multi-replica olduğunda Redis-distributed'a taşınır.
@@ -143,17 +177,24 @@ builder.Services.AddRateLimiter(opts =>
     opts.AddPolicy("auth-login",           ctx => ByIp(ctx, 10, TimeSpan.FromMinutes(1)));
     opts.AddPolicy("auth-verify",          ctx => ByIp(ctx, 30, TimeSpan.FromMinutes(1)));
     opts.AddPolicy("auth-change-password", ctx => ByIp(ctx, 5,  TimeSpan.FromMinutes(1)));
+    opts.AddPolicy("auth-forgot",          ctx => ByIp(ctx, 5,  TimeSpan.FromMinutes(1)));
+    opts.AddPolicy("auth-reset",           ctx => ByIp(ctx, 10, TimeSpan.FromMinutes(1)));
     opts.AddPolicy("admin-invite",         ctx => ByIp(ctx, 20, TimeSpan.FromMinutes(1)));
     opts.AddPolicy("friend-request",       ctx => ByIp(ctx, 5,  TimeSpan.FromMinutes(1)));
     opts.AddPolicy("friend-code-create",   ctx => ByUser(ctx, 20, TimeSpan.FromMinutes(1)));
     opts.AddPolicy("friend-code-redeem",   ctx => ByUser(ctx, 10, TimeSpan.FromMinutes(1)));
+    opts.AddPolicy("avatar",               ctx => ByUser(ctx, 10, TimeSpan.FromMinutes(1)));
     opts.AddPolicy("room-cheer",           ctx => ByUser(ctx, 60, TimeSpan.FromMinutes(1)));
     // Yedi kişiye durum ve istenen görüntü boyutu ayrı ayrı şifrelenip gönderilir.
     opts.AddPolicy("call-signal",          ctx => ByUser(ctx, 300, TimeSpan.FromMinutes(1)));
     opts.AddPolicy("call-beat",            ctx => ByUser(ctx, 90, TimeSpan.FromMinutes(1)));
+    opts.AddPolicy("photo-upload",         ctx => ByUser(ctx, 20, TimeSpan.FromMinutes(1)));
+    opts.AddPolicy("photo-download",       ctx => ByUser(ctx, 240, TimeSpan.FromMinutes(1)));
     opts.AddPolicy("keys-write",           ctx => ByUser(ctx, 20, TimeSpan.FromMinutes(1)));
     // Sıkı tutulur: bir arkadaş karşı tarafın tek kullanımlık anahtarlarını tüketemesin.
     opts.AddPolicy("keys-claim",           ctx => ByUser(ctx, 20, TimeSpan.FromMinutes(1)));
+    // Her commit bütün cihazlara iş çıkarır.
+    opts.AddPolicy("mls-write",            ctx => ByUser(ctx, 60, TimeSpan.FromMinutes(1)));
 });
 
 // ─────────────────────────── SignalR ───────────────────────────
@@ -253,8 +294,10 @@ using (var scope = app.Services.CreateScope())
     // Sprint #14: Eski DM-pair seed kaldırıldı — AddConversations migration mevcut DM mesajlarını
     // Conversation entity'sine taşıyor (DM = 2 ConversationMember). Friendship auto-accept iş bitti.
 
-    // FCM eager-init — startup'ta yüklensin ki log "FCM ready" veya "disabled" net görünsün.
+    // Eager-init: Redis bağlantısı ilk canlı bağlantıların içinde beklenmesin.
+    // FCM — startup'ta yüklensin ki log "FCM ready" veya "disabled" net görünsün.
     sp.GetRequiredService<Mimir.Api.Services.Push.IPushDispatcher>();
+    sp.GetRequiredService<IConnectionMultiplexer>();
 }
 
 app.UseForwardedHeaders();

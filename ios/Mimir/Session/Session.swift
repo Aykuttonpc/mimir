@@ -3,7 +3,13 @@ import Foundation
 @MainActor
 final class Session: ObservableObject {
     @Published private(set) var me: Me? {
-        didSet { if let me, let opened { RoomHost.shared.bind(core: opened, userId: me.id) } }
+        didSet {
+            guard let me, let opened else { return }
+            RoomHost.shared.bind(core: opened, userId: me.id)
+            GroupCalls.shared.bind(core: opened, userId: me.id)
+            Push.shared.bind(core: opened)
+            Avatars.shared.bind(core: opened)
+        }
     }
     @Published private(set) var isRestoring = true
     @Published private(set) var startupError: String?
@@ -14,6 +20,11 @@ final class Session: ObservableObject {
     @Published private(set) var revision = 0
     /// Onaylanmamış cihazdan mesajı bekleyen kişiler.
     @Published private(set) var blocked: Set<String> = []
+
+    /// Hesabın başka bir cihazı bu iPhone'u kaldırdı.
+    @Published private(set) var isRemoved = false
+    /// Hesapta bu iPhone'un onaylamadığı bir cihaz var.
+    @Published private(set) var ownDeviceWaiting = false
 
     private var opened: Core?
 
@@ -37,6 +48,12 @@ final class Session: ObservableObject {
             opened = core
             startupError = nil
             me = try await core.query("me")
+            if me == nil {
+                let removed: Bool? = try? await core.call("deviceRemoved")
+                isRemoved = removed ?? false
+            } else {
+                await checkOwnDevices()
+            }
             Task { await checkVersion() }
         } catch {
             startupError = error.localizedDescription
@@ -59,14 +76,36 @@ final class Session: ObservableObject {
     }
 
     func login(username: String, password: String) async throws {
-        me = try await core.call("login", ["username": username, "password": password])
+        do {
+            me = try await core.call("login", ["username": username, "password": password])
+        } catch let error as CoreError where error.code == "deviceRemoved" {
+            isRemoved = true
+            throw error
+        }
+        await checkOwnDevices()
+    }
+
+    func checkOwnDevices() async {
+        guard me != nil, let waiting: Bool = try? await core.call("ownDevicesWaiting") else { return }
+        ownDeviceWaiting = waiting
+    }
+
+    /// Kaldırılan cihazın kaydını yalnızca kullanıcı siler; yeni girişte yeni bir cihaz olur.
+    func eraseRemoved() async throws {
+        try await core.run("logout")
+        blocked = []
+        isRemoved = false
     }
 
     func logout() async throws {
-        await RoomHost.shared.signOut()
+        await GroupCalls.shared.signOut()
+        RoomHost.shared.signOut()
+        await Push.shared.signOut()
+        Avatars.shared.forget()
         try await core.run("logout")
         me = nil
         blocked = []
+        ownDeviceWaiting = false
     }
 
     func approved(_ user: String) {
@@ -83,13 +122,27 @@ final class Session: ObservableObject {
             offline = nil
             isOutdated = false
             RoomHost.shared.online()
+            Push.shared.send()
+            Task { await Avatars.shared.load() }
+            GroupCalls.shared.online()
         case .upgradeRequired: isOutdated = true
         case .offline(let message): offline = message
-        case .signedOut:
+        case .devices: Task { await checkOwnDevices() }
+        case .signedOut, .deviceRemoved:
+            if case .deviceRemoved = update { isRemoved = true }
             me = nil
-            Task { await RoomHost.shared.signOut() }
+            ownDeviceWaiting = false
+            RoomHost.shared.signOut()
+            Push.shared.forget()
+            Avatars.shared.forget()
+            Task { await GroupCalls.shared.signOut() }
         case .room(let event): RoomHost.shared.receive(event)
-        case .friends: revision += 1
+        case .call(let event):
+            GroupCalls.shared.receive(event)
+            RoomHost.shared.receive(event)
+        case .friends:
+            revision += 1
+            Task { await Avatars.shared.load() }
         case .changed(let waiting):
             blocked.formUnion(waiting)
             revision += 1

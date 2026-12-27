@@ -1,9 +1,27 @@
 'use strict';
 
-/* Android ve iPhone, odayı ve grup aramasını bu sayfada gösterir; istekleri uygulamanın kendisi yapar. */
+/* Android ve iPhone pomodoro odasını bu sayfada gösterir; istekleri de aramayı da uygulamanın kendisi yapar. */
+
+/** Odadaki arama satırı: aramada kimlerin olduğu ve uygulamanın arama ekranına geçiş. */
+function callBar(call, participants, conversationId, title) {
+  const here = call.conversationId === conversationId;
+  const people = participants.map((p) => {
+    const speaking = !p.muted && call.speaking(p.userId);
+    return el('span', { className: `voice${speaking ? ' speaking' : p.muted ? ' muted' : ''}`, title: p.muted ? 'sessizde' : speaking ? 'konuşuyor' : '' },
+      micMark(p.muted), p.username, p.screen ? ' (ekranını paylaşıyor)' : p.camera ? ' (kamerası açık)' : null);
+  });
+  return el('div', { className: 'callbar' },
+    el('div', { className: 'voices' }, ...(people.length ? people : [el('span', { className: 'quiet', textContent: 'Aramada kimse yok' })])),
+    el('div', { className: 'callbuttons' }, el('button', {
+      className: here ? '' : 'primary',
+      textContent: here ? 'Arama ekranını aç' : participants.length ? 'Aramaya katıl' : 'Arama aç',
+      on: { click: () => call.open(conversationId, title) },
+    })));
+}
+
 const Phone = (() => {
   const waiting = new Map();
-  const state = { me: { id: '' }, open: null, participants: [] };
+  const state = { me: { id: '' }, open: null };
   let next = 0;
 
   const post = (value) => {
@@ -23,36 +41,16 @@ const Phone = (() => {
   };
 
   const $ = (id) => document.getElementById(id);
-  let told = '';
-  const voice = new GroupCall(host, () => {
-    // Ses düzeyi sık değişir; uygulamaya yalnızca aramanın durumu değişince haber verilir.
-    const { conversationId, title } = voice.active ?? {};
-    const now = JSON.stringify({ active: !!voice.active, muted: voice.muted, conversationId, title });
-    if (now !== told) { told = now; post({ command: 'voice', args: JSON.parse(now) }); }
-    render();
-  });
+  const voice = {
+    conversationId: null,
+    talking: new Set(),
+    speaking: (userId) => voice.talking.has(userId),
+    open: (conversationId, title) => post({ command: 'openCall', args: { conversationId, title } }),
+  };
   const room = new PomodoroRoom($('room'), host, voice);
-  const error = el('p', { className: 'error', role: 'alert' });
 
-  function render() {
-    if (!state.open) return;
-    if (state.open.pomodoro) return room.renderCall();
-    $('only-call').replaceChildren(
-      el('p', { className: 'quiet', textContent: 'Gruptaki herkes istediği an girip çıkabilir. En fazla 8 kişi.' }),
-      callBar(voice, state.participants, state.open.id, state.open.title, (text) => { error.textContent = text; }), error);
-  }
-
-  async function loadCall() {
-    const id = state.open?.id;
-    if (!id || state.open.pomodoro) return;
-    try {
-      const { participants } = await host.call('groupCall', { conversationId: id });
-      if (state.open?.id !== id) return;
-      state.participants = participants;
-      error.textContent = '';
-    } catch (e) { error.textContent = message(e); }
-    render();
-  }
+  // Fotoğraflar gelmeden de oda açılır; baş harfler onların yerini tutar.
+  const loadPhotos = () => host.call('avatars', { refresh: true }).then((all) => { showPhotos(all); room.renderCall(); }).catch(() => {});
 
   // Uygulamanın teması telefonunkinden farklı seçilebilir; sayfa uygulamaya uyar.
   function paint(dark) {
@@ -67,21 +65,21 @@ const Phone = (() => {
       if (chat.dark != null) paint(chat.dark);
       state.me = chat.me;
       state.open = chat;
-      state.participants = [];
-      error.textContent = '';
-      $('room').hidden = !chat.pomodoro;
-      $('only-call').hidden = chat.pomodoro;
+      $('room').hidden = false;
       window.scrollTo(0, 0);
-      if (chat.pomodoro) room.open(chat.id, chat.title);
-      else { room.close(); render(); loadCall(); }
+      room.open(chat.id, chat.title);
+      loadPhotos();
     },
     close() { state.open = null; room.close(); },
-    leaveCall: () => voice.leave(),
     push(payload) {
-      voice.update(payload);
+      if (payload.type === 'voice') {
+        voice.conversationId = payload.conversationId;
+        voice.talking = new Set(payload.speaking);
+        if (state.open) room.renderCall();
+        return;
+      }
+      if (payload.type === 'online') loadPhotos();
       room.update(payload);
-      if (payload.type === 'call' && payload.state.conversationId === state.open?.id) { state.participants = payload.state.participants; render(); }
-      if (payload.type === 'online') loadCall();
     },
     reply(id, result) {
       const call = waiting.get(id);

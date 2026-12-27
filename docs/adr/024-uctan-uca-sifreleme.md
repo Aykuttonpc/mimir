@@ -84,19 +84,51 @@ zarfı taşısın.
   korunan anahtarla şifreli tutulur. Uygulama silinirse eski şifreli mesajlar
   o cihazda bir daha açılamaz.
 - **Yedek anahtar.** Tek kullanımlık anahtarlar tükendiğinde rehber imzalı yedek
-  anahtarı verir; cihaz bunu haftada bir yeniler.
+  anahtarı verir; cihaz (Android, iOS ve masaüstü) bunu haftada bir yeniler.
 
 ## Cihazlar ve güven (Android 1.4.0, masaüstü)
 
 - **Anahtar bağı.** Her cihaz, Curve25519 anahtarını Ed25519 kimliğiyle imzalar. İmzası
   tutmayan ya da kimliği sonradan değişen cihaz rehberden kabul edilmez.
-- **İlk görüşte güven.** Bir kişinin ilk görülen cihazları sabitlenir. Sonradan eklenen
+- **İlk görüşte güven.** Başka bir kişinin ilk görülen cihazları sabitlenir. Sonradan eklenen
   cihaz ya güvenilen bir cihazı tarafından imzalanmış olmalı ya da karşı tarafça elle
   onaylanmalıdır. Onaylanmamış cihaza mesaj gitmez, ondan gelen mesaj ve arama açılmaz.
+- **Kendi cihazlarım.** Kendi hesabımda ilk görülen başka cihaza güvenilmez; sunucu, yeni
+  girilen telefona sahte bir "öbür cihaz" gösterip mesajların kopyasını alabilirdi. İki
+  cihaz, iki kimlik anahtarından türetilen aynı kodu gösterir; aynıysa her birinde tek
+  dokunuşla onaylanır. Bir cihaz onaylanınca onun daha önce onayladıkları da geçerli olur.
+  Güncellemeden önce güvenilmiş cihazlar güvenilir kalır.
+- **Onay bekleyen kendi cihazım** mesaj kopyası almaz ve üç istemcide de şeritle görünür.
+  Böyle bir cihaz şifreli bir gruba başkası tarafından alınmışsa, karar verilene kadar o
+  gruba buradan yazılamaz (başkasının onaysız cihazındaki kural, ADR-028).
 - **Güvenlik kodu.** İki tarafta aynı çıkan kod, sohbet başlığındaki kilide dokununca
   görünür. Sunucunun ilk görüşmede araya girmediğini yalnızca bu karşılaştırma kanıtlar.
-- **Kaldırılan cihaz.** Cihazı listeden kaldırmak oturumunu kapatmaz; parolayı bilen biri
-  yeniden kaydolabilir. Kayıp cihazda parola da değiştirilmelidir.
+- **Kaldırılan cihaz.** Bkz. aşağıdaki bölüm. Parolayı bilen biri yeni bir anahtarla yine
+  girebilir; o cihaz onay bekler. Kayıp cihazda parola da değiştirilmelidir.
+
+## Kaldırılan cihaz geri dönemez
+
+- **Anahtar kalıcı reddedilir.** Sunucu kaldırılan kimlik anahtarlarını `removed_devices`
+  tablosunda tutar; ikisinden biri uyan kayıt `410 device_removed` alır. Kaldırma, kayıt ve
+  onay hesabın satırını kilitleyerek sıraya girer, aynı anda gelen kayıt araya sızamaz.
+  Kaldırılanlar cihaz sınırına sayılmaz.
+- **Oturum cihaza bağlanır.** Her giriş bir oturum açar, numarası erişim belirtecinin
+  içindedir. Oturum, cihaz anahtarını imzalı kaydettiğinde ona bağlanır; istemcinin
+  bildirdiği `X-Device-Id` başlığına bakılmaz.
+- **Kaldırınca** bağlı oturumların yenileme belirteci iptal edilir, eldeki erişim belirteci
+  reddedilir, açık bağlantı ve bildirim kaydı düşer. Cihaz şifreli gruplardan çıkarılır ve
+  grup anahtarı yenilenir; bunu kaldıran cihaz hemen, yetişemezse sıradaki yazan yapar.
+- **Kaldırılan istemci** "Bu cihaz hesabından kaldırıldı" ekranını gösterir. Yerel geçmişi
+  kendiliğinden silmez: aksi halde sunucu tek yanıtla herkesin geçmişini sildirebilirdi.
+  Kullanıcı silmeyi seçince yeni anahtarla, onay bekleyen yeni bir cihaz olarak girer.
+- **Kendi isteğiyle çıkan** istemci "kaldırıldın" uyarısı görmez; yeniden girişte yeni
+  anahtar üretir.
+- **Eski sürümler.** Oturum numarası taşımayan belirteç süresi dolana kadar (15 dakika)
+  geçerlidir, ilk yenilemede numara alır. Hiç cihaz kaydı yapmayan oturum bağlanmamış
+  kalır ve cihaz kaldırılınca kapanmaz; onu parola değişikliği kapatır. Kaldırılan eski
+  sürüm ekranı bilmez: girişe döner ve güncellenene ya da verisi silinene kadar giremez.
+- **Tek sunucu.** Kapanan oturum bellekte de tutulur; sunucu çoğaltılırsa anlık düşürme
+  için ortak bir kanal gerekir.
 
 ## Zarf (sürüm 2)
 
@@ -116,4 +148,6 @@ zarfı taşısın.
 
 - Mesajı ya da silme isteğini iletmemek, geciktirmek; mesaj silmek.
 - Kimin kiminle, ne zaman ve ne büyüklükte yazıştığını görmek (ADR-026).
-- Grup mesajlarını okumak; gruplar henüz uçtan uca şifreli değildir.
+- Şifreliye çevrilmemiş grubun mesajlarını okumak (ADR-028).
+
+Kime karşı neyin korunduğu ve korunmadığı: `docs/tehdit-modeli.md`.

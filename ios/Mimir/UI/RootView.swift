@@ -2,6 +2,8 @@ import SwiftUI
 
 struct RootView: View {
     @EnvironmentObject private var session: Session
+    @ObservedObject private var calls = GroupCalls.shared
+    @State private var showsOwnDevices = false
 
     var body: some View {
         if session.isRestoring {
@@ -10,6 +12,8 @@ struct RootView: View {
             StartupProblemView(message: problem)
         } else if session.isOutdated {
             UpdateView()
+        } else if session.isRemoved {
+            RemovedView()
         } else if session.me == nil {
             LoginView()
         } else {
@@ -21,7 +25,15 @@ struct RootView: View {
                 SettingsView()
                     .tabItem { Label("Ayarlar", systemImage: "gearshape") }
             }
-            .safeAreaInset(edge: .top, spacing: 0) { ActiveCallBar() }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                VStack(spacing: 0) {
+                    ActiveCallBar()
+                    if session.ownDeviceWaiting { OwnDeviceBar { showsOwnDevices = true } }
+                }
+            }
+            .sheet(isPresented: $showsOwnDevices) { OwnDevicesView() }
+            .overlay(alignment: .top) { Notice() }
+            .fullScreenCover(item: $calls.shown) { CallScreen(target: $0) }
         }
     }
 }
@@ -40,6 +52,37 @@ private struct UpdateView: View {
             Button("Yeniden dene") { Task { await session.checkVersion() } }
         }
         .padding()
+    }
+}
+
+/// Kaldırılan cihazdaki kayıt sunucunun sözüyle silinmez; buna kullanıcı karar verir.
+private struct RemovedView: View {
+    @EnvironmentObject private var session: Session
+    @State private var asks = false
+    @State private var error: String?
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Text("Bu cihaz hesabından kaldırıldı").font(.headline)
+            Text("Hesabının başka bir cihazı bu iPhone'u kaldırdı. Buradan mesaj alınıp gönderilemez.")
+                .multilineTextAlignment(.center)
+            Text("Eski mesajların bu iPhone'da duruyor ama artık açılamıyor. Yeniden girmek için önce onları silmelisin; iPhone hesabına yeni bir cihaz olarak eklenir. Kaldıran sen değilsen parolanı değiştir.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            ErrorText(message: error)
+            Button("Mesajları sil ve yeniden gir", role: .destructive) { asks = true }
+                .buttonStyle(.bordered)
+        }
+        .padding()
+        .confirmationDialog("Bu iPhone'daki mesajlar kalıcı olarak silinir. Öbür cihazlarındakiler durur.",
+                            isPresented: $asks, titleVisibility: .visible) {
+            Button("Sil ve yeniden gir", role: .destructive) {
+                Task {
+                    do { try await session.eraseRemoved() } catch { self.error = error.localizedDescription }
+                }
+            }
+        }
     }
 }
 

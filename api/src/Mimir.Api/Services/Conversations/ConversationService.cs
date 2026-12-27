@@ -81,6 +81,16 @@ public class ConversationService : IConversationService
             .Select(d => new { d.UserId, d.Id })
             .ToListAsync(ct);
 
+        // Şifreli grupta yalnızca ağaçtaki cihazlar çözebilir; ötekilere okunamaz mesaj gitmesin.
+        if (await _db.MlsGroups.AnyAsync(g => g.ConversationId == conversationId, ct))
+        {
+            var inTree = await _db.MlsMembers.AsNoTracking()
+                .Where(m => m.ConversationId == conversationId && m.DeviceId != null && !m.Rejoining)
+                .Select(m => m.DeviceId!.Value).ToListAsync(ct);
+            devices = devices.Where(d => inTree.Contains(d.Id)).ToList();
+            members = members.Where(u => devices.Any(d => d.UserId == u)).ToList();
+        }
+
         var targets = members
             .SelectMany(userId => devices.Where(d => d.UserId == userId).Select(d => (Guid?)d.Id)
                 .DefaultIfEmpty(null)

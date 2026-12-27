@@ -11,7 +11,7 @@ namespace Mimir.Api.Controllers;
 /// <summary>
 /// Sprint #12 — WebRTC voice call.
 /// TURN credentials HMAC-time-limited (coturn `use-auth-secret` ile uyumlu).
-/// Kullanıcı /api/call/turn-credentials çağırır → 1 saatlik TURN urls + creds döner.
+/// Kullanıcı /api/call/turn-credentials çağırır → 12 saatlik TURN urls + creds döner.
 /// Her arama öncesi yeni token (replay-attack koruması).
 /// </summary>
 [ApiController]
@@ -52,9 +52,12 @@ public class CallController : ControllerBase
 
         var userId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub") ?? "anon";
 
-        // coturn TURN REST API: username = "<unix-expiry-ts>:<userId>", password = base64(HMAC-SHA1(secret, username))
-        var expiresAt = DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds();
-        var username = $"{expiresAt}:{userId}";
+        // coturn TURN REST API: username = "<unix-expiry-ts>:<ad>", password = base64(HMAC-SHA1(secret, username))
+        // İstemci bilgiyi arama başında bir kez alır; ağ değişince kurulan yeni bağlantıda süresi dolmuş olmasın.
+        var expiresAt = DateTimeOffset.UtcNow.AddHours(12).ToUnixTimeSeconds();
+        // Aktarma sunucusu bu adı IP ile birlikte günlüğe yazar; kullanıcı kimliği orada görünmesin.
+        var alias = Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), Encoding.UTF8.GetBytes($"turn-ad:{userId}")))[..24];
+        var username = $"{expiresAt}:{alias}";
 
         using var hmac = new HMACSHA1(Encoding.UTF8.GetBytes(secret));
         var hash = hmac.ComputeHash(Encoding.UTF8.GetBytes(username));

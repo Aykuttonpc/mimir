@@ -8,6 +8,7 @@ using Mimir.Api.Data;
 using Mimir.Api.Domain;
 using Mimir.Api.Hubs;
 using Mimir.Api.Services.Conversations;
+using Mimir.Api.Services.Photos;
 using Mimir.Api.Services.Pomodoro;
 using Mimir.Api.Services.Push;
 using Mimir.Api.Services.Security;
@@ -28,9 +29,11 @@ public class MessagesController : ControllerBase
     private readonly IMessageCrypto _crypto;
     private readonly IHubContext<DmHub> _hub;
     private readonly IConversationService _conversations;
+    private readonly GroupKeyService _groupKeys;
     private readonly IPushDispatcher _push;
     private readonly PomodoroService _pomodoro;
     private readonly RoomPulse _pulse;
+    private readonly PhotoStore _photos;
     private readonly ILogger<MessagesController> _logger;
 
     public MessagesController(
@@ -38,18 +41,22 @@ public class MessagesController : ControllerBase
         IMessageCrypto crypto,
         IHubContext<DmHub> hub,
         IConversationService conversations,
+        GroupKeyService groupKeys,
         IPushDispatcher push,
         PomodoroService pomodoro,
         RoomPulse pulse,
+        PhotoStore photos,
         ILogger<MessagesController> logger)
     {
         _db = db;
         _crypto = crypto;
         _hub = hub;
         _conversations = conversations;
+        _groupKeys = groupKeys;
         _push = push;
         _pomodoro = pomodoro;
         _pulse = pulse;
+        _photos = photos;
         _logger = logger;
     }
 
@@ -64,11 +71,31 @@ public class MessagesController : ControllerBase
 
     private DeliveryOrigin Origin => new(CurrentUserId, CurrentDeviceId);
 
+    // Sayfa başına şifreli bayt; bir baytın JSON'da altı karaktere çıkması istemcinin 10 MB sınırını aşmasın.
+    private const int PendingPageBytes = 1_500_000;
+
     // Birebir sohbette açık metin kabul edilmez; eski ya da hatalı istemci yanlışlıkla sızdıramasın.
-    private Task<bool> RequiresSealingAsync(Guid conversationId, string content, CancellationToken ct) =>
-        MessageLimits.IsSealed(content)
-            ? Task.FromResult(false)
-            : _db.Conversations.AnyAsync(c => c.Id == conversationId && c.Type == ConversationType.Dm, ct);
+    // Gruba konan birebir zarf da: alıcılar grubu birebir sayıp bir daha kullanamaz hâle gelir.
+    private async Task<string?> RejectionAsync(Guid conversationId, string content, CancellationToken ct)
+    {
+        var direct = await _db.Conversations.AnyAsync(c => c.Id == conversationId && c.Type == ConversationType.Dm, ct);
+        if (direct)
+            return MessageLimits.IsSealed(content) && !GroupEnvelope.IsGroup(content) ? null : "encryption_required";
+        return MessageLimits.IsDirectEnvelope(content) ? "direct_envelope_in_group" : null;
+    }
+
+    // Grubun şifreleme kuralı; çağıranın işlemi içinde, üyelik değişikliğine karşı kilitli.
+    private async Task<IActionResult?> RefuseAsync(Guid conversationId, string content, CancellationToken ct)
+    {
+        if (await _db.Conversations.AnyAsync(c => c.Id == conversationId && c.Type == ConversationType.Dm, ct))
+            return null;
+        await _groupKeys.LockForSendAsync(conversationId, ct);
+        var refusal = await _groupKeys.CheckAsync(conversationId, CurrentUserId, CurrentDeviceId, content, ct);
+        if (refusal is null) return null;
+        return refusal.Permanent
+            ? BadRequest(new { error = refusal.Error })
+            : Conflict(new { error = refusal.Error, generation = refusal.Generation, epoch = refusal.Epoch });
+    }
 
     // GET /api/messages/{conversationId}?before=...&limit=50
     [HttpGet("{conversationId:guid}")]
@@ -106,19 +133,23 @@ public class MessagesController : ControllerBase
         return Ok(dtos);
     }
 
-    // GET /api/messages/pending — bu kullanıcıya teslim edilmeyi bekleyenler, kuyruk sırasıyla
+    // GET /api/messages/pending?limit=200&after=0 — teslim edilmeyi bekleyenler, kuyruk sırasıyla.
+    // `after`: alındı bildirilemeyen (onay bekleyen) satırlar kuyruğun gerisini kapatmasın.
     [HttpGet("pending")]
-    public async Task<IActionResult> Pending([FromQuery] int limit = 200, CancellationToken ct = default)
+    public async Task<IActionResult> Pending(
+        [FromQuery] int limit = 200, [FromQuery] long after = 0, CancellationToken ct = default)
     {
         var me = CurrentUserId;
         var device = CurrentDeviceId;
         var rows = await (
             from d in _db.MessageDeliveries.AsNoTracking()
             join m in _db.Messages.AsNoTracking() on d.MessageId equals m.Id
-            where d.UserId == me && (device == null || d.DeviceId == null || d.DeviceId == device)
+            where d.UserId == me && d.Seq > after && (device == null || d.DeviceId == null || d.DeviceId == device)
             orderby d.Seq
             select new { d.Seq, Message = m }
         ).Take(Math.Clamp(limit, 1, 500)).ToListAsync(ct);
+        var bytes = 0;
+        rows = rows.TakeWhile((r, i) => (bytes += r.Message.Ciphertext.Length) <= PendingPageBytes || i == 0).ToList();
 
         var convIds = rows.Select(r => r.Message.ConversationId).Distinct().ToList();
         var lastRead = await _db.ConversationMembers.AsNoTracking()
@@ -161,6 +192,7 @@ public class MessagesController : ControllerBase
         await _db.Messages
             .Where(m => messageIds.Contains(m.Id) && !_db.MessageDeliveries.Any(d => d.MessageId == m.Id))
             .ExecuteDeleteAsync(ct);
+        await _photos.DropDeliveredAsync(_db, messageIds, ct);
         return NoContent();
     }
 
@@ -174,8 +206,8 @@ public class MessagesController : ControllerBase
         var me = CurrentUserId;
         if (await _conversations.GetActiveMemberAsync(conversationId, me, ct) is null)
             return Forbid();
-        if (await RequiresSealingAsync(conversationId, req.Content, ct))
-            return BadRequest(new { error = "encryption_required" });
+        if (await RejectionAsync(conversationId, req.Content, ct) is { } reason)
+            return BadRequest(new { error = reason });
 
         if (req.Id is { } wanted)
         {
@@ -187,6 +219,8 @@ public class MessagesController : ControllerBase
                     : Conflict(new { error = "id_in_use" });
         }
 
+        await using var tx = await _db.Database.BeginTransactionAsync(ct);
+        if (await RefuseAsync(conversationId, req.Content, ct) is { } refused) return refused;
         var cipher = _crypto.Encrypt(req.Content);
         var msg = new Message
         {
@@ -200,6 +234,7 @@ public class MessagesController : ControllerBase
         _db.Messages.Add(msg);
         await _conversations.QueueDeliveryAsync(msg.Id, conversationId, except: null, ct);
         await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
         await _conversations.TouchActivityAsync(conversationId, ct);
 
         var dto = new MessageDto(msg.Id, conversationId, me, req.Content,
@@ -246,8 +281,10 @@ public class MessagesController : ControllerBase
             _db.Messages.Add(msg);
         }
 
-        if (await RequiresSealingAsync(msg.ConversationId, req.Content, ct))
-            return BadRequest(new { error = "encryption_required" });
+        if (await RejectionAsync(msg.ConversationId, req.Content, ct) is { } reason)
+            return BadRequest(new { error = reason });
+        await using var tx = await _db.Database.BeginTransactionAsync(ct);
+        if (await RefuseAsync(msg.ConversationId, req.Content, ct) is { } refused) return refused;
 
         msg.Iv = cipher.Iv;
         msg.Ciphertext = cipher.Ciphertext;
@@ -255,6 +292,7 @@ public class MessagesController : ControllerBase
         msg.EditedAt = now;
         await _conversations.QueueDeliveryAsync(msg.Id, msg.ConversationId, except: Origin, ct);
         await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
 
         var ev = new MessageEditedEvent(msg.Id, msg.ConversationId, req.Content, now, me);
         await _hub.Clients.Groups(await _conversations.GetLiveGroupsAsync(msg.ConversationId, ct)).SendAsync("MessageEdited", ev, ct);
@@ -291,6 +329,7 @@ public class MessagesController : ControllerBase
         await _db.MessageDeliveries.Where(d => d.MessageId == id && d.UserId == me).ExecuteDeleteAsync(ct);
         await _conversations.QueueDeliveryAsync(msg.Id, msg.ConversationId, except: Origin, ct);
         await _db.SaveChangesAsync(ct);
+        await _photos.DropAsync(_db, p => p.MessageId == id && p.UploaderId == me, ct);
 
         var ev = new MessageDeletedEvent(msg.Id, msg.ConversationId, now, me);
         await _hub.Clients.Groups(await _conversations.GetLiveGroupsAsync(msg.ConversationId, ct)).SendAsync("MessageDeleted", ev, ct);

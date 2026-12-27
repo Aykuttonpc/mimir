@@ -7,7 +7,7 @@ const call = (command, args = {}) => invoke('call', { command, args });
 
 const state = {
   me: null, conversations: [], friends: [], requests: [],
-  open: null, messages: [], editing: null, blocked: new Set(), trust: null, tab: 'room', calls: new Map(),
+  open: null, members: new Map(), messages: [], editing: null, blocked: new Set(), trust: null, guard: null, tab: 'room', calls: new Map(),
 };
 
 const time = (ms) => new Date(ms).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
@@ -22,11 +22,12 @@ const day = (ms) => {
 function show(view) {
   // Güncelleme ekranının üstüne başka ekran açılmaz.
   if (state.outdated) view = 'update';
-  for (const id of ['problem', 'update', 'login', 'app']) $(id).hidden = id !== view;
+  for (const id of ['problem', 'update', 'removed', 'login', 'app']) $(id).hidden = id !== view;
 }
 
 const host = {
   call,
+  chime: (focus) => invoke('chime', { focus }),
   get me() { return state.me; },
   title: (id) => state.conversations.find((c) => c.id === id)?.title ?? '',
   sheet: (title, ...children) => sheet(title, ...children),
@@ -38,6 +39,15 @@ $('sharing').replaceWith(Object.assign(voice.sharing, { id: 'sharing', hidden: t
 $('call-stage').replaceWith(voice.stage);
 document.body.append(voice.said);
 const room = new PomodoroRoom($('room'), host, voice);
+const chatPhotos = new ChatPhotos(host, {
+  target: () => (state.me && state.open && !$('talk').hidden ? state.open : null),
+  send: (chat, id) => {
+    const sending = attempt(() => call('retry', { id }));
+    if (state.open?.id === chat.id) loadMessages(true);
+    return sending;
+  },
+});
+$('draft').before(chatPhotos.button);
 
 // ───── Zorunlu güncelleme ─────
 
@@ -68,6 +78,7 @@ async function boot() {
     return show('problem');
   }
   if (state.me) return enter();
+  if (await call('deviceRemoved')) return show('removed');
   const account = await call('account');
   if (account) {
     $('login-user').value = account.username;
@@ -86,6 +97,7 @@ $('login-form').addEventListener('submit', async (event) => {
     state.me = await call('login', { username: $('login-user').value, password: $('login-pass').value });
     await enter();
   } catch (e) {
+    if (e?.code === 'deviceRemoved') show('removed');
     $('login-error').textContent = message(e);
   } finally {
     $('login-pass').value = '';
@@ -93,9 +105,15 @@ $('login-form').addEventListener('submit', async (event) => {
   }
 });
 
+$('removed-wipe').addEventListener('click', () => confirmSheet('Mesajları sil', 'Bu bilgisayardaki mesajlar kalıcı olarak silinir. Öbür cihazlarındakiler durur.', 'Sil ve yeniden gir', async () => {
+  await call('logout');
+  location.reload();
+}));
+
 function registering(on) {
   $('login-form').hidden = on;
   $('register-form').hidden = !on;
+  $('reset-form').hidden = true;
   $(on ? 'register-invite' : 'login-user').focus();
 }
 $('to-register').addEventListener('click', () => registering(true));
@@ -122,6 +140,64 @@ $('register-form').addEventListener('submit', async (event) => {
   }
 });
 
+const RESET_NOTE = 'Hesabını yaz, e-postana 15 dakika geçerli bir kod gönderelim. Doğrulama e-postası ulaşmadıysa da bu yolu kullan.';
+
+function resetStep(second) {
+  $('reset-second').hidden = !second;
+  $('reset-second').disabled = !second;
+  $('reset-resend').hidden = !second;
+  $('reset-user').readOnly = second;
+  $('reset-go').textContent = second ? 'Parolayı yenile' : 'Kod gönder';
+  $('reset-note').textContent = second
+    ? 'Bu hesap varsa e-postasına 8 haneli bir kod gitti. Gelmediyse istenmeyen posta klasörüne de bak.' : RESET_NOTE;
+  $('reset-error').textContent = '';
+  $(second ? 'reset-code' : 'reset-user').focus();
+}
+$('to-reset').addEventListener('click', () => {
+  $('login-form').hidden = true;
+  $('reset-form').hidden = false;
+  $('reset-form').reset();
+  $('reset-user').value = $('login-user').value;
+  resetStep(false);
+});
+$('reset-back').addEventListener('click', () => { $('reset-form').reset(); registering(false); });
+
+/** İki düğme de aynı anda kilitlenir; kod istemek öncekini geçersiz kılar. */
+async function resetting(work) {
+  $('reset-go').disabled = $('reset-resend').disabled = true;
+  $('reset-error').textContent = '';
+  try {
+    await work();
+  } catch (e) {
+    $('reset-error').textContent = message(e);
+  } finally {
+    $('reset-go').disabled = $('reset-resend').disabled = false;
+  }
+}
+const requestCode = () => resetting(async () => {
+  await call('forgotPassword', { account: $('reset-user').value });
+  $('reset-code').value = '';
+  resetStep(true);
+});
+$('reset-resend').addEventListener('click', requestCode);
+
+$('reset-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  if ($('reset-second').hidden) return requestCode();
+  if ($('reset-pass').value !== $('reset-again').value) { $('reset-error').textContent = 'Parolalar aynı değil.'; return; }
+  return resetting(async () => {
+    const account = $('reset-user').value.trim();
+    const status = await call('resetPassword', { account, code: $('reset-code').value, password: $('reset-pass').value });
+    $('reset-form').reset();
+    registering(false);
+    $('login-user').value = account;
+    $('login-note').textContent = status === 'Active'
+      ? 'Parolan yenilendi. Yeni parolanla gir.'
+      : 'Parolan yenilendi, e-postan doğrulandı. Yönetici onaylayınca buradan girebilirsin.';
+    $('login-pass').focus();
+  });
+});
+
 $('problem-reset').addEventListener('click', () => {
   confirmSheet('Verileri sil', 'Bu bilgisayardaki mesajlar kalıcı olarak silinir ve bilgisayar hesabına yeni cihaz olarak eklenir. Telefonundakiler etkilenmez.', 'Sil', () => invoke('reset'));
 });
@@ -129,8 +205,12 @@ $('problem-reset').addEventListener('click', () => {
 async function enter() {
   show('app');
   state.conversations = await call('conversations');
+  await voice.resume();
   renderList();
+  checkOwnDevices();
   loadPeople();
+  await loadPhotos(false);
+  loadPhotos();
 }
 
 // ───── Sol liste ─────
@@ -141,6 +221,50 @@ async function loadPeople() {
     renderList();
     if (state.open) renderMessages();
   } catch { /* Bağlantı yokken sohbetler yine açılır; kişiler sonraki bağlantıda gelir. */ }
+}
+
+async function loadPhotos(refresh = true) {
+  try {
+    showPhotos(await call('avatars', { refresh }));
+    renderList();
+    room.renderCall();
+  } catch { /* Fotoğrafsız da çalışır; sonraki bağlantıda yeniden denenir. */ }
+}
+
+/** Seçilen resmin ortasından küçük bir kare; özgün dosya bilgisayardan çıkmaz. */
+async function smallPhoto(file) {
+  const image = await createImageBitmap(file).catch(() => { throw 'Bu dosya bir resim olarak açılamadı.'; });
+  const side = Math.min(image.width, image.height);
+  const canvas = el('canvas', { width: 256, height: 256 });
+  const paint = canvas.getContext('2d');
+  paint.imageSmoothingQuality = 'high';
+  // JPEG saydamlık taşımaz; zemin verilmezse saydam yerler siyah çıkar.
+  paint.fillStyle = '#fff';
+  paint.fillRect(0, 0, 256, 256);
+  paint.drawImage(image, (image.width - side) / 2, (image.height - side) / 2, side, side, 0, 0, 256, 256);
+  image.close();
+  return canvas.toDataURL('image/jpeg', .85).split(',')[1];
+}
+
+/** Kendi adın ve fotoğrafın. */
+function profile(name) {
+  const error = el('p', { className: 'error' });
+  const save = async (work) => {
+    error.textContent = '';
+    try { await work(); } catch (e) { error.textContent = message(e); return; }
+    await loadPhotos();
+    node.replaceWith(profile(name));
+  };
+  const file = el('input', { type: 'file', accept: 'image/*', hidden: true, on: {
+    change: () => file.files[0] && save(async () => call('setAvatar', { jpeg: await smallPhoto(file.files[0]) })),
+  } });
+  const picture = avatar(name);
+  picture.ariaHidden = 'true';
+  const node = el('div', { className: 'profile' }, picture, el('div', {},
+    el('strong', { textContent: name }), file,
+    el('button', { textContent: photos.has(name) ? 'Fotoğrafı değiştir' : 'Fotoğraf seç', on: { click: () => file.click() } }),
+    photos.has(name) ? el('button', { textContent: 'Kaldır', on: { click: () => save(() => call('removeAvatar')) } }) : null, error));
+  return node;
 }
 
 function renderList() {
@@ -165,15 +289,16 @@ function renderList() {
 }
 
 /** Satırdaki resim; adı yanında yazdığı için ekran okuyucuya söylenmez. */
-function face(name, room) {
-  const node = room ? el('span', { className: 'avatar' }, icon('kuyu')) : avatar(name);
+function face(name, room, group) {
+  // Birinin adını taşıyan grup onun fotoğrafıyla görünmez.
+  const node = room ? el('span', { className: 'avatar' }, icon('kuyu')) : group ? avatar(name, null, null) : avatar(name);
   node.ariaHidden = 'true';
   return node;
 }
 
 function chatRow(c) {
   const row = el('button', { className: 'row', on: { click: () => openChat(c.id) } },
-    face(c.title, c.pomodoro),
+    face(c.title, c.pomodoro, !c.peer),
     el('strong', { textContent: c.title }),
     el('time', { textContent: c.lastAtMs ? (day(c.lastAtMs) === 'Bugün' ? time(c.lastAtMs) : day(c.lastAtMs)) : '' }),
     el('span', { className: 'last', }, ...(state.calls.get(c.id)?.length
@@ -218,6 +343,8 @@ async function openChat(id) {
   if (state.open?.id !== id) { $('draft').value = ''; stopEditing(); }
   state.open = chat;
   state.trust = null;
+  state.guard = null;
+  $('chat-info').hidden = chat.direct;
   $('empty').hidden = true;
   $('open-chat').hidden = false;
   $('chat-title').textContent = chat.title;
@@ -226,11 +353,46 @@ async function openChat(id) {
   renderList();
   renderTrust();
   if (chat.direct && chat.peer) checkTrust(chat);
+  else checkGroup(chat);
   selectTab(chat.pomodoro ? state.tab : 'chat');
   if (!chat.direct) {
     const reply = await call('groupCall', { conversationId: id }).catch(() => null);
     if (reply) { state.calls.set(id, reply.participants); renderCall(); renderList(); }
+    loadMembers(id);
   }
+}
+
+/** Arkadaşın olmayan üyelerin adı yalnızca grubun ayrıntısında yazar. */
+async function loadMembers(id) {
+  const group = await call('group', { conversationId: id }).catch(() => null);
+  if (!group) return;
+  for (const m of group.members) state.members.set(m.userId, m.username);
+  if (state.open?.id === id) renderMessages();
+}
+
+/** Açık sohbet listeden düştüyse (silindi, çıkarıldın) kapanır; adı değiştiyse yenilenir. */
+function followOpen() {
+  const calling = voice.active?.conversationId;
+  if (calling && !state.conversations.some((c) => c.id === calling)) voice.leave();
+  if (!state.open) return;
+  const chat = state.conversations.find((c) => c.id === state.open.id);
+  if (chat) {
+    if (chat.title !== state.open.title || chat.memberCount !== state.open.memberCount) {
+      if (!chat.direct) loadMembers(chat.id);
+    }
+    const changed = chat.encrypted !== state.open.encrypted || chat.memberCount !== state.open.memberCount;
+    state.open = chat;
+    $('chat-title').textContent = chat.title;
+    if (changed && !chat.direct) { renderTrust(); checkGroup(chat); }
+    return;
+  }
+  stopEditing();
+  room.close();
+  state.open = null;
+  state.messages = [];
+  $('open-chat').hidden = true;
+  $('empty').hidden = false;
+  renderCall();
 }
 
 function selectTab(tab) {
@@ -307,39 +469,51 @@ function renderMessages() {
       lastSender = null;
       nodes.push(el('div', { className: 'day', textContent: lastDay }));
     }
+    if (m.status === 'notice') {
+      nodes.push(el('div', { className: 'note', textContent: m.body }));
+      lastSender = null;
+      continue;
+    }
     nodes.push(bubble(m, !state.open.direct && !m.mine && m.sender !== lastSender, m.sender !== lastSender));
     lastSender = m.sender;
   }
   $('messages').replaceChildren(...nodes);
+  chatPhotos.keep(state.messages);
 }
 
 function bubble(m, named, first) {
-  const name = state.friends.find((f) => f.userId === m.sender)?.username ?? 'Grup üyesi';
+  const name = state.friends.find((f) => f.userId === m.sender)?.username ?? state.members.get(m.sender) ?? 'Grup üyesi';
   const status = m.status === 'sending' ? 'gönderiliyor' : m.status === 'failed' ? 'gönderilemedi' : time(m.createdAtMs);
   const act = (label, run) => el('button', { className: 'link', textContent: label, on: { click: run } });
   const acts = !m.mine ? [] : m.status === 'failed'
-    ? [act('Tekrar dene', () => attempt(() => call('retry', { id: m.id })))]
-    : m.status === 'sent' ? [act('Düzenle', () => startEditing(m)), act('Sil', () => removeMessage(m))] : [];
-  const actions = el('span', { className: 'acts' }, ...acts);
+    ? [act('Tekrar dene', () => { attempt(() => call('retry', { id: m.id })); setTimeout(loadMessages, 30); }), act('Sil', () => removeMessage(m))]
+    : m.status === 'sent' ? [m.photo ? null : act('Düzenle', () => startEditing(m)), act('Sil', () => removeMessage(m))] : [];
+  const actions = el('span', { className: 'acts' }, ...acts.filter(Boolean));
   if (m.status === 'failed') actions.style.opacity = 1;
   return el('div', { className: `msg${m.mine ? ' mine' : ''}${first ? ' first' : ''}` },
     named ? el('div', { className: 'who', textContent: name }) : null,
-    el('div', { className: 'body', textContent: m.status === 'unreadable' ? 'Bu mesaj bu cihazda açılamıyor.' : m.body }),
+    m.photo ? el('div', { className: 'body has-photo' }, chatPhotos.node(m, name))
+      : el('div', { className: 'body', textContent: m.status === 'unreadable' ? 'Bu mesaj bu cihazda açılamıyor.' : m.body }),
     el('div', { className: 'meta' }, actions, el('span', { textContent: status + (m.edited ? ' · düzenlendi' : '') })));
 }
 
 async function attempt(work) {
+  const chat = state.open;
   $('chat-error').textContent = '';
   try {
     await work();
     return true;
   } catch (e) {
-    $('chat-error').textContent = message(e);
-    if (e?.code === 'needsApproval') checkTrust(state.open);
+    // Yükleme sürerken başka sohbete geçilmiş olabilir; hata yalnızca kendi sohbetinde yazar.
+    if (state.open?.id !== chat?.id) return false;
+    $('chat-error').textContent = state.open?.direct ? message(e) : groupMessage(e);
+    if (e?.code === 'needsApproval' && state.open?.direct) checkTrust(state.open);
+    else if (!state.open?.direct) checkGroup();
     return false;
   } finally {
     await loadMessages();
     state.conversations = await call('conversations');
+    followOpen();
     renderList();
   }
 }
@@ -409,29 +583,42 @@ async function checkTrust(chat) {
 function renderTrust() {
   const chat = state.open;
   const lock = $('chat-lock');
-  const text = !chat.direct ? 'Grup: uçtan uca şifreli değil' : {
+  if (!chat.direct) {
+    const { text, tone, banner, action } = groupTrust(chat);
+    lock.textContent = text;
+    lock.className = `lock ${tone}`;
+    $('banner').hidden = !banner;
+    $('banner').className = tone === 'ok' ? 'banner calm' : 'banner';
+    $('banner-text').textContent = banner ?? '';
+    $('banner-go').textContent = action ?? 'İncele';
+    return;
+  }
+  const text = {
     trusted: 'Uçtan uca şifreli', none: 'Şifreli cihazı yok',
     newDevice: 'Yeni cihaz var', changed: 'Cihazı değişti',
   }[state.trust] ?? 'Uçtan uca şifreli';
   lock.textContent = text;
-  lock.disabled = !chat.direct;
-  lock.className = `lock ${!chat.direct || state.trust === 'changed' || state.trust === 'none' ? 'warn' : 'ok'}`;
-  const waiting = chat.direct && (state.trust === 'changed' || state.trust === 'newDevice' || state.blocked.has(chat.peer));
+  lock.className = `lock ${state.trust === 'changed' || state.trust === 'none' ? 'warn' : 'ok'}`;
+  const waiting = state.trust === 'changed' || state.trust === 'newDevice' || state.blocked.has(chat.peer);
   $('banner').hidden = !waiting;
+  $('banner').className = 'banner';
+  $('banner-go').textContent = 'İncele';
   $('banner-text').textContent = state.trust === 'changed'
     ? `${chat.title} başka bir cihaza geçmiş. Güvenlik kodunu karşılaştırıp onaylamadan mesaj gönderilmez.`
     : `${chat.title} onaylamadığın bir cihaz kullanıyor. O cihazdan gelenler onayını bekliyor.`;
 }
 
-$('chat-lock').addEventListener('click', () => securitySheet());
-$('banner-go').addEventListener('click', () => securitySheet());
+const openSecurity = () => state.open.direct ? securitySheet() : groupSecuritySheet();
+$('chat-lock').addEventListener('click', openSecurity);
+$('banner-go').addEventListener('click', () => state.open.direct ? securitySheet() : groupBannerAction());
 
-async function securitySheet() {
+/** `done` verilirse onaydan sonra sohbet yerine o sürer: grup üyesi onaylanıyordur. */
+async function securitySheet({ peer, title, done } = state.open) {
   const chat = state.open;
   let view;
-  try { view = await call('security', { userId: chat.peer }); } catch (e) { return notice('Güvenlik bilgisi alınamadı', message(e)); }
+  try { view = await call('security', { userId: peer }); } catch (e) { return notice('Güvenlik bilgisi alınamadı', message(e)); }
   const pending = view.devices.filter((d) => !d.trusted).map((d) => d.curve25519);
-  sheet(`${chat.title} ile güvenlik`,
+  sheet(`${title} ile güvenlik`,
     view.safetyNumber ? el('p', { textContent: 'Bu kodu yüz yüze ya da telefonda karşılaştırın. İki tarafta aynıysa araya kimse girmemiştir.' }) : null,
     view.safetyNumber ? el('div', { className: 'code', textContent: view.safetyNumber }) : el('p', { textContent: 'Karşı tarafın şifreli mesaj alabilen bir cihazı yok.' }),
     ...view.devices.map((d) => device(d, d.trusted ? 'Güveniliyor' : 'Onay bekliyor')),
@@ -439,11 +626,12 @@ async function securitySheet() {
       className: 'primary', textContent: pending.length > 1 ? 'Kod aynı, cihazlara güven' : 'Kod aynı, cihaza güven',
       on: {
         click: async () => {
-          try { await call('trustDevices', { userId: chat.peer, curves: pending }); } catch (e) { return notice('Onaylanamadı', message(e)); }
-          state.blocked.delete(chat.peer);
+          try { await call('trustDevices', { userId: peer, curves: pending }); } catch (e) { return notice('Onaylanamadı', message(e)); }
+          state.blocked.delete(peer);
           $('sheet').close();
           await call('sync').catch(() => {});
           await loadMessages();
+          if (done) return done();
           checkTrust(chat);
         },
       },
@@ -453,26 +641,177 @@ async function securitySheet() {
 const device = (d, note, ...buttons) => el('div', { className: 'device' },
   el('div', { textContent: d.label }, el('small', { textContent: note })), ...buttons);
 
+// ───── Kendi cihazlarım ─────
+
+async function checkOwnDevices() {
+  const waiting = await call('ownDevicesWaiting').catch(() => null);
+  if (waiting !== null) $('own-device').hidden = !waiting;
+}
+$('own-device-go').addEventListener('click', () => ownDeviceSheet());
+
+const removeOwnDevice = (d, then) => confirmSheet('Cihazı kaldır',
+  `${d.label} hesabından çıkarılır, oturumu kapanır ve şifreli gruplarının anahtarı yenilenir. O cihaz aynı kayıtla geri dönemez.`, 'Kaldır', async () => {
+    await call('removeOwnDevice', { deviceId: d.deviceId });
+    checkOwnDevices();
+    then();
+  });
+
+/** İki cihazda da aynı ekran, aynı kod ve tek onay: hangisinin eski olduğu sorulmaz. */
+async function ownDeviceSheet(approved) {
+  let view;
+  try { view = await call('security', { userId: state.me.id }); } catch (e) { return notice('Cihazların alınamadı', message(e)); }
+  checkOwnDevices();
+  const waiting = view.devices.filter((d) => !d.trusted && !d.thisDevice);
+  if (!waiting.length) {
+    return notice('Cihazların', approved
+      ? `${approved} onaylandı. Öbür cihazında da bu kodu onayladıysan mesajların ikisine birden gelir; onaylamadıysan orada da "İncele"ye dokun.`
+      : 'Onay bekleyen cihazın yok.');
+  }
+  sheet('Bu cihaz senin mi?',
+    el('p', { textContent: 'Öbür cihazında da Mimir\'i aç. Orada aynı kod görünüyorsa iki cihazda da onayla.' }),
+    ...waiting.flatMap((d) => [
+      el('h3', { textContent: d.label }),
+      d.code ? el('div', { className: 'code', textContent: d.code }) : null,
+      el('div', { className: 'pair' },
+        el('button', {
+          className: 'danger', textContent: 'Benim değil, kaldır', on: { click: () => removeOwnDevice(d, () => ownDeviceSheet()) },
+        }),
+        el('button', {
+          className: 'primary', textContent: 'Kodlar aynı, onayla', disabled: !d.code, on: {
+            click: async () => {
+              try { await call('approveOwnDevice', { deviceId: d.deviceId, curve25519: d.curve25519 }); } catch (e) { return notice('Onaylanamadı', message(e)); }
+              state.blocked.delete(state.me.id);
+              call('sync').catch(() => {});
+              ownDeviceSheet(d.label);
+            },
+          },
+        })),
+    ]),
+    el('p', { className: 'quiet', textContent: 'Öbür cihazında kod görünmüyorsa oradaki Mimir\'i güncelle. Tanımadığın cihazı kaldır ve parolanı değiştir.' }),
+    actions());
+}
+
+// ───── Grup bilgisi ─────
+
+$('chat-info').addEventListener('click', () => groupSheet());
+
+const ROLES = { Owner: 'Grubun sahibi', Admin: 'Yönetici', Member: 'Üye' };
+
+async function groupSheet() {
+  const chat = state.open;
+  let group;
+  try { group = await call('group', { conversationId: chat.id }); } catch (e) { return notice('Grup bilgisi alınamadı', message(e)); }
+  const mine = group.members.find((m) => m.userId === state.me.id)?.role;
+  const manages = mine === 'Owner' || mine === 'Admin';
+  const refresh = async () => {
+    state.conversations = await call('conversations');
+    followOpen();
+    renderList();
+  };
+  const settle = async () => {
+    await refresh();
+    if (state.open?.id === chat.id) groupSheet();
+  };
+  const run = (command, args = {}) => async () => {
+    try {
+      await call(command, { conversationId: chat.id, ...args });
+    } catch (e) { return e?.code === 'needsApproval' ? groupSecuritySheet(chat) : notice('İşlem yapılamadı', groupMessage(e)); }
+    await settle();
+  };
+  const row = (name, note, ...buttons) => el('div', { className: 'device' },
+    el('div', { textContent: name }, el('small', { textContent: note })), ...buttons);
+
+  const name = el('input', { value: group.name ?? '', ariaLabel: 'Grubun adı', maxLength: 100, required: true });
+  const rename = el('form', {
+    className: 'invite', on: { submit: (event) => { event.preventDefault(); if (name.value.trim()) run('renameGroup', { name: name.value.trim() })(); } },
+  }, name, el('button', { textContent: 'Adı kaydet' }));
+  const inside = new Set(group.members.map((m) => m.userId));
+  const others = state.friends.filter((f) => !inside.has(f.userId));
+  const alone = group.members.length === 1;
+
+  sheet(group.name ?? 'Grup',
+    manages ? rename : null,
+    row('Şifreleme', groupTrust(chat).text, el('button', { textContent: 'Güvenlik', on: { click: () => groupSecuritySheet(chat) } })),
+    el('h3', { textContent: `Üyeler (${group.members.length})` }),
+    ...group.members.map((m) => row(m.userId === state.me.id ? `${m.username} (sen)` : m.username, ROLES[m.role] ?? m.role,
+      manages && m.role !== 'Owner' && m.userId !== state.me.id ? el('button', {
+        className: 'danger', textContent: 'Çıkar',
+        on: { click: () => confirmSheet('Üyeyi çıkar', `${m.username} gruptan çıkarılır ve yeni mesajları göremez.`, 'Çıkar', run('removeMember', { userId: m.userId })) },
+      }) : null)),
+    manages && others.length ? el('h3', { textContent: 'Üye ekle' }) : null,
+    ...(manages ? others.map((f) => row(f.username, 'Arkadaşın', el('button', { textContent: 'Ekle', on: { click: () => addGroupMember(chat, f, settle) } }))) : []),
+    actions(
+      alone ? null : el('button', {
+        className: 'danger', textContent: 'Gruptan çık',
+        on: { click: () => confirmSheet('Gruptan çık', mine === 'Owner'
+          ? 'Grup diğerleriyle sürer, sahipliği başka bir üyeye geçer. Bu gruptaki mesajlar senin cihazlarından silinir.'
+          : 'Bu gruptaki mesajlar senin cihazlarından silinir.', 'Çık', run('leaveGroup')) },
+      }),
+      mine === 'Owner' ? el('button', {
+        className: 'danger', textContent: 'Grubu sil',
+        on: { click: () => confirmSheet('Grubu sil', `“${group.name}” ve bütün mesajları herkes için silinir. Geri alınamaz.`, 'Herkes için sil', run('deleteGroup')) },
+      }) : null));
+}
+
 // ───── Hesap ─────
+
+function passwordSheet() {
+  const field = (label, autocomplete) => el('input', { type: 'password', placeholder: label, ariaLabel: label, autocomplete, required: true, maxLength: 72 });
+  const current = field('Şu anki parolan', 'current-password');
+  const next = field('Yeni parola (en az 8 karakter)', 'new-password');
+  const again = field('Yeni parola, tekrar', 'new-password');
+  next.minLength = 8;
+  const error = el('p', { className: 'error' });
+  const go = el('button', { className: 'primary', textContent: 'Değiştir' });
+  go.setAttribute('form', 'password-form');
+  const form = el('form', {
+    id: 'password-form', className: 'invite', on: {
+      submit: async (event) => {
+        event.preventDefault();
+        if (next.value !== again.value) { error.textContent = 'Yeni parolalar aynı değil.'; return; }
+        go.disabled = true;
+        try {
+          await call('changePassword', { current: current.value, new: next.value });
+          notice('Parola değişti', 'Diğer cihazların yeni parolayla yeniden giriş yapmalı.');
+        } catch (e) { error.textContent = message(e); } finally { go.disabled = false; }
+      },
+    },
+  }, current, next, again, error);
+  sheet('Parola değiştir', form, actions(go));
+  current.focus();
+}
+
+function friendsSheet() {
+  sheet('Arkadaşların',
+    state.friends.length ? null : el('p', { className: 'quiet', textContent: 'Henüz arkadaşın yok.' }),
+    ...state.friends.map((f) => el('div', { className: 'device' }, el('div', { textContent: f.username }), el('button', {
+      className: 'danger', textContent: 'Çıkar',
+      on: { click: () => confirmSheet('Arkadaşlıktan çıkar', `${f.username} listenden çıkar. Var olan sohbetiniz durur; yeni grup kurarken onu ekleyemezsin.`, 'Çıkar', async () => {
+        await call('removeFriend', { userId: f.userId });
+        await loadPeople();
+        friendsSheet();
+      }) },
+    }))), actions());
+}
 
 $('open-account').addEventListener('click', async () => {
   const me = state.me;
   let own = null;
   try { own = await call('security', { userId: me.id }); } catch { /* Cihaz listesi yalnızca bağlantı varken görünür. */ }
-  const again = (command, args) => async () => {
-    try { await call(command, args); } catch (e) { return notice('İşlem yapılamadı', message(e)); }
-    $('open-account').click();
-  };
-  sheet(me.username,
+  sheet('Profil',
+    profile(me.username),
+    el('p', { className: 'quiet', textContent: 'Fotoğrafını yalnızca arkadaşların görür. Mesajların gibi cihazında şifrelenir, sunucu açamaz.' }),
     me.friendKey ? el('p', { textContent: 'Arkadaşlık anahtarın. Seni eklemek isteyene bunu ver:' }) : null,
     me.friendKey ? el('div', { className: 'code', textContent: me.friendKey }) : null,
     el('h3', { textContent: 'Cihazların' }),
     own ? null : el('p', { className: 'quiet', textContent: 'Bağlantı yok, cihazlar gösterilemiyor.' }),
     ...(own?.devices ?? []).map((d) => device(d,
-      d.thisDevice ? 'Bu bilgisayar' : d.trusted ? 'Onaylı' : 'Tanımıyorsan kaldır, seninse onayla',
-      d.trusted ? null : el('button', { textContent: 'Onayla', on: { click: again('approveOwnDevice', { deviceId: d.deviceId, curve25519: d.curve25519 }) } }),
-      d.thisDevice ? null : el('button', { className: 'danger', textContent: 'Kaldır', on: { click: again('removeOwnDevice', { deviceId: d.deviceId }) } }))),
-    actions(me.isAdmin ? el('button', { textContent: 'Yönetim', on: { click: () => adminSheet() } }) : null, el('button', {
+      d.thisDevice ? 'Bu bilgisayar' : d.trusted ? 'Onaylı' : 'Onayını bekliyor',
+      d.thisDevice || d.trusted ? null : el('button', { textContent: 'İncele', on: { click: () => ownDeviceSheet() } }),
+      d.thisDevice || !d.trusted ? null : el('button', { className: 'danger', textContent: 'Kaldır', on: { click: () => removeOwnDevice(d, () => $('open-account').click()) } }))),
+    actions(el('button', { textContent: 'Arkadaşlar', on: { click: friendsSheet } }),
+      el('button', { textContent: 'Parola değiştir', on: { click: passwordSheet } }),
+      me.isAdmin ? el('button', { textContent: 'Yönetim', on: { click: () => adminSheet() } }) : null, el('button', {
       className: 'danger', textContent: 'Çıkış yap',
       on: {
         click: () => confirmSheet('Çıkış yap', 'Bu bilgisayardaki mesajlar kalıcı olarak silinir. Telefonundakiler durur.', 'Çık ve sil', async () => {
@@ -564,17 +903,20 @@ $('add-group').addEventListener('click', () => {
         event.preventDefault();
         const members = people.filter((p) => p.box.checked).map((p) => p.id);
         if (!members.length) { error.textContent = 'En az bir kişi seç.'; return; }
+        error.textContent = '';
+        go.disabled = true;
         try {
           const id = await call('createGroup', { name: name.value.trim(), members, pomodoro: pomodoro.checked });
           state.conversations = await call('conversations');
           $('sheet').close();
           await openChat(id);
-        } catch (e) { error.textContent = message(e); }
+        } catch (e) { error.textContent = groupMessage(e); } finally { go.disabled = false; }
       },
     },
   }, name, el('label', { className: 'pick' }, pomodoro, el('span', {}, icon('kuyu'), 'Pomodoro grubu',
     el('small', { textContent: 'Ortak sayaç, hep açık çalışma odası ve haftalık yarış' }))),
-  el('div', { className: 'picks' }, ...people.map((p) => el('label', { className: 'pick' }, p.box, p.name))), error);
+  el('div', { className: 'picks' }, ...people.map((p) => el('label', { className: 'pick' }, p.box, p.name))),
+  el('p', { className: 'quiet', textContent: 'Grup baştan uçtan uca şifreli açılır. Uygulaması eski olan üye, güncelleyince kendiliğinden katılır.' }), error);
   const go = el('button', { className: 'primary', textContent: 'Kur' });
   go.setAttribute('form', 'group-form');
   sheet('Yeni grup', form, actions(go));
@@ -607,10 +949,12 @@ listen('update', async ({ payload }) => {
   voice.update(payload);
   room.update(payload);
   switch (payload.type) {
-    case 'online': $('net').textContent = ''; loadPeople(); break;
+    case 'online': $('net').textContent = ''; loadPeople(); loadPhotos(); break;
     case 'offline': $('net').textContent = 'Bağlanılıyor…'; $('net').title = payload.message; break;
     case 'signedOut': location.reload(); break;
-    case 'friends': loadPeople(); break;
+    case 'deviceRemoved': await voice.leave().catch(() => {}); location.reload(); break;
+    case 'devices': checkOwnDevices(); break;
+    case 'friends': loadPeople(); loadPhotos(); break;
     case 'call':
       state.calls.set(payload.state.conversationId, payload.state.participants);
       renderCall();
@@ -619,8 +963,10 @@ listen('update', async ({ payload }) => {
     case 'changed':
       payload.blocked.forEach((user) => state.blocked.add(user));
       state.conversations = await call('conversations');
+      followOpen();
       renderList();
       if (state.open) { await loadMessages(); renderTrust(); }
+      if (state.open && !state.open.direct && groupUnsettled(state.open, payload.blocked)) checkGroup();
       if (payload.received) loadPeople();
   }
 });

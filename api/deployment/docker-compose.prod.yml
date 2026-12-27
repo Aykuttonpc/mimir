@@ -70,6 +70,7 @@ services:
       Smtp__Port: ${SMTP_PORT}
       Smtp__User: ${SMTP_USER}
       Smtp__Password: ${SMTP_PASSWORD}
+      Admin__Networks: ${ADMIN_NETWORKS:-}       # ADR-033: boşsa kısıtlama yok
       Admin__BootstrapEmail: ${ADMIN_BOOTSTRAP_EMAIL}
       Admin__BootstrapPassword: ${ADMIN_BOOTSTRAP_PASSWORD}
       Admin__BootstrapUsername: ${ADMIN_BOOTSTRAP_USERNAME}
@@ -84,6 +85,8 @@ services:
       LatestAppVersion__Desktop: ${LATEST_APP_VERSION_DESKTOP:-0.0.0}
       AppDownloadUrl__Desktop: ${APP_DOWNLOAD_URL_DESKTOP:-}
       Firebase__ServiceAccountPath: /app/secrets/fcm-service-account.json   # ADR-017
+      Apns__KeyPath: ${APNS_KEY_PATH:-}           # /app/secrets/AuthKey_<kimlik>.p8; boşken iPhone bildirimi kapalı
+      Apns__TeamId: ${APNS_TEAM_ID:-4GPR93B98X}
       Turn__Host: ${TURN_HOST:-}                # Sprint #12 — coturn external hostname
       Turn__Realm: ${TURN_REALM:-mimir}
       Turn__Secret: ${TURN_SECRET:-}             # HMAC secret, coturn ile aynı
@@ -91,6 +94,7 @@ services:
       - "127.0.0.1:9001:8080"               # Localhost smoke test ve fallback için bind kalsın
     volumes:
       - mimir-dp-keys:/home/mimir/.aspnet/DataProtection-Keys   # ASP.NET Core data protection key persistence (container restart sonrası key kaybolmasın)
+      - mimir-photos:/home/mimir/photos                          # ADR-031: teslim bekleyen şifreli fotoğraflar
       - /opt/mimir/secrets:/app/secrets:ro                       # ADR-017: FCM service account JSON (read-only)
     mem_limit: 1g
     networks:
@@ -124,6 +128,25 @@ services:
       - "--min-port=49152"
       - "--max-port=49200"
       - "--no-multicast-peers"
+      - "--no-tcp-relay"
+      # 8 kişilik görüşmede bir kişi en çok 7 bağlantı x 2 adres açar.
+      - "--user-quota=16"
+      # Aktarma, sunucunun iç ağına ve kapsayıcılara köprü olmasın.
+      - "--denied-peer-ip=0.0.0.0-0.255.255.255"
+      - "--denied-peer-ip=10.0.0.0-10.255.255.255"
+      - "--denied-peer-ip=100.64.0.0-100.127.255.255"
+      - "--denied-peer-ip=127.0.0.0-127.255.255.255"
+      - "--denied-peer-ip=169.254.0.0-169.254.255.255"
+      - "--denied-peer-ip=172.16.0.0-172.31.255.255"
+      - "--denied-peer-ip=192.0.0.0-192.0.0.255"
+      - "--denied-peer-ip=192.168.0.0-192.168.255.255"
+      - "--denied-peer-ip=198.18.0.0-198.19.255.255"
+      - "--denied-peer-ip=240.0.0.0-255.255.255.255"
+      - "--denied-peer-ip=::1"
+      - "--denied-peer-ip=::ffff:0:0-::ffff:ffff:ffff"
+      - "--denied-peer-ip=64:ff9b::-64:ff9b::ffff:ffff"
+      - "--denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"
+      - "--denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff"
       - "--no-cli"
       - "--log-file=stdout"
       - "--simple-log"
@@ -133,6 +156,7 @@ volumes:
   mimir-db-data:
   mimir-redis-data:
   mimir-dp-keys:
+  mimir-photos:
 
 networks:
   mimir-net:

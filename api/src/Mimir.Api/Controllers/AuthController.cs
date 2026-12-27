@@ -104,7 +104,7 @@ public class AuthController : ControllerBase
 
         var hash = _tokens.Sha256Hex(token);
         var otp = await _db.OtpCodes
-            .FirstOrDefaultAsync(o => o.CodeHash == hash && o.UsedAt == null && o.ExpiresAt > DateTime.UtcNow, ct);
+            .FirstOrDefaultAsync(o => o.CodeHash == hash && o.Purpose == OtpPurpose.VerifyEmail && o.UsedAt == null && o.ExpiresAt > DateTime.UtcNow, ct);
         if (otp is null)
             return BadRequest(new { error = "invalid_or_expired_token" });
 
@@ -124,7 +124,7 @@ public class AuthController : ControllerBase
     // POST /api/auth/login
     [HttpPost("login")]
     [EnableRateLimiting("auth-login")]
-    public async Task<IActionResult> Login([FromBody] LoginRequest req, CancellationToken ct)
+    public async Task<IActionResult> Login([FromBody] LoginRequest req, [FromServices] AdminNetwork adminNetwork, CancellationToken ct)
     {
         var input = req.UsernameOrEmail.Trim();
         var inputLower = input.ToLowerInvariant();
@@ -139,6 +139,12 @@ public class AuthController : ControllerBase
         if (user.Status != UserStatus.Active)
             return StatusCode(403, new { error = "account_not_active", status = user.Status.ToString() });
 
+        if (user.IsAdmin && !adminNetwork.Allows(HttpContext.Connection.RemoteIpAddress))
+        {
+            _logger.LogWarning("Admin login for {UserId} refused outside the allowed networks", user.Id);
+            return StatusCode(403, new { error = "vpn_required" });
+        }
+
         var auth = await IssueTokens(user, ct);
         return Ok(auth);
     }
@@ -152,6 +158,11 @@ public class AuthController : ControllerBase
 
         if (existing is null)
             return Unauthorized(new { error = "invalid_token" });
+
+        // Kapatılmış oturum hesabın öbür oturumlarını düşürmez; yalnızca kendisi geri dönemez.
+        if (existing.SessionId is { } id &&
+            await _db.UserSessions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == id, ct) is { ClosedAt: not null } closed)
+            return Unauthorized(new { error = closed.CloseReason ?? UserSession.SignedOut });
 
         // Reuse detection: token revoked ama hâlâ kullanılıyor → tüm kullanıcı session'larını iptal et
         if (existing.RevokedAt is not null)
@@ -180,7 +191,7 @@ public class AuthController : ControllerBase
         existing.RevokedAt = DateTime.UtcNow;
         existing.RevokedReason = "rotated";
 
-        var auth = IssueTokens(user, replacedTokenId: existing.Id);
+        var auth = IssueTokens(user, existing.SessionId ?? NewSession(user));
         existing.ReplacedByTokenId = auth.RotatedFromId;
         await _db.SaveChangesAsync(ct);
 
@@ -224,6 +235,26 @@ public class AuthController : ControllerBase
         return NoContent();
     }
 
+    // POST /api/auth/forgot-password — yanıt, hesabın var olup olmadığını ne içerikle ne süreyle belli eder
+    [HttpPost("forgot-password")]
+    [EnableRateLimiting("auth-forgot")]
+    public IActionResult ForgotPassword([FromBody] ForgotPasswordRequest req, [FromServices] PasswordReset reset)
+    {
+        _ = reset.SendCodeAsync(req.UsernameOrEmail);
+        return Accepted();
+    }
+
+    // POST /api/auth/reset-password
+    [HttpPost("reset-password")]
+    [EnableRateLimiting("auth-reset")]
+    public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequest req, [FromServices] PasswordReset reset, CancellationToken ct)
+    {
+        var status = await reset.ApplyAsync(req.UsernameOrEmail, req.Code, req.NewPassword, ct);
+        return status is null
+            ? BadRequest(new { error = "code_invalid_or_expired" })
+            : Ok(new ResetPasswordResponse(status.Value.ToString()));
+    }
+
     // POST /api/auth/logout
     [HttpPost("logout")]
     public async Task<IActionResult> Logout([FromBody] RefreshRequest req, CancellationToken ct)
@@ -245,28 +276,36 @@ public class AuthController : ControllerBase
 
     private async Task<AuthResponse> IssueTokens(User user, CancellationToken ct)
     {
-        var (access, refresh, expiresAt, _) = IssueTokensInternal(user);
+        var (access, refresh, expiresAt, _) = IssueTokensInternal(user, NewSession(user));
         await _db.SaveChangesAsync(ct);
         return new AuthResponse(access.Value, access.ExpiresAt, refresh, expiresAt, user.Username, user.IsAdmin);
     }
 
-    private IssuedTokens IssueTokens(User user, Guid replacedTokenId)
+    private Guid NewSession(User user)
     {
-        var (access, refresh, expiresAt, newId) = IssueTokensInternal(user);
+        var session = new UserSession { UserId = user.Id };
+        _db.UserSessions.Add(session);
+        return session.Id;
+    }
+
+    private IssuedTokens IssueTokens(User user, Guid session)
+    {
+        var (access, refresh, expiresAt, newId) = IssueTokensInternal(user, session);
         return new IssuedTokens(
             new AuthResponse(access.Value, access.ExpiresAt, refresh, expiresAt, user.Username, user.IsAdmin),
             newId);
     }
 
-    private (AccessToken access, string refreshPlain, DateTime refreshExpires, Guid newTokenId) IssueTokensInternal(User user)
+    private (AccessToken access, string refreshPlain, DateTime refreshExpires, Guid newTokenId) IssueTokensInternal(User user, Guid session)
     {
-        var access = _jwt.IssueAccessToken(user);
+        var access = _jwt.IssueAccessToken(user, session);
 
         var refreshPlain = _tokens.GenerateUrlSafeToken(32);
         var refreshExpires = DateTime.UtcNow.AddDays(_jwt.RefreshTokenDays);
         var rt = new RefreshToken
         {
             UserId = user.Id,
+            SessionId = session,
             TokenHash = _tokens.Sha256Hex(refreshPlain),
             ExpiresAt = refreshExpires,
         };

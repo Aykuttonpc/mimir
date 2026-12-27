@@ -34,6 +34,7 @@ class PomodoroRoom {
 
   close() {
     this.id = null;
+    this.finale.stop();
     this.#lower();
   }
 
@@ -76,12 +77,11 @@ class PomodoroRoom {
   #say(text) { this.error.textContent = text; }
 
   #apply(state) {
-    const before = this.state;
     this.state = state;
     this.loadedAt = Date.now();
     this.asked = false;
-    if (before && before.phase !== state.phase && state.seated) this.#celebrate(before);
     this.#render();
+    this.finale.offer(this.id, state);
   }
 
   // ───── Kurulum ─────
@@ -103,6 +103,14 @@ class PomodoroRoom {
     this.cheers = el('div', { className: 'cheers' }, ...Object.entries(PomodoroRoom.CHEERS).map(([emoji, name]) =>
       el('button', { title: name, ariaLabel: `${name} gönder`, on: { click: () => this.#act('cheer', { emoji }) } }, icon(emoji))));
     this.callSlot = el('div', { className: 'callslot' });
+    this.levels = new LevelPanel(this.host, async (minutes) => await this.#act('dailyGoal', { minutes }) ? '' : this.error.textContent);
+    this.lessons = new LessonPanel(this.host, async (action, value) => {
+      const saved = await this.#act(action, value);
+      const error = this.error.textContent;
+      // Hata listenin yanında yazar; sayacın altında ikinci kez görünmesin.
+      this.#say('');
+      return saved ? '' : error || 'Kaydedilemedi, yeniden dene.';
+    });
     this.race = el('ol', { className: 'race' });
     this.goalBar = el('div', { className: 'groupgoal' });
     this.podium = this.#podium();
@@ -118,14 +126,15 @@ class PomodoroRoom {
     });
     this.#bell();
     this.dialog = el('dialog', { className: 'roomsheet' });
+    this.finale = new RoundEnd(this.root, () => (this.call.active ?? this.call).conversationId === this.id ? this.callSlot : null);
     this.root.classList.add('room');
     this.root.replaceChildren(
-      el('section', { className: 'stage' }, this.sky, this.dial, this.controls, this.error, this.seats, this.goalForm, this.goalAsk, this.cheers, this.callSlot),
-      el('section', { className: 'side' },
+      el('section', { className: 'stage' }, this.sky, this.dial, this.controls, this.error, this.levels.news, this.seats, this.goalForm, this.goalAsk, this.cheers, this.callSlot),
+      el('section', { className: 'side' }, this.lessons.node, this.levels.node,
         el('h3', { textContent: 'Haftalık yarış' }), this.podium, this.race, this.goalBar, this.trophy,
         el('h3', { textContent: 'Sıradaki oturum' }), this.plan,
         el('h3', { textContent: 'Odada neler oldu' }), this.feed, this.tools, el('div', { className: 'tools' }, this.bell)),
-      this.dialog);
+      this.dialog, this.finale.said);
   }
 
   // ───── Çizim ─────
@@ -150,6 +159,7 @@ class PomodoroRoom {
       this.asked = true;
       setTimeout(() => this.#load('state'), 1500);
     }
+    if (this.#running() && s.seated && left <= 20) this.finale.warm(s.round % s.roundsPerSet === 0 || s.round === s.stopAfterRound);
     if (this.#running() && Date.now() - (this.raceAt ?? 0) > 15000) this.#renderRace();
   }
 
@@ -223,6 +233,8 @@ class PomodoroRoom {
     const s = this.state;
     this.raceAt = Date.now();
     const extra = this.#running() ? Math.floor((Date.now() - this.loadedAt) / 1000) : 0;
+    this.levels.render(s, extra);
+    this.lessons.render(s, extra);
     const rows = s.race.map((r) => ({ ...r, seconds: r.seconds + (r.seated ? extra : 0) })).sort((a, b) => b.seconds - a.seconds);
     const top = Math.max(1, rows[0]?.seconds ?? 1);
     this.race.replaceChildren(...rows.map((r, i) => {
@@ -231,7 +243,7 @@ class PomodoroRoom {
       return el('li', { className: r.userId === this.host.me.id ? 'me' : '' },
         el('div', { className: 'racer' }, el('span', { className: `rank rank${i + 1}` }, r.seconds ? ['goz', 'kuzgun', 'boynuz'].map(icon)[i] ?? `${i + 1}.` : '–'),
           el('strong', { textContent: r.username }),
-          r.streakDays > 1 ? el('span', { className: 'streak' }, icon('ates'), `${r.streakDays} gün`) : null,
+          ...this.levels.mark(r),
           el('span', { className: 'total', textContent: duration(r.seconds) })), lane);
     }));
     this.#renderPodium(rows.filter((r) => r.seconds));
@@ -324,15 +336,13 @@ class PomodoroRoom {
     if (this.scene?.cheer(canvas, emoji)) node.firstChild.replaceWith(canvas);
   }
 
-  #celebrate(before) {
-    if (before.phase === 'Focus') for (let i = 0; i < 14; i++) setTimeout(() => this.#float(['kuyu', 'kuzgun', 'ates'][i % 3], ''), i * 90);
-  }
-
   static get silent() { return localStorage.getItem('oda-sessiz') === '1'; }
 
   /** Odak başlarken yükselen, mola başlarken alçalan üç nota; bakmadan ayırt edilir. */
-  #chime(focus) {
+  async #chime(focus) {
     if (PomodoroRoom.silent) return;
+    // Linux paketindeki pencere motoru ses çalamaz; orada sesi uygulamanın kendisi çalar.
+    if (await this.host.chime?.(focus).catch(() => false)) return;
     try {
       const audio = this.audio ??= new AudioContext();
       audio.resume();
@@ -427,10 +437,18 @@ function duration(seconds) {
   return minutes < 60 ? `${minutes} dk` : `${Math.floor(minutes / 60)} sa ${minutes % 60} dk`;
 }
 
-function avatar(name, badge) {
+/** Kullanıcı adından base64 JPEG'e; yalnızca kendimizin, arkadaşların ve ortak grup üyelerinin fotoğrafı bulunur. */
+const photos = new Map();
+function showPhotos(avatars) {
+  photos.clear();
+  for (const a of avatars) photos.set(a.username, a.jpeg);
+}
+
+function avatar(name, badge, photo = photos.get(name)) {
   let hue = 0;
   for (const c of name) hue = (hue * 31 + c.codePointAt(0)) % 360;
-  const node = el('div', { className: 'avatar', textContent: name.slice(0, 1).toLocaleUpperCase('tr') }, badge && el('span', {}, icon(badge)));
+  const node = el('div', { className: 'avatar', textContent: photo ? '' : name.slice(0, 1).toLocaleUpperCase('tr') },
+    photo ? el('img', { className: 'photo', src: `data:image/jpeg;base64,${photo}`, alt: '', draggable: false }) : null, badge && el('span', {}, icon(badge)));
   node.style.setProperty('--hue', hue);
   return node;
 }

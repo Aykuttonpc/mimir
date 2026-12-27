@@ -9,10 +9,16 @@ struct CoreError: LocalizedError, Decodable {
 
 enum CoreUpdate {
     case online, signedOut, friends, upgradeRequired
+    /// Hesabın başka bir cihazı bunu kaldırdı; kayıt yerinde durur.
+    case deviceRemoved
+    /// Hesabın cihazları değişti.
+    case devices
     case offline(String)
     case changed(blocked: [String])
-    /// Pomodoro odası ya da grup araması; içeriğini odayı çizen sayfa okur.
+    /// Pomodoro odası; içeriğini odayı çizen sayfa okur.
     case room(String)
+    /// Bir sohbetin aramasındakiler değişti ya da aramadaki birinden sinyal geldi.
+    case call(String)
 }
 
 /// PC sürümüyle ortak Rust çekirdeği: ağ, şifreleme ve cihazdaki şifreli kayıt.
@@ -54,11 +60,14 @@ final class Core: @unchecked Sendable {
         return key
     }
 
-    init() throws {
+    convenience init() throws {
         let file = try Self.fileURL()
-        let key = [UInt8](try Self.key(for: file))
+        try self.init(file: file, key: try Self.key(for: file), server: APIClient.baseURL)
+    }
+
+    init(file: URL, key: Data, server: URL) throws {
         var opened: OpaquePointer?
-        let failure = mimir_open(APIClient.baseURL.absoluteString, file.path, key, { json in
+        let failure = mimir_open(server.absoluteString, file.path, [UInt8](key), { json in
             guard let json else { return }
             Core.receive(Data(bytes: json, count: strlen(json)))
         }, &opened)
@@ -97,11 +106,22 @@ final class Core: @unchecked Sendable {
         }
     }
 
+    /// Beklemeyen komutlar (`callStart`, `callEvent`) için: ağa da kayda da dokunmazlar, sıraları korunur.
+    func now<T: Decodable>(_ command: String, _ args: [String: Any]) throws -> T? {
+        let body = String(decoding: try JSONSerialization.data(withJSONObject: args), as: UTF8.self)
+        guard let text = mimir_call(handle, command, body) else { return nil }
+        defer { mimir_free(text) }
+        return try Self.unwrap(String(cString: text))
+    }
+
     /// Çekirdeğin `null` yanıtı nil olur.
     func query<T: Decodable>(_ command: String, _ args: [String: Any] = [:]) async throws -> T? {
         let body = String(decoding: try JSONSerialization.data(withJSONObject: args), as: UTF8.self)
-        let data = Data(await raw(command, body).utf8)
-        let reply = try JSONDecoder().decode(Reply<T>.self, from: data)
+        return try Self.unwrap(await raw(command, body))
+    }
+
+    private static func unwrap<T: Decodable>(_ text: String) throws -> T? {
+        let reply = try JSONDecoder().decode(Reply<T>.self, from: Data(text.utf8))
         if let error = reply.error { throw error }
         return reply.ok
     }
@@ -118,7 +138,7 @@ final class Core: @unchecked Sendable {
     }
 
     /// Sonucu kullanılmayan komutların her türden yanıtını kabul eder.
-    private struct AnyValue: Decodable {
+    struct AnyValue: Decodable {
         init(from decoder: Decoder) throws {}
     }
 
@@ -133,10 +153,13 @@ final class Core: @unchecked Sendable {
         case "online": onUpdate(.online)
         case "offline": onUpdate(.offline(raw.message ?? "Bağlantı yok"))
         case "signedOut": onUpdate(.signedOut)
+        case "deviceRemoved": onUpdate(.deviceRemoved)
+        case "devices": onUpdate(.devices)
         case "friends": onUpdate(.friends)
         case "upgradeRequired": onUpdate(.upgradeRequired)
         case "changed": onUpdate(.changed(blocked: raw.blocked ?? []))
-        case "room", "cheer", "call", "signal", "notice": onUpdate(.room(String(decoding: data, as: UTF8.self)))
+        case "room", "cheer", "notice": onUpdate(.room(String(decoding: data, as: UTF8.self)))
+        case "call", "signal": onUpdate(.call(String(decoding: data, as: UTF8.self)))
         default: break
         }
     }

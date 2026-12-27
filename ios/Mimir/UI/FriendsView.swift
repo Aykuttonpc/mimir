@@ -7,6 +7,7 @@ struct FriendsView: View {
     @State private var friendKey = ""
     @State private var error: String?
     @State private var openChat: OpenChat?
+    @State private var leaving: Friend?
 
     private struct OpenChat: Hashable {
         let conversationId: String
@@ -59,18 +60,32 @@ struct FriendsView: View {
                             Task { await startChat(with: friend) }
                         } label: {
                             HStack {
-                                Circle()
-                                    .fill(friend.isOnline ? Color.green : Color.gray.opacity(0.4))
-                                    .frame(width: 8, height: 8)
+                                AvatarView(name: friend.username)
+                                    .overlay(alignment: .bottomTrailing) {
+                                        Circle()
+                                            .fill(friend.isOnline ? Color.green : Color.gray)
+                                            .frame(width: 11, height: 11)
+                                    }
                                 Text(friend.username).foregroundStyle(.primary)
                             }
+                        }
+                        .swipeActions {
+                            Button("Çıkar") { leaving = friend }.tint(.red)
                         }
                     }
                 }
             }
             .navigationTitle("Arkadaşlar")
             .navigationDestination(item: $openChat) { chat in
-                ChatView(conversationId: chat.conversationId, title: chat.title, peer: chat.peer, direct: true, pomodoro: false)
+                ChatView(conversationId: chat.conversationId, title: chat.title, peer: chat.peer, direct: true, pomodoro: false,
+                         startsEncrypted: true)
+            }
+            .alert("Arkadaşlıktan çıkar", isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }),
+                   presenting: leaving) { friend in
+                Button("Çıkar", role: .destructive) { Task { await remove(friend) } }
+                Button("Vazgeç", role: .cancel) {}
+            } message: { friend in
+                Text("\(friend.username) listenden çıkar. Var olan sohbetiniz durur.")
             }
             .refreshable { await load() }
             .task(id: session.revision) { await load() }
@@ -101,6 +116,15 @@ struct FriendsView: View {
     private func respond(_ request: FriendRequest, accept: Bool) async {
         do {
             try await session.core.run(accept ? "acceptFriend" : "rejectFriend", ["id": request.id])
+            await load()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func remove(_ friend: Friend) async {
+        do {
+            try await session.core.run("removeFriend", ["userId": friend.userId])
             await load()
         } catch {
             self.error = error.localizedDescription

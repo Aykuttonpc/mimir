@@ -24,16 +24,25 @@ object Apis {
     /** Bu cihazın rehberdeki kimliği; bilinmeden bekleyen mesaj istenmez, öteki cihazlarınki de gelirdi. */
     @Volatile var deviceId: String? = null
 
+    /** Cihaz sınamaları yerel sahte sunucuya çevirir; uygulama hiç değiştirmez. */
+    @Volatile internal var baseUrl: String = MimirApi.DEFAULT_BASE_URL
+
     private val onGate: () -> Unit = { VersionGate.trigger() }
 
-    fun mimir() = MimirApi(appVersion = version, appPlatform = PLATFORM, onVersionGate = onGate)
-    fun admin(token: String) = AdminApi(accessToken = token, appVersion = version, appPlatform = PLATFORM, onVersionGate = onGate)
+    fun mimir() = MimirApi(appVersion = version, appPlatform = PLATFORM, onVersionGate = onGate, baseUrl = baseUrl)
+    fun admin(token: String) = AdminApi(accessToken = token, appVersion = version, appPlatform = PLATFORM, onVersionGate = onGate, baseUrl = baseUrl)
     fun messaging(token: String) = MessagingApi(
-        accessToken = token, appVersion = version, appPlatform = PLATFORM, onVersionGate = onGate, deviceId = { deviceId },
+        accessToken = token, appVersion = version, appPlatform = PLATFORM, onVersionGate = onGate, baseUrl = baseUrl, deviceId = { deviceId },
     )
-    fun friends(token: String) = FriendsApi(accessToken = token, appVersion = version, appPlatform = PLATFORM, onVersionGate = onGate)
-    fun push(token: String) = PushApi(accessToken = token, appVersion = version, appPlatform = PLATFORM, onVersionGate = onGate)
-    fun keys(token: String) = KeysApi(accessToken = token, appVersion = version, appPlatform = PLATFORM, onVersionGate = onGate)
-    fun room(token: String) = RoomApi(accessToken = token, appVersion = version, appPlatform = PLATFORM, onVersionGate = onGate)
-    fun call(token: String) = CallApi(accessToken = token, appVersion = version, appPlatform = PLATFORM, onVersionGate = onGate)
+    fun friends(token: String) = FriendsApi(
+        accessToken = token, appVersion = version, appPlatform = PLATFORM, onVersionGate = onGate, baseUrl = baseUrl, deviceId = { deviceId },
+    )
+    fun push(token: String) = PushApi(accessToken = token, appVersion = version, appPlatform = PLATFORM, onVersionGate = onGate, baseUrl = baseUrl)
+    fun keys(token: String) = KeysApi(accessToken = token, appVersion = version, appPlatform = PLATFORM, onVersionGate = onGate, baseUrl = baseUrl)
+    fun room(token: String) = RoomApi(accessToken = token, appVersion = version, appPlatform = PLATFORM, onVersionGate = onGate, baseUrl = baseUrl)
+    /** Grup şifrelemesi; sunucu isteği yapan cihazı da bilmelidir. */
+    fun groups(token: String) = RoomApi(
+        accessToken = token, appVersion = version, appPlatform = PLATFORM, onVersionGate = onGate, baseUrl = baseUrl, deviceId = { deviceId },
+    )
+    fun call(token: String) = CallApi(accessToken = token, appVersion = version, appPlatform = PLATFORM, onVersionGate = onGate, baseUrl = baseUrl)
 }

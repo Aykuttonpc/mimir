@@ -27,7 +27,7 @@ googleServicesPlugin = "4.4.2"
 androidxSplashscreen = "1.0.1"
 
 # WebRTC (sesli arama, Sprint #12) — webrtc-sdk fork (resmi Google build mirror)
-webrtc = "114.5735.10"
+webrtc = "150.7871.10"
 
 # Arkadaş kodu: QR üretme (zxing) ve okutma (Play Services, kamera izni istemez)
 zxing = "3.5.3"
@@ -35,9 +35,11 @@ playServicesCodeScanner = "16.1.0"
 
 # Test
 junit = "4.13.2"
+json = "20260814"
 jna = "5.15.0"
 androidxTestRunner = "1.6.2"
 androidxTestExtJunit = "1.2.1"
+androidxTestEspresso = "3.6.1"
 
 [libraries]
 # Compose
@@ -81,6 +83,7 @@ ktor-serialization-kotlinx-json = { module = "io.ktor:ktor-serialization-kotlinx
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
 kotlinx-coroutines-core    = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core",    version.ref = "kotlinxCoroutines" }
 kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "kotlinxCoroutines" }
+kotlinx-coroutines-test    = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test",    version.ref = "kotlinxCoroutines" }
 kotlinx-coroutines-rx3     = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-rx3",     version.ref = "kotlinxCoroutines" }
 kotlinx-coroutines-rx2     = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-rx2",     version.ref = "kotlinxCoroutines" }
 
@@ -93,9 +96,12 @@ firebase-messaging-ktx  = { module = "com.google.firebase:firebase-messaging-ktx
 
 # Test
 junit = { group = "junit", name = "junit", version.ref = "junit" }
+json = { module = "org.json:json", version.ref = "json" }
 jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidxTestRunner" }
 androidx-test-ext-junit = { module = "androidx.test.ext:junit", version.ref = "androidxTestExtJunit" }
+androidx-test-espresso-core = { module = "androidx.test.espresso:espresso-core", version.ref = "androidxTestEspresso" }
+compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
 
 [plugins]
 android-application      = { id = "com.android.application",                version.ref = "agp" }

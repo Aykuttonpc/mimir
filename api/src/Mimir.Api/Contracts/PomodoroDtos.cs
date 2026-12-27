@@ -25,7 +25,9 @@ public record PomodoroStateDto(
     PomodoroChampionDto? Champion,
     PomodoroPlanDto? Plan,
     List<PomodoroFeedDto> Feed,
-    List<PomodoroMemberDto> Members
+    List<PomodoroMemberDto> Members,
+    PomodoroLevelsDto Levels,
+    PomodoroLessonsDto Lessons
 );
 
 public record PomodoroSeatDto(Guid UserId, string Username, string? Goal, bool? GoalDone, bool InCall, int TodaySeconds);
@@ -35,6 +37,52 @@ public record PomodoroPlanDto(long AtMs, int Rounds, List<string> Joining, bool 
 public record PomodoroFeedDto(long AtMs, string Text);
 public record PomodoroMemberDto(Guid UserId, string Username, bool IsAdmin, bool CanRunTimer);
 
+/// <summary> Grup arkadaşlarının yalnızca seviyesi ve serisi görünür; hedef ve rozet kişinin kendisine gider. </summary>
+public record PomodoroLevelsDto(
+    PomodoroMyLevelDto Mine,
+    List<PomodoroMemberLevelDto> Members,
+    int WeekGoalMinutes,                // Bu haftanın bonus hedefi; hafta içinde küçülmez
+    bool WeekDone,
+    int WeekBonus,
+    List<PomodoroTierDto> Ladder
+);
+public record PomodoroMyLevelDto(
+    int Level,
+    int Points,
+    int LevelPoints,
+    int? NextPoints,                    // Son kademede null
+    int TodaySeconds,
+    int GoalMinutes,
+    int GoalBonus,
+    bool GoalDone,
+    int? TomorrowGoalMinutes,           // Yalnızca yarın değişecekse dolu
+    int StreakDays,
+    int BestStreakDays,
+    List<PomodoroBadgeDto> Badges
+);
+public record PomodoroMemberLevelDto(Guid UserId, int Level, int StreakDays);
+public record PomodoroTierDto(string Name, string Icon, int Points);
+public record PomodoroBadgeDto(string Icon, string Name, string Text, bool Earned);
+public record PomodoroDailyGoalRequest([Range(0, 600)] int Minutes);
+
+/// <summary> Kişinin kendi listesi; başka hiçbir üyenin yanıtında yer almaz. </summary>
+public record PomodoroLessonsDto(
+    List<PomodoroLessonDto> Items,
+    List<PomodoroTaskDto> Tasks,        // Önce bitmeyenler, sonra en son bitenden başlayarak bitenler
+    Guid? LessonId,                     // Bu odada süren odağın yazıldığı ders
+    Guid? TaskId,                       // Bu turun hedefi listeden seçildiyse
+    int MaxLessons,
+    int MaxTasks
+);
+public record PomodoroLessonDto(Guid Id, string Name, int WeekSeconds, int TotalSeconds);
+public record PomodoroTaskDto(Guid Id, Guid? LessonId, string Text, bool Done);
+public record PomodoroLessonRequest([Required, StringLength(60)] string Name);
+public record PomodoroTaskRequest([Required, StringLength(120)] string Text, Guid? LessonId = null);
+public record PomodoroTaskDoneRequest(bool Done);
+/// <summary> Boş ders, derse bağlı olmayan hedefler demektir. </summary>
+public record PomodoroClearTasksRequest(Guid? LessonId = null);
+public record PomodoroPickLessonRequest(Guid? LessonId = null);
+
 public record PomodoroSettingsRequest(
     [Range(1, 180)] int FocusMinutes,
     [Range(1, 60)] int ShortBreakMinutes,
@@ -42,7 +90,8 @@ public record PomodoroSettingsRequest(
     [Range(2, 12)] int RoundsPerSet,
     [Range(0, 100_000)] int WeeklyGoalMinutes
 );
-public record PomodoroGoalRequest([StringLength(120)] string? Goal);
+/// <summary> Listeden seçilen hedefte metin sunucudaki satırdan alınır. </summary>
+public record PomodoroGoalRequest([StringLength(120)] string? Goal, Guid? TaskId = null);
 public record PomodoroGoalResultRequest(bool Done);
 public record PomodoroPlanRequest(long AtMs, [Range(1, 24)] int Rounds);
 public record PomodoroVoteRequest(bool Joining);

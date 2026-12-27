@@ -50,9 +50,58 @@ struct Conversation: Decodable, Identifiable, Hashable {
     let direct: Bool
     let pomodoro: Bool
     let peer: String?
+    /// Birebir her zaman şifreli; grup, şifrelemesi açıldıysa.
+    let encrypted: Bool
     let lastText: String?
     let lastAtMs: Int64?
     let unread: Int
+}
+
+struct GroupMember: Decodable, Identifiable {
+    let userId: String
+    let username: String
+    /// Owner, Admin, Member
+    let role: String
+    var id: String { userId }
+}
+
+struct GroupBlocker: Decodable {
+    let username: String
+    /// Boşsa kişinin hiç cihazı yok.
+    let label: String?
+}
+
+struct SecuredMember: Decodable, Identifiable {
+    let userId: String
+    let username: String
+    /// Grubun mesajlarını okuyabilen cihaz sayısı
+    let devices: Int
+    let needsApproval: Bool
+    let left: Bool
+    /// Uygulamasını güncelleyince kendiliğinden katılacak
+    let waiting: Bool
+    var id: String { userId }
+}
+
+struct GroupSecurity: Decodable {
+    let encrypted: Bool
+    /// Bu cihaz grubun anahtarına sahip
+    let joined: Bool
+    let canEncrypt: Bool
+    let canReset: Bool
+    let blockers: [GroupBlocker]
+    let members: [SecuredMember]
+    let text: String
+}
+
+struct GroupDetail: Decodable {
+    let name: String?
+    let members: [GroupMember]
+}
+
+struct MessagePhoto: Decodable, Equatable {
+    let width: Int
+    let height: Int
 }
 
 struct Message: Decodable, Identifiable, Equatable {
@@ -60,10 +109,11 @@ struct Message: Decodable, Identifiable, Equatable {
     let sender: String
     let mine: Bool
     let body: String
-    /// sending, sent, failed, received, unreadable
+    /// sending, sent, failed, received, unreadable, notice (üyelik bildirimi)
     let status: String
     let edited: Bool
     let createdAtMs: Int64
+    let photo: MessagePhoto?
 }
 
 struct Friend: Decodable, Identifiable {
@@ -87,6 +137,8 @@ struct Device: Decodable, Identifiable {
     let label: String
     let trusted: Bool
     let thisDevice: Bool
+    /// Kendi öbür cihazımla ortak kod; iki ekranda aynıysa araya giren yoktur.
+    let code: String?
     var id: String { deviceId }
 }
 

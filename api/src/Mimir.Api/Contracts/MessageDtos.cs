@@ -19,6 +19,7 @@ public static class MessageLimits
     public const string SealedPrefix = "mimir-e2ee:";
     public static bool IsSealed(string? content) =>
         content is not null && content.StartsWith(SealedPrefix, StringComparison.Ordinal);
+    public static bool IsDirectEnvelope(string content) => content.StartsWith("mimir-e2ee:2:", StringComparison.Ordinal);
 }
 
 /// <summary>
@@ -105,6 +106,14 @@ public record CreateConversationRequest(
     [Required] string Type,                         // "Dm" | "Group"
     [StringLength(100, MinimumLength = 1)] string? Name,
     [Required, MinLength(1)] List<Guid> MemberIds,  // self hariç
+    bool Pomodoro = false
+);
+
+/// <summary> Baştan şifreli grup; kimliği istemci üretir. </summary>
+public record CreateEncryptedGroupRequest(
+    Guid Id,
+    [Required, StringLength(100, MinimumLength = 1)] string Name,
+    [Required, MinLength(1), MaxLength(50)] List<Guid> MemberIds,
     bool Pomodoro = false
 );
 

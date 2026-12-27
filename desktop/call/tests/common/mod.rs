@@ -26,8 +26,11 @@ pub struct Synthetic {
     pub microphones: Arc<AtomicUsize>,
     pub cameras: Arc<AtomicUsize>,
     pub screens: Arc<AtomicUsize>,
+    /// Karanlık odadaki kamera gibi kumlu görüntü: sıkıştırması zor.
+    pub grainy: bool,
     /// Aygıt sökülmüş gibi davranır.
     pub broken: Arc<AtomicBool>,
+    pub audio_problem: Option<&'static str>,
 }
 
 impl Synthetic {
@@ -39,7 +42,9 @@ impl Synthetic {
             microphones: Arc::default(),
             cameras: Arc::default(),
             screens: Arc::default(),
+            grainy: false,
             broken: Arc::default(),
+            audio_problem: None,
         }
     }
 }
@@ -93,6 +98,18 @@ pub fn picture(width: u32, height: u32, shade: u8, step: u64) -> Frame {
     Frame::from_raw(Raw::Nv12, &data, width, height).unwrap()
 }
 
+/// Kare başına üretmek sınama derlemesinde yavaş kalır; tek kum dokusu her karede kaydırılır.
+fn sand(luma: usize, shade: u8) -> Vec<u8> {
+    let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
+    let mut next = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        shade.saturating_add((seed >> 32) as u8 % 12)
+    };
+    (0..luma * 2).map(|_| next()).collect()
+}
+
 impl Synthetic {
     fn video(
         &self,
@@ -101,12 +118,21 @@ impl Synthetic {
         sink: Sink,
     ) -> Guard {
         let (shade, broken) = (self.shade.load(Ordering::Acquire), self.broken.clone());
+        let luma = (width * height) as usize;
+        let sand = self.grainy.then(|| sand(luma, shade));
         run(open, Duration::from_secs(1) / fps, move |step| {
             if broken.load(Ordering::Acquire) {
                 sink.ended();
                 return false;
             }
-            sink.push(picture(width, height, shade, step));
+            sink.push(match &sand {
+                Some(sand) => {
+                    let mut data = vec![128; luma * 3 / 2];
+                    data[..luma].copy_from_slice(&sand[step as usize * 7919 % luma..][..luma]);
+                    Frame::from_raw(Raw::Nv12, &data, width, height).unwrap()
+                }
+                None => picture(width, height, shade, step),
+            });
             true
         })
     }
@@ -139,6 +165,10 @@ impl Devices for Synthetic {
             microphone: true,
             guard,
         })
+    }
+
+    fn audio_problem(&self) -> Option<&'static str> {
+        self.audio_problem
     }
 
     fn start_camera(&self, _: Option<String>, sink: Sink) -> Result<Guard, String> {

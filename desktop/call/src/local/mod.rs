@@ -20,6 +20,10 @@ impl Devices for Local {
         self.audio.open(factory)
     }
 
+    fn audio_problem(&self) -> Option<&'static str> {
+        self.audio.problem()
+    }
+
     fn start_camera(&self, device: Option<String>, sink: Sink) -> Result<Guard, String> {
         camera::start(device, sink)
     }

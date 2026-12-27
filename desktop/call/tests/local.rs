@@ -171,6 +171,7 @@ fn sanal_mikrofon_hoparlor_ve_ekran() {
     until("bağlantı", SOON, || {
         (own.report().len() == 1 && other.report().len() == 1).then_some(())
     });
+    assert!(own.state()["notice"].is_null(), "çalışan ses aygıtı için uyarı: {}", own.state());
     let id = session(&own);
     until("mikrofonun sesi", SOON, || {
         link(&other, &id).filter(|r| r.audio_energy > 0.001)

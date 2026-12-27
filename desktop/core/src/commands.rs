@@ -1,5 +1,7 @@
 //! Arayüzlerin (masaüstü penceresi, iPhone) çağırdığı tek yüzey: komut adı ve JSON.
 
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{json, Value};
 
@@ -13,7 +15,16 @@ pub fn dispatch(client: &Client, command: &str, args: &Value) -> Result<Value> {
         "account" => out(client.me()),
         "login" => out(client.login(&text("username")?, &text("password")?)?),
         "register" => out(client.register(&text("invite")?, &text("email")?, &text("username")?, &text("password")?)?),
+        "avatars" => out(client.avatars(args["refresh"] == true)?),
+        "setAvatar" => out(client.set_avatar(&text("jpeg")?)?),
+        "removeAvatar" => out(client.remove_avatar()?),
+        "registerPush" => out(client.register_push(&text("token")?, &text("platform")?)?),
+        "unregisterPush" => out(client.unregister_push(&text("token")?)?),
+        "forgotPassword" => out(client.forgot_password(&text("account")?)?),
+        "resetPassword" => out(client.reset_password(&text("account")?, &text("code")?, &text("password")?)?),
         "logout" => out(client.logout()?),
+        "deviceRemoved" => out(client.device_removed()?),
+        "ownDevicesWaiting" => out(client.own_devices_waiting()?),
         "conversations" => out(client.conversations()?),
         "refreshConversations" => {
             client.refresh_conversations()?;
@@ -24,6 +35,12 @@ pub fn dispatch(client: &Client, command: &str, args: &Value) -> Result<Value> {
         "markRead" => out(client.mark_read(&text("conversationId")?)?),
         "sync" => out(client.sync()?),
         "send" => out(client.send(&text("conversationId")?, &text("text")?)?),
+        // Kimlik hemen döner; yükleme ve gönderme `retry` ile başlar.
+        "addPhoto" => {
+            let jpeg = STANDARD.decode(text("data")?).map_err(|_| Error::BadPhoto)?;
+            out(client.add_photo(&text("conversationId")?, jpeg)?)
+        }
+        "photo" => out(STANDARD.encode(client.photo(&text("id")?)?)),
         "retry" => out(client.retry(&text("id")?)?),
         "edit" => out(client.edit(&text("id")?, &text("text")?)?),
         "delete" => out(client.delete(&text("id")?)?),
@@ -48,6 +65,21 @@ pub fn dispatch(client: &Client, command: &str, args: &Value) -> Result<Value> {
             let members: Vec<String> = arg(args, "members")?;
             out(client.create_group(&text("name")?, &members, arg(args, "pomodoro")?)?)
         }
+        "groupSecurity" => out(client.group_security(&text("conversationId")?)?),
+        "encryptGroup" => out(client.encrypt_group(&text("conversationId")?)?),
+        "resetGroup" => out(client.reset_group(&text("conversationId")?)?),
+        "addMembers" => {
+            let users: Vec<String> = arg(args, "userIds")?;
+            out(client.add_members(&text("conversationId")?, &users)?)
+        }
+        "removeMember" => out(client.remove_member(&text("conversationId")?, &text("userId")?)?),
+        "leaveGroup" => out(client.leave_group(&text("conversationId")?)?),
+        "group" => out(client.group(&text("conversationId")?)?),
+        "renameGroup" => out(client.rename_group(&text("conversationId")?, &text("name")?)?),
+        "addMember" => out(client.add_members(&text("conversationId")?, &[text("userId")?])?),
+        "deleteGroup" => out(client.delete_group(&text("conversationId")?)?),
+        "removeFriend" => out(client.remove_friend(&text("userId")?)?),
+        "changePassword" => out(client.change_password(&text("current")?, &text("new")?)?),
         "room" => out(client.room(&text("conversationId")?, &text("action")?, args["value"].clone())?),
         "turnCredentials" => out(client.turn_credentials()?),
         "groupCall" => out(client.group_call(&text("conversationId")?)?),
@@ -78,12 +110,17 @@ pub fn error_json(error: &Error) -> Value {
     let code = match error {
         Error::Network => "network",
         Error::SignedOut => "signedOut",
+        Error::DeviceRemoved => "deviceRemoved",
         Error::UpgradeRequired => "upgradeRequired",
         Error::OtherAccount => "otherAccount",
         Error::NeedsApproval => "needsApproval",
+        Error::PhotoGone => "gone",
         Error::NoDevices => "noDevices",
+        Error::GroupNotReady(_) => "groupNotReady",
+        Error::GroupNotJoined => "groupNotJoined",
         // Arama, yer dolu ile oturum düştü ayrımını koddan yapar.
         Error::Refused(_, code) if matches!(code.as_str(), "camera_full" | "screen_busy") => code,
+        Error::Refused(404, code) if code == "replaced" => code,
         Error::Refused(404, _) => "gone",
         _ => "other",
     };
@@ -96,4 +133,18 @@ fn arg<T: DeserializeOwned>(args: &Value, name: &str) -> Result<T> {
 
 fn out<T: Serialize>(value: T) -> Result<Value> {
     serde_json::to_value(value).map_err(|e| Error::Storage(e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn yeri_alinan_oturum_dusenden_ayrilir() {
+        let code = |status, code: &str| error_json(&Error::Refused(status, code.into()))["code"].clone();
+        assert_eq!(code(404, "replaced"), "replaced");
+        assert_eq!(code(404, ""), "gone");
+        assert_eq!(code(409, "camera_full"), "camera_full");
+        assert_eq!(code(409, "replaced"), "other");
+    }
 }
