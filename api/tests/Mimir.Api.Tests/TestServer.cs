@@ -109,6 +109,7 @@ public sealed class TestServer : IObserver<DiagnosticListener>, IObserver<KeyVal
             $"--Redis:ConnectionString=127.0.0.1:{Redis.Port},defaultDatabase={_redisDatabase}",
             $"--Jwt:Key={_jwtKey}", $"--Crypto:MessageKey={_messageKey}",
             $"--Photos:Directory={PhotoDirectory}", "--Photos:MinFreeBytes=1",
+            $"--Admin:Networks={AdminTests.Vpn}/32",
             "--Turn:Host=turn.invalid", $"--Turn:Secret={_turnSecret}",
             "--Serilog:MinimumLevel:Default=Error",
             "--Serilog:MinimumLevel:Override:Microsoft.AspNetCore=Fatal",

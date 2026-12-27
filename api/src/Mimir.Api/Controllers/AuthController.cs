@@ -124,7 +124,7 @@ public class AuthController : ControllerBase
     // POST /api/auth/login
     [HttpPost("login")]
     [EnableRateLimiting("auth-login")]
-    public async Task<IActionResult> Login([FromBody] LoginRequest req, CancellationToken ct)
+    public async Task<IActionResult> Login([FromBody] LoginRequest req, [FromServices] AdminNetwork adminNetwork, CancellationToken ct)
     {
         var input = req.UsernameOrEmail.Trim();
         var inputLower = input.ToLowerInvariant();
@@ -138,6 +138,12 @@ public class AuthController : ControllerBase
 
         if (user.Status != UserStatus.Active)
             return StatusCode(403, new { error = "account_not_active", status = user.Status.ToString() });
+
+        if (user.IsAdmin && !adminNetwork.Allows(HttpContext.Connection.RemoteIpAddress))
+        {
+            _logger.LogWarning("Admin login for {UserId} refused outside the allowed networks", user.Id);
+            return StatusCode(403, new { error = "vpn_required" });
+        }
 
         var auth = await IssueTokens(user, ct);
         return Ok(auth);
