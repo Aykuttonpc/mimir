@@ -38,6 +38,14 @@ class StoryPlayer {
 
   close() { this.dialog?.close(); }
 
+  /** Seviye liste açıldıktan sonra öğrenilirse kilitler yerinde güncellenir. */
+  refresh() {
+    if (!this.dialog?.open || this.chapter || this.shown === this.#level) return;
+    const top = this.list.scrollTop;
+    this.#list();
+    this.list.scrollTop = top;
+  }
+
   // ───── Kayıt ─────
 
   get #level() {
@@ -89,20 +97,22 @@ class StoryPlayer {
         el('div', { className: 'side' }, this.skip = button('', () => this.#pass())))));
     this.dialog = el('dialog', { className: 'story', ariaLabel: 'Mimir’in Hikâyesi', on: {
       close: () => this.#leave(),
-      cancel: (e) => { e.preventDefault(); this.#back(); },
+      cancel: (e) => { e.preventDefault(); this.back(); },
       keydown: (e) => this.#press(e),
     } }, this.stage, this.list);
     this.#handle();
   }
 
-  /** Esc önce bilgi kartını, sonra bölümü, en son hikâyeyi kapatır. */
-  #back() {
+  /** Esc ve Android'in geri tuşu önce bilgi kartını, sonra bölümü, en son hikâyeyi kapatır. */
+  back() {
     if (!this.card.hidden) return this.#fact(null);
     if (this.chapter) return this.#list();
     this.close();
   }
 
   #leave() {
+    // Kapanış haberi geç gelir; arada yeniden açılmış olabilir.
+    if (this.dialog.open) return;
     this.#stop();
     this.#fact(null);
     this.dialog.remove();
@@ -125,7 +135,7 @@ class StoryPlayer {
   #list() {
     this.#stop();
     this.#fact(null);
-    const place = this.#place, level = this.#level;
+    const place = this.#place, level = this.shown = this.#level;
     const cards = STORY.map((chapter, i) => {
       const open = chapter.level <= level, here = chapter.id === place.id, read = place.done.includes(chapter.id);
       const state = !open ? `${chapter.level}. seviyede açılır` : here && place.step ? `Kaldığın yer: ${place.step + 1}. adım` : read ? 'Okundu' : '';
@@ -385,7 +395,7 @@ class StoryPlayer {
 
   #press(e) {
     const { key } = e;
-    if (key === 'Escape') { e.preventDefault(); e.stopPropagation(); return this.#back(); }
+    if (key === 'Escape') { e.preventDefault(); e.stopPropagation(); return this.back(); }
     if (!this.chapter || e.ctrlKey || e.metaKey || e.altKey) return;
     const turn = { ArrowLeft: [-0.16, 0], ArrowRight: [0.16, 0], ArrowUp: [0, 0.1], ArrowDown: [0, -0.1] }[key];
     if (turn) this.scene?.turn(...turn);

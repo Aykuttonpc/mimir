@@ -2,10 +2,12 @@ package com.aykutcincik.mimir.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -18,7 +20,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
@@ -61,6 +65,22 @@ fun RoomScreen(conversationId: String, title: String, onBack: () -> Unit) {
             )
         }
     }
+}
+
+/** Mimir'in Hikâyesi; oda sayfasını odaya bağlanmadan kullanır. */
+@Composable
+fun StoryScreen(onBack: () -> Unit) {
+    val close by rememberUpdatedState(onBack)
+    DisposableEffect(Unit) {
+        RoomHost.closeStory = { close() }
+        onDispose { RoomHost.closeStory = null }
+    }
+    BackHandler { RoomHost.back() }
+    AndroidView(
+        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding(),
+        factory = { RoomHost.attach(it, RoomHost.STORY) },
+        onRelease = { RoomHost.detach(RoomHost.STORY.id) },
+    )
 }
 
 /** Pomodoro odasının işareti: Mimir'in bilgelik kuyusu. */

@@ -69,6 +69,7 @@ fun ProfileTab(
     isAdmin: Boolean,
     onChangePassword: () -> Unit,
     onOpenDevices: () -> Unit,
+    onOpenStory: () -> Unit,
     onOpenAdmin: (() -> Unit)?,
     onLogout: () -> Unit,
 ) {
@@ -151,6 +152,20 @@ fun ProfileTab(
                     }
                     Spacer(Modifier.height(12.dp))
                     AvatarButtons(u.username)
+                }
+            }
+
+            MimirCard {
+                Column {
+                    Text("Mimir’in Hikâyesi", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "On bölümlük üç boyutlu bir anlatı",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    MimirSecondaryButton(text = "Hikâyeyi aç", modifier = Modifier.fillMaxWidth(), onClick = onOpenStory)
                 }
             }
 

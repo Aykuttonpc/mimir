@@ -99,6 +99,7 @@ sealed interface AuthDetail {
     data class GroupDetail(val conversationId: String) : AuthDetail
     data class Security(val peerUserId: String, val peerUsername: String, val back: Chat) : AuthDetail
     data object Devices : AuthDetail
+    data object Story : AuthDetail
 }
 
 @Composable
@@ -398,6 +399,7 @@ private fun AuthedScaffold(
                         username = null,
                         onBack = { onUpdate(state.copy(detail = null)) },
                     )
+                    AuthDetail.Story -> StoryScreen(onBack = { onUpdate(state.copy(detail = null)) })
                     AuthDetail.AddFriend -> AddFriendScreen(
                         accessToken = state.accessToken,
                         onBack = { onUpdate(state.copy(detail = null)) },
@@ -518,6 +520,7 @@ private fun AuthedScaffold(
                 isAdmin = state.isAdmin,
                 onChangePassword = { onUpdate(state.copy(detail = AuthDetail.ChangePassword)) },
                 onOpenDevices = { onUpdate(state.copy(detail = AuthDetail.Devices)) },
+                onOpenStory = { onUpdate(state.copy(detail = AuthDetail.Story)) },
                 onOpenAdmin = if (state.isAdmin) {
                     { onUpdate(state.copy(detail = AuthDetail.Admin)) }
                 } else null,

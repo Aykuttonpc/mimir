@@ -17,6 +17,11 @@ struct SettingsView: View {
                     } footer: {
                         Text("Fotoğrafını yalnızca arkadaşların görür. Mesajların gibi cihazında şifrelenir, sunucu açamaz.")
                     }
+                    Section {
+                        NavigationLink("Mimir’in Hikâyesi") { StoryView() }
+                    } footer: {
+                        Text("On bölümlük üç boyutlu bir anlatı")
+                    }
                     Section("Hesap") {
                         NavigationLink("Parola değiştir") { PasswordView() }
                         if me.isAdmin {

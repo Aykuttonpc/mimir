@@ -228,7 +228,7 @@ class EkranResimleriTest {
         ac {
             Sekmede("Profile") {
                 ProfileTab(
-                    accessToken = ANAHTAR, isAdmin = true, onChangePassword = {}, onOpenDevices = {},
+                    accessToken = ANAHTAR, isAdmin = true, onChangePassword = {}, onOpenDevices = {}, onOpenStory = {},
                     onOpenAdmin = {}, onLogout = {},
                 )
             }

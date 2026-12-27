@@ -41,6 +41,9 @@ import java.io.ByteArrayInputStream
 object RoomHost {
     data class Room(val id: String, val title: String, val dark: Boolean)
 
+    /** Odasız açılış: sayfa yalnızca Mimir'in Hikâyesi'ni gösterir. */
+    val STORY = Room("", "Mimir’in Hikâyesi", dark = true)
+
     private const val TAG = "MimirRoom"
     private const val ORIGIN = "https://appassets.androidplatform.net/"
     private val FILES = mapOf(
@@ -61,6 +64,9 @@ object RoomHost {
 
     /** Odadaki "aramaya katıl" düğmesi; arama ekranını uygulama açar. Ana iş parçacığında çağrılır. */
     var openCall: ((conversationId: String, title: String) -> Unit)? = null
+
+    /** Hikâye sayfanın içinden kapatıldı. Ana iş parçacığında çağrılır. */
+    var closeStory: (() -> Unit)? = null
 
     private var app: Context? = null
     private var userId = ""
@@ -127,7 +133,13 @@ object RoomHost {
         run("Phone.close()")
     }
 
+    /** Geri tuşu önce hikâyenin kartını ve bölümünü kapatır; sayfa hazır değilse ekranı. */
+    fun back() {
+        if (ready) run("Phone.back()") else closeStory?.invoke()
+    }
+
     private fun show(open: Room) {
+        if (open == STORY) return run("Phone.story(${js(JSONObject().put("id", userId))})")
         val chat = JSONObject()
             .put("me", JSONObject().put("id", userId))
             .put("id", open.id).put("title", open.title).put("pomodoro", true).put("dark", open.dark)
@@ -215,6 +227,7 @@ object RoomHost {
                     while (queue.isNotEmpty()) run(queue.removeFirst())
                 }
                 "bell" -> app?.let { Notifications.setRoomSilent(it, args.optBoolean("silent")) }
+                "closeStory" -> main.post { if (room == STORY) closeStory?.invoke() }
                 "openCall" -> main.post { openCall?.invoke(args.optString("conversationId"), args.optString("title")) }
                 else -> scope.launch {
                     val answer = try {
@@ -263,6 +276,7 @@ object RoomHost {
                 Avatars.refresh()
                 JSONArray(Avatars.photos.map { (name, photo) -> JSONObject().put("username", name).put("jpeg", photo.jpeg) }).toString()
             }
+            "conversations" -> send("GET", "api/conversations")
             "groupCall" -> send("GET", "api/groups/$conversation/call")
             else -> throw RoomError("Bilinmeyen istek: $command")
         }
@@ -301,7 +315,7 @@ object RoomHost {
         push(JSONObject().put("type", "online"))
         // Bağlantı koptuğu sırada aramaya girip çıkanlar bildirilmez.
         main.post {
-            val open = room ?: return@post
+            val open = room?.takeIf { it != STORY } ?: return@post
             scope.launch {
                 runCatching { JSONObject(send("GET", "api/groups/${open.id}/call")) }.onSuccess { push(JSONObject().put("type", "call").put("state", it)) }
             }
