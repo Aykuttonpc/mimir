@@ -40,7 +40,8 @@ private final class LinkEvents: NSObject, RTCPeerConnectionDelegate {
 /// Tek kişiyle bağlantı. Hatlar hep aynı sıradadır: ses, kamera, ekran; aç kapa yalnızca kanalı değiştirir.
 @MainActor
 final class GroupLink: MediaLink {
-    private static let stream = "mimir"
+    // Aynı akıştaki ses, geciken görüntüyü bekler; hat sırasıyla ayrı akışlar sesi serbest bırakır.
+    private static let streams = ["voice", "camera", "screen"]
     private static let camera = 1, screen = 2
     private static let none = RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil)
 
@@ -75,7 +76,7 @@ final class GroupLink: MediaLink {
         for kind in 0..<3 {
             let line = RTCRtpTransceiverInit()
             line.direction = .sendRecv
-            line.streamIds = [Self.stream]
+            line.streamIds = [Self.streams[kind]]
             let added = kind == 0 ? pc.addTransceiver(with: microphone, init: line) : pc.addTransceiver(of: .video, init: line)
             guard added != nil else { throw LinkError.failed }
         }
@@ -88,11 +89,11 @@ final class GroupLink: MediaLink {
         try await apply { pc.setRemoteDescription(RTCSessionDescription(type: .offer, sdp: sdp), completionHandler: $0) }
         let lines = pc.transceivers
         guard lines.map(\.mediaType) == [.audio, .video, .video] else { throw LinkError.badDescription }
-        for line in lines {
+        for (kind, line) in lines.enumerated() {
             var failure: NSError?
             line.setDirection(.sendRecv, error: &failure)
             if let failure { throw failure }
-            line.sender.streamIds = [Self.stream]
+            line.sender.streamIds = [Self.streams[kind]]
         }
         lines[0].sender.track = microphone
         try restrict(pc)

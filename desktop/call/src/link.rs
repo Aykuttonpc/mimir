@@ -1,5 +1,6 @@
 //! Tek bir kişiyle kurulan WebRTC bağlantısı: hep aynı sırada üç hat (mikrofon, kamera, ekran).
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -51,6 +52,8 @@ pub struct Link {
     factory: PeerConnectionFactory,
     pub(crate) pc: PeerConnection,
     video: [Video; 2],
+    room: Mutex<Room>,
+    resized: AtomicBool,
     candidates: Arc<Mutex<Vec<String>>>,
     gathered: watch::Receiver<bool>,
     readers: Mutex<Vec<JoinHandle<()>>>,
@@ -121,11 +124,12 @@ impl Link {
             }
         })));
 
+        // Aynı akıştaki ses, geciken görüntüyü bekler; ayrı akış sesi dar hatta serbest bırakır.
         // add_track, iki tarafta da hatların aynı sırayla eşleşmesini sağlar (JSEP 5.10).
-        let audio = pc.add_track(MediaStreamTrack::Audio(microphone.clone()), &["mimir"])?;
+        let audio = pc.add_track(MediaStreamTrack::Audio(microphone.clone()), &["voice"])?;
         let mut parameters = audio.parameters();
         for encoding in &mut parameters.encodings {
-            encoding.max_bitrate = Some(40_000);
+            encoding.max_bitrate = Some(32_000);
         }
         audio.set_parameters(parameters)?;
         let video = |kind: Kind| -> Result<Video, RtcError> {
@@ -138,7 +142,7 @@ impl Link {
             let buffer = I420Buffer::new_black(320, 180);
             source.capture_frame(&VideoFrame { rotation: VideoRotation::VideoRotation0, timestamp_us: 1, frame_metadata: None, buffer });
             let track = factory.create_video_track(label, source.clone());
-            let sender = pc.add_track(MediaStreamTrack::Video(track), &["mimir"])?;
+            let sender = pc.add_track(MediaStreamTrack::Video(track), &[label])?;
             sender.set_video_encoder_backend(VideoEncoderBackend::Software);
             let video = Video { sender, source, quality: Mutex::new(None) };
             video.apply(kind, None)?;
@@ -150,6 +154,8 @@ impl Link {
             factory: factory.clone(),
             pc,
             video,
+            room: Mutex::default(),
+            resized: AtomicBool::new(false),
             candidates,
             gathered,
             readers: Mutex::default(),
@@ -224,6 +230,8 @@ impl Link {
 
     /// Gönderilecek görüntüyü ayarlar; dönen kaynağa kare verilir. None ise hat susar.
     pub fn send(&self, kind: Kind, quality: Option<Quality>) -> Result<Option<(NativeVideoSource, Quality)>, RtcError> {
+        let narrow = kind == Kind::Screen && !self.room.lock().unwrap().wide;
+        let quality = quality.map(|quality| if narrow { quality.narrow() } else { quality });
         let video = &self.video[slot(kind)];
         let mut current = video.quality.lock().unwrap();
         if *current != quality {
@@ -234,7 +242,22 @@ impl Link {
     }
 
     pub async fn stats(&self) -> Vec<RtcStats> {
-        self.pc.get_stats().await.unwrap_or_default()
+        let stats = self.pc.get_stats().await.unwrap_or_default();
+        for entry in &stats {
+            if let RtcStats::CandidatePair(s) = entry {
+                if s.candidate_pair.nominated {
+                    if self.room.lock().unwrap().measure(s.candidate_pair.available_outgoing_bitrate) {
+                        self.resized.store(true, Ordering::Relaxed);
+                    }
+                }
+            }
+        }
+        stats
+    }
+
+    /// Son sorudan beri ekranın boyu değişmeli mi? Bant `stats` okunurken ölçülür.
+    pub fn resized(&self) -> bool {
+        self.resized.swap(false, Ordering::Relaxed)
     }
 
     pub fn close(&self) {
@@ -243,6 +266,26 @@ impl Link {
         }
         self.pc.on_connection_state_change(None);
         self.pc.close();
+    }
+}
+
+/// Ekranın tam boy gidip gidemeyeceği. Küçük başlanır: dar hatta büyük ilk kare hiç varamıyor.
+#[derive(Default)]
+struct Room {
+    wide: bool,
+    /// Bandın art arda bol ölçüldüğü sayı.
+    ample: u32,
+}
+
+impl Room {
+    /// Boy değişecekse true. Tahmin başta kısa süre şiştiği için büyümek 3 saniye (10 ölçüm) bolluk ister.
+    fn measure(&mut self, available: f64) -> bool {
+        if available <= 0.0 {
+            return false;
+        }
+        self.ample = if available > 600_000.0 { self.ample + 1 } else { 0 };
+        let wide = if self.wide { available >= 350_000.0 } else { self.ample >= 10 };
+        std::mem::replace(&mut self.wide, wide) != wide
     }
 }
 
@@ -276,6 +319,15 @@ mod tests {
             "v=0\r\nm=audio 9 A 1\r\na=mid:0\r\na=candidate:1 1 udp 1 10.0.0.1 5 typ host\r\n\
              a=end-of-candidates\r\nm=video 9 A 2\r\na=mid:1\r\n"
         );
+    }
+
+    #[test]
+    fn screen_size_does_not_flap() {
+        let mut room = Room::default();
+        assert!((0..9).all(|_| !room.measure(900_000.0)) && !room.measure(500_000.0));
+        assert!((0..9).all(|_| !room.measure(900_000.0)) && room.measure(900_000.0) && room.wide);
+        assert!(!room.measure(500_000.0) && !room.measure(0.0) && room.wide);
+        assert!(room.measure(200_000.0) && !room.wide);
     }
 
     #[test]

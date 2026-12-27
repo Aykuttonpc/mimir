@@ -761,6 +761,9 @@ async fn run(mut call: Call, mut rx: UnboundedReceiver<Msg>) {
                 if call.core.view().muted {
                     call.speaking.remove(SELF);
                 }
+                if call.links.values().filter(|l| l.resized()).count() > 0 {
+                    call.arrange();
+                }
             }
         }
         match call.after.take() {
