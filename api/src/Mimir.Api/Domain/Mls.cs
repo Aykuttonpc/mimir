@@ -7,7 +7,7 @@ public class MlsGroup
 {
     public Guid ConversationId { get; set; }
 
-    /// <summary> Grup baştan kurulunca artar. </summary>
+    /// <summary> Grup baştan kurulunca artar. 0: grup şifreli açıldı, anahtarı henüz kurulmadı. </summary>
     public int Generation { get; set; }
 
     /// <summary> Son kabul edilen commit'in açtığı dönem. </summary>

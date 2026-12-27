@@ -44,7 +44,8 @@ public record MlsBlockerDto(Guid UserId, string Username, string? Label);
 
 /// <summary>
 /// `Missing`: paketi olup ağaçta olmayan üye cihazı. `Gone`: ağaçta kalmış ama silinmiş ya da
-/// kişisi ayrılmış cihaz.
+/// kişisi ayrılmış cihaz. `FromStart`: grup baştan şifreli kuruldu; `Generation` 0 iken
+/// anahtarı henüz kurulmamıştır.
 /// </summary>
 public record MlsStateDto(
     bool Encrypted,
@@ -58,7 +59,8 @@ public record MlsStateDto(
     List<MlsDeviceDto> Gone,
     bool Ready,
     List<MlsBlockerDto> Blockers,
-    bool CanReset
+    bool CanReset,
+    bool FromStart = false
 );
 
 /// <summary>

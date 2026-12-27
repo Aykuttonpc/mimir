@@ -87,7 +87,22 @@ public class MlsController : ControllerBase
         }));
         await _db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        if (known.Count == fresh.Count) await AnnounceReadyAsync(device, ct);
         return Ok(await PackageCountAsync(device.Id, ct));
+    }
+
+    // Cihaz ilk kez eklenebilir oldu: onu bekleyen grupların açık istemcileri mesajı beklemeden eklesin.
+    private async Task AnnounceReadyAsync(CryptoDevice device, CancellationToken ct)
+    {
+        var waiting = await _db.MlsGroups.AsNoTracking()
+            .Where(g => g.Generation > 0 &&
+                _db.ConversationMembers.Any(m =>
+                    m.ConversationId == g.ConversationId && m.UserId == device.UserId && m.LeftAt == null) &&
+                !_db.MlsMembers.Any(m => m.ConversationId == g.ConversationId && m.DeviceId == device.Id))
+            .Select(g => g.ConversationId).ToListAsync(ct);
+        foreach (var id in waiting)
+            await _hub.Clients.Groups(await _convs.GetLiveGroupsAsync(id, ct))
+                .SendAsync("GroupKeysChanged", new GroupKeysChangedEvent(id), ct);
     }
 
     // GET /api/mls/key-packages/count
@@ -191,7 +206,10 @@ public class MlsController : ControllerBase
             Gone: tree.Where(m => m.DeviceId is null || !members.Contains(m.UserId))
                 .Select(m => new MlsDeviceDto(m.UserId, m.Curve25519Key)).ToList(),
             Ready: true, Blockers: [],
-            CanReset: member.Role != ConversationMemberRole.Member || !await _keys.Live(conversationId).AnyAsync(ct)));
+            CanReset: member.Role != ConversationMemberRole.Member ||
+                group.Generation > 0 && !await _keys.Live(conversationId).AnyAsync(ct),
+            FromStart: await _db.Conversations.AnyAsync(
+                c => c.Id == conversationId && group.CreatedAt <= c.CreatedAt, ct)));
     }
 
     // Bütün üyelerin bütün cihazları paket yüklemeden grup çevrilmez: çevrilseydi eski sürüm okuyamazdı.
@@ -261,7 +279,7 @@ public class MlsController : ControllerBase
             if (addedUsers.Count + removedUsers.Count + removed.Count > 0)
                 return BadRequest(new { error = "invalid_commit" });
             var alive = await _keys.Live(conversationId).AnyAsync(ct);
-            if (!admin && (group is null || alive)) return Forbid();
+            if (!admin && (group is null || group.Generation == 0 || alive)) return Forbid();
             if (group is null)
             {
                 var blockers = await BlockersAsync([.. active], ct);

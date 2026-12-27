@@ -216,11 +216,45 @@ public class ConversationsController : ControllerBase
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] CreateConversationRequest req, CancellationToken ct)
     {
-        var me = CurrentUserId;
         if (!Enum.TryParse<ConversationType>(req.Type, ignoreCase: true, out var type))
             return BadRequest(new { error = "invalid_type" });
+        return await CreateAsync(type, null, req.Name, req.MemberIds, req.Pomodoro, ct);
+    }
 
-        var distinctMembers = req.MemberIds.Distinct().Where(id => id != me).ToList();
+    // POST /api/conversations/encrypted — baştan şifreli grup; kimliği istemci seçer, yanıtı kaybolan istek yinelenebilir
+    [HttpPost("encrypted")]
+    public async Task<IActionResult> CreateEncrypted([FromBody] CreateEncryptedGroupRequest req, CancellationToken ct)
+    {
+        if (req.Id == Guid.Empty) return BadRequest(new { error = "invalid_id" });
+        try
+        {
+            return await ExistingAsync(req.Id, ct)
+                ?? await CreateAsync(ConversationType.Group, req.Id, req.Name, req.MemberIds, req.Pomodoro, ct);
+        }
+        catch (DbUpdateException)
+        {
+            // Aynı istek iki kez aynı anda geldi; kazanan satır artık duruyor.
+            _db.ChangeTracker.Clear();
+            if (await ExistingAsync(req.Id, ct) is { } existing) return existing;
+            throw;
+        }
+    }
+
+    private async Task<IActionResult?> ExistingAsync(Guid id, CancellationToken ct)
+    {
+        var me = CurrentUserId;
+        var conv = await _db.Conversations.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, ct);
+        if (conv is null) return null;
+        var mine = conv.CreatedById == me && await _db.MlsGroups.AnyAsync(g => g.ConversationId == id, ct);
+        return mine ? Ok(new { id, type = conv.Type.ToString() }) : Conflict(new { error = "id_in_use" });
+    }
+
+    private async Task<IActionResult> CreateAsync(
+        ConversationType type, Guid? encryptedId, string? name, List<Guid> memberIds, bool pomodoro, CancellationToken ct)
+    {
+        var me = CurrentUserId;
+
+        var distinctMembers = memberIds.Distinct().Where(id => id != me).ToList();
         if (distinctMembers.Count == 0) return BadRequest(new { error = "no_members" });
 
         // Tüm üyeler arkadaş olmalı (kapalı ağ — ADR-016)
@@ -244,7 +278,7 @@ public class ConversationsController : ControllerBase
         }
         else // Group
         {
-            if (string.IsNullOrWhiteSpace(req.Name))
+            if (string.IsNullOrWhiteSpace(name))
                 return BadRequest(new { error = "group_requires_name" });
             if (distinctMembers.Count + 1 > 50)
                 return BadRequest(new { error = "group_too_large", max = 50 });
@@ -253,11 +287,17 @@ public class ConversationsController : ControllerBase
         var conv = new Conversation
         {
             Type = type,
-            Name = type == ConversationType.Group ? req.Name!.Trim() : null,
+            Name = type == ConversationType.Group ? name!.Trim() : null,
             CreatedById = me,
             LastActivityAt = DateTime.UtcNow,
-            IsPomodoro = type == ConversationType.Group && req.Pomodoro,
+            IsPomodoro = type == ConversationType.Group && pomodoro,
         };
+        if (encryptedId is { } chosen)
+        {
+            conv.Id = chosen;
+            // Satır grupla birlikte yazılır: anahtar kurulana kadar da düz mesaj kabul edilmez.
+            _db.MlsGroups.Add(new MlsGroup { ConversationId = chosen, CreatedAt = conv.CreatedAt });
+        }
         _db.Conversations.Add(conv);
         if (conv.IsPomodoro) _db.PomodoroRooms.Add(new PomodoroRoom { ConversationId = conv.Id });
 
