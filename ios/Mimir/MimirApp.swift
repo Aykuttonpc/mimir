@@ -11,6 +11,7 @@ struct MimirApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                .tint(Theme.primary)
                 .environmentObject(session)
                 .task { await session.restore() }
                 .task(id: appearance) { appearance.apply() }

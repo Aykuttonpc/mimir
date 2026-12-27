@@ -21,7 +21,7 @@ struct PasswordView: View {
             ErrorText(message: error)
             Button("Değiştir") { Task { await change() } }
                 .buttonStyle(PrimaryButton())
-                .listRowInsets(EdgeInsets())
+                .bareRow()
                 .disabled(busy || current.isEmpty || next.count < 8)
         }
         .navigationTitle("Parola değiştir")

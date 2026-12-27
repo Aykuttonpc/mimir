@@ -40,7 +40,7 @@ struct LoginView: View {
     }
 
     private func link(_ text: String) -> some View {
-        Text(text).font(.subheadline).underline().frame(minHeight: 44).contentShape(Rectangle())
+        Text(text).font(.subheadline).underline().foregroundStyle(Theme.primary).frame(minHeight: 44).contentShape(Rectangle())
     }
 
     private func submit() async {
@@ -94,7 +94,7 @@ struct RegisterView: View {
                     if isBusy { ProgressView() } else { Text("Kayıt ol") }
                 }
                 .buttonStyle(PrimaryButton())
-                .listRowInsets(EdgeInsets())
+                .bareRow()
                 .disabled(isBusy || invitation.isEmpty || email.isEmpty || username.isEmpty || password.isEmpty)
                 ErrorText(message: error)
                 if let result {
@@ -183,7 +183,7 @@ struct ResetView: View {
                         if isBusy { ProgressView() } else { Text(sent ? "Parolayı yenile" : "Kod gönder") }
                     }
                     .buttonStyle(PrimaryButton())
-                    .listRowInsets(EdgeInsets())
+                    .bareRow()
                     .disabled(isBusy || account.isEmpty || (sent && (code.isEmpty || password.isEmpty)))
                     if sent {
                         Button("Kod gelmedi, yeniden gönder") { Task { await request() } }.disabled(isBusy)

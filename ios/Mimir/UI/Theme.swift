@@ -117,13 +117,13 @@ struct PrimaryButton: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.body.weight(.semibold))
-            .foregroundStyle(Theme.onPrimary)
-            .tint(Theme.onPrimary)
+            .foregroundStyle(isEnabled ? Theme.onPrimary : Theme.quiet)
+            .tint(isEnabled ? Theme.onPrimary : Theme.quiet)
             .padding(.horizontal, 16)
             .frame(maxWidth: wide ? .infinity : nil, minHeight: wide ? 48 : 40)
-            .background(Theme.primary, in: RoundedRectangle(cornerRadius: Theme.field))
+            .background(isEnabled ? Theme.primary : Theme.hover, in: RoundedRectangle(cornerRadius: Theme.field))
             .contentShape(Rectangle())
-            .opacity(isEnabled ? configuration.isPressed ? 0.8 : 1 : 0.45)
+            .opacity(configuration.isPressed ? 0.8 : 1)
     }
 }
 
@@ -231,5 +231,12 @@ extension View {
             .padding(.vertical, 10)
             .background(Theme.raised, in: RoundedRectangle(cornerRadius: Theme.field))
             .overlay { RoundedRectangle(cornerRadius: Theme.field).strokeBorder(Theme.edge) }
+    }
+}
+
+extension View {
+    /// Liste satırındaki geniş düğme: satırın yuvarlak kutusu düğmeyi kırpmasın.
+    func bareRow() -> some View {
+        listRowInsets(EdgeInsets()).listRowBackground(Color.clear).listRowSeparator(.hidden)
     }
 }

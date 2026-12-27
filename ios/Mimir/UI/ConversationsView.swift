@@ -92,7 +92,11 @@ struct ConversationRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(conversation.title).font(.body.weight(.semibold)).foregroundStyle(Theme.text).lineLimit(1)
                 if calling > 0 {
-                    Label("\(calling) kişi aramada", systemImage: "phone.fill")
+                    // Listedeki Label simgeye satır başı kadar yer ayırır.
+                    HStack(spacing: 6) {
+                        Image(systemName: "phone.fill").accessibilityHidden(true)
+                        Text("\(calling) kişi aramada")
+                    }
                         .font(.subheadline)
                         .foregroundStyle(Theme.ok)
                 } else if let last = conversation.lastText {
