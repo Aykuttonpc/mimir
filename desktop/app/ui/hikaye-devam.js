@@ -881,4 +881,76 @@ const ragnarok = {
   },
 };
 
-export const LATER = { kokler, yolculuk, rehineler, bas, kuzgunlar, ragnarok };
+const bugun = {
+  models: ['tur-kuyu', 'hikaye-mimir', 'hikaye-masa', 'tur-kuzgun'],
+  build(stage, parts) {
+    const { scene } = stage, well = atWell(stage, parts, GOLD, WATER), old = statue(parts.mimir), part = parts.masa;
+    stand(stage, old, -1.72, -0.95, [0.5, 0.2]);
+    const wood = (name) => solid(part[name], carved(part[name], { grain: 14, edge: 0.2, tone: 1.15 }));
+    const desk = new THREE.Group(), flamelit = new THREE.MeshBasicMaterial({ color: 0xffc56a });
+    const lantern = (scale) => { const node = new THREE.Group(); node.add(solid(part.fener, carved(part.fener, { tone: 0.45, edge: 0.15 })), mesh(part.alev, flamelit)); node.scale.setScalar(scale); return node; };
+    const top = lantern(1), phone = mesh(part.ekran, new THREE.MeshBasicMaterial({ color: 0x9fd8ff }));
+    top.position.set(-0.52, 0.438, -0.06);
+    desk.add(wood('masa'), phone, top);
+    const place = (node, x, z, turn, scale = 1) => { node.position.set(x, (stage.floor(x, z) ?? 0) - 0.02, z); node.rotation.y = turn; node.scale.setScalar(scale); scene.add(node); return node; };
+    place(desk, 0.4, 1.95, 0.12, 1.15);
+    place(wood('oturak'), 0.5, 2.8, 0.12, part.oturak.size);
+    const lamp = lampAt(scene, 0xffb765, 5, 5, [-0.1, 1.25, 2.1]);
+    // Arkadaşların yerleri: kuyunun çevresinde birer oturak ve fener.
+    const friends = [[2.05, -0.55, -1.8], [0.55, -2.0, -0.3], [-1.75, 1.05, 2.1]].map(([x, z, turn], i) => {
+      place(wood('oturak'), x, z, turn, part.oturak.size);
+      const light = place(lantern(0.9), x * 0.86 + 0.18, z * 0.86 + 0.12 * (i - 1), turn, 0.9);
+      const node = light.position;
+      stage.solids.push({ at: [x, 0, z], r: 0.35, tall: 0.4 });
+      return { shine: lampAt(scene, [0x9fd8ff, 0xffc070, 0xc8e08a][i], 0, 3.4, [node.x, node.y + 0.5, node.z]), halo: scene.add(glow([[node.x, node.y + 0.16, node.z]], 0xffb765, 0.9)).children.at(-1), i };
+    });
+    stage.solids.push(body(old, 0.45), { at: [0.4, 0, 1.95], r: 0.75, tall: 0.5 });
+    const drop = glow([[0, 0, 0], [0, 0.05, 0]], 0xdff4ff, 0.3), birds = [0, 1].map(() => raven(parts.kuzgun));
+    drop.renderOrder = 2;
+    scene.add(drop, ...birds.map(({ node }) => node));
+    const paths = [[[-1.2, 1.4, 0.4], [0.3, 1.9, 1.5], [2.2, 2.3, 0.2], [1.2, 2.8, -2.2], [-2.6, 3.4, -4], [-7, 5, -11]], [[-0.7, 1.5, -1.6], [1.4, 2.0, -1.2], [2.0, 2.5, 1.2], [-0.4, 2.9, 1.6], [-3.2, 3.4, -1.5], [-3, 5.2, -11]]].map(curve);
+    for (const { node } of birds) node.scale.setScalar(0.42);
+    return {
+      limits: { near: 1.1, far: 7.5, low: -0.02, high: 1.35 },
+      spots: {
+        kuyu: { at: [0, 0.2, 0], far: 3.2, up: 0.6 },
+        lamba: { at: [-0.52, 0.62, -0.06], on: desk, far: 1.7, up: 0.2 },
+        kitap: { at: [-0.12, 0.5, 0.06], on: desk, far: 1.5, up: 0.6 },
+      },
+      shots: [
+        [[-0.4, 0.9, -0.2, -0.45, 0.14, 7.2], [-1.0, 1.2, -0.6, 0.45, 0.08, 4.2]],
+        [[0, 0.2, 0, 0.6, 0.4, 4.2], [0, 0.15, 0, -0.5, 0.75, 3.1]],
+        [[0.1, 0.95, 1.2, 0.95, 0.22, 5.2], [0, 0.95, 0.9, 0.3, 0.2, 5.0]],
+        [[0.35, 0.55, 1.95, 0.45, 0.42, 2.3], [0.1, 0.4, 0.9, 0.2, 0.36, 3.9]],
+        [[0, 1.0, 0, -0.5, 0.14, 5.4], [0, 0.95, 0.3, 0.45, 0.36, 6.8]],
+        [[0.1, 0.9, 0.6, 0.85, 0.16, 5.4], [0, 1.1, 0.4, 0.2, 0.12, 6.8]],
+      ],
+      pose(since, now) {
+        const secrets = ease(since(1), 0, 5), study = ease(since(2), 0, 3), give = since(3), fall = give > 0 ? give % 3.2 : -1, dropping = fall > 0 && fall < 0.9 && since(4) < 0, rest = since(4), end = ease(since(5), 0, 4);
+        const last = give > 0 && since(4) < 0 ? fall - 0.9 : now % 6.5 - 0.4;
+        well.pose(now, { hit: last, glow: 0.3 + 0.3 * secrets + 0.15 * Math.min(1, Math.max(0, give / 14)), runes: 0.2 + 0.9 * Math.max(secrets * 0.5, study), motes: 0.4 + 0.4 * secrets, open: 0, gaze: 0 });
+        drop.position.set(0.05, 1.7 - 1.65 * Math.max(0, fall / 0.9) ** 2, 0.05);
+        drop.material.uniforms.power.value = dropping ? 0.9 : 0;
+        const shake = 0.93 + 0.07 * Math.sin(now * 7.3);
+        lamp.intensity = (3 + 3.5 * study) * shake;
+        flamelit.color.setRGB(1.0 * shake, 0.62 * shake, 0.24 * shake);
+        // Telefonun ışığı dikkat işe dönünce söner.
+        phone.material.color.set(0x9fd8ff).multiplyScalar(0.9 - 0.82 * ease(give, 1.5, 3.5) + 0.3 * end);
+        friends.forEach(({ shine, halo, i }) => {
+          const on = ease(rest, 3 + i * 1.6, 4.6 + i * 1.6);
+          shine.intensity = 0.4 + 4 * on * shake;
+          halo.material.uniforms.power.value = 0.15 + 0.6 * on * shake;
+        });
+        birds.forEach((bird, i) => {
+          const x = (rest - 0.6 - i * 0.7) / 10;
+          bird.node.visible = x > 0 && x < 1;
+          if (bird.node.visible) bird.follow(paths[i], x, now + i, 8);
+        });
+        old.head.rotation.set(0.3 - 0.22 * end, 0.09 * Math.sin(now * 0.31) + 0.55 * end, 0);
+        old.breathe(now);
+      },
+    };
+  },
+};
+
+export const LATER = { kokler, yolculuk, rehineler, bas, kuzgunlar, ragnarok, bugun };
