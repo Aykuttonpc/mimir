@@ -260,6 +260,8 @@ fun ChatScreen(
                         refreshLocal()
                         checkGroup()
                     }
+                // Onay bekleyen kendi cihazı gruba yazmayı durdurur; uyarı hemen değişsin.
+                is RealtimeClient.RealtimeEvent.DevicesChanged -> checkGroup()
                 is RealtimeClient.RealtimeEvent.Disconnected -> connected = false
                 is RealtimeClient.RealtimeEvent.Received -> {
                     if (ev.msg.conversationId == conversationId) {
