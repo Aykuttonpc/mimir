@@ -272,6 +272,7 @@ object RoomHost {
                     "invalid_name" -> "Boş bırakılamaz."
                     "too_many_lessons" -> "En çok 20 ders ekleyebilirsin."
                     "card_gone" -> "Bu iş artık panoda yok ya da bitmiş."
+                    "invalid_tags" -> "Bir işe en çok 5 etiket konur, her biri en çok 24 harf."
                     "card_taken" -> "Bu işi başka biri üstlenmiş."
                     "too_many_cards" -> "Pano dolu. Bitmeyen işlerden bazılarını silip yer aç."
                     "not_yours" -> "Bu işi yalnızca açan kişi ya da grup yöneticisi silebilir."

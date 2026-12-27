@@ -208,6 +208,13 @@ dialog.widesheet[open] { display: flex; flex-direction: column; gap: 12px; }
 .pair > * { min-width: 0; }
 .days { display: flex; flex-wrap: wrap; gap: 8px; }
 .days button { font-size: 13px; }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.tag { padding: 1px 8px; border: 1px solid hsl(var(--hue) 45% 50% / .7); border-radius: 999px; background: hsl(var(--hue) 45% 50% / .16); color: var(--text); font-size: 12px; overflow-wrap: anywhere; }
+button.tag { min-height: 32px; padding: 4px 12px; font-size: 13px; font-weight: 400; background: none; }
+button.tag[aria-pressed="true"] { background: hsl(var(--hue) 45% 50% / .4); border-color: hsl(var(--hue) 60% 65%); font-weight: 600; }
+button.tag:disabled { opacity: .45; }
+.newtag { display: flex; gap: 8px; }
+.newtag input { flex: 1; min-width: 0; }
 .choices { display: grid; gap: 14px; }
 .choices ul { max-height: 40vh; overflow-y: auto; }
 .goalsheet .choices .goal { display: flex; width: 100%; }

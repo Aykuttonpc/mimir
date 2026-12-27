@@ -73,6 +73,13 @@ main.center, #empty { background: radial-gradient(ellipse 60% 46% at 50% 24%, va
 #login-form .link, #register-form .link, #reset-form .link { justify-self: center; font-size: 13px; }
 
 #app { height: 100%; display: grid; grid-template-columns: minmax(230px, 304px) 1fr; }
+#app.folded { grid-template-columns: minmax(0, 1fr); }
+#app.folded > aside { display: none; }
+#app.folded #open-chat > header { padding-left: 64px; }
+#chat { position: relative; }
+#list-open { position: absolute; z-index: 1; left: 16px; top: 12px; }
+/* Kapalı listede bekleyen iş: okunmamış mesaj, istek, onay bekleyen cihaz ya da süren arama. */
+#app:has(#list .count, #list .request, #own-device:not([hidden]), #in-call:not([hidden])) #list-open::after { content: ""; position: absolute; right: 3px; top: 3px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); border: 2px solid var(--bg); }
 aside { background: var(--panel); display: flex; flex-direction: column; gap: 12px; padding: 14px 12px 12px; min-height: 0; }
 aside header { display: flex; align-items: center; gap: 10px; padding-left: 8px; }
 .net { flex: 1; font-size: 13px; color: var(--quiet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -182,7 +189,7 @@ dialog::backdrop { background: rgb(6 10 14 / .58); }
 .picks { max-height: 34vh; overflow-y: auto; }
 
 @media (max-width: 720px) {
-  #app { grid-template-columns: 212px 1fr; }
+  #app:not(.folded) { grid-template-columns: 212px 1fr; }
   #open-chat > header, .tabs, .banner, .editing, #messages, #composer, #call-slot { padding-inline: 16px; }
   /* Şifreleme durumu kesilmesin diye düğmeler adın altına iner. */
   #open-chat > header:has(#chat-info:not([hidden])) { flex-wrap: wrap; gap: 8px; }

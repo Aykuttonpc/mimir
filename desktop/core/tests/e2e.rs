@@ -176,6 +176,8 @@ fn birebir_mesajlasma() {
     burak.retry(&failed.id).unwrap();
     replaced.sync().unwrap();
     assert_eq!(bodies(&replaced, &chat).last().unwrap(), "kim bu");
+    // Onaysız kalan cihaz, sonraki sınamalarda gruba girip Ayşe'nin yazmasını durdurmasın.
+    replaced.logout().unwrap();
 }
 
 #[test]
@@ -771,8 +773,9 @@ fn pomodoro_panosu() {
     assert_eq!((&chosen["askGoal"], &chosen["goalCardId"]), (&json!(false), &turev));
     assert_eq!(card(&burak.room(&room, "board", Value::Null).unwrap(), "Türev")["state"], "Doing");
 
-    let board = burak.room(&room, "editCard", json!({ "cardId": turev, "title": "Türev 20 soru", "state": "Doing", "priority": 2 })).unwrap();
+    let board = burak.room(&room, "editCard", json!({ "cardId": turev, "title": "Türev 20 soru", "state": "Doing", "priority": 2, "tags": ["Matematik"] })).unwrap();
     assert!(card(&board, "Türev 20 soru")["dueOn"].is_null(), "tarih kaldırılabilir");
+    assert_eq!(board["tags"], json!(["Matematik"]));
     let board = burak.room(&room, "moveCard", json!({ "cardId": turev, "state": "Done" })).unwrap();
     assert_eq!(card(&board, "Türev 20 soru")["state"], "Done");
 

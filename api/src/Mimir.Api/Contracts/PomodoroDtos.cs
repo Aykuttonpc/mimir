@@ -92,7 +92,8 @@ public record PomodoroBoardDto(
     int DoneCount,
     int CardBonus,
     int CardMinutes,                    // Puan için kartta geçmesi gereken odak
-    int CardsPerDay
+    int CardsPerDay,
+    List<string> Tags                   // Bu panoda kullanılan etiketler
 );
 public record PomodoroCardDto(
     Guid Id,
@@ -104,7 +105,8 @@ public record PomodoroCardDto(
     string? Assignee,
     int FocusSeconds,
     bool CanDelete,
-    DateOnly? DueOn                     // Bitirme günü
+    DateOnly? DueOn,                    // Bitirme günü
+    List<string> Tags
 );
 public record PomodoroCardRequest(
     [Required, StringLength(120)] string Title,
@@ -112,7 +114,8 @@ public record PomodoroCardRequest(
     [Required] string State = "Todo",
     [Range(1, 3)] int Priority = 2,
     Guid? AssigneeId = null,
-    DateOnly? DueOn = null
+    DateOnly? DueOn = null,
+    List<string>? Tags = null           // Boş bırakılırsa etiketler değişmez; eski uygulama bu alanı göndermez
 );
 public record PomodoroCardMoveRequest([Required] string State);
 

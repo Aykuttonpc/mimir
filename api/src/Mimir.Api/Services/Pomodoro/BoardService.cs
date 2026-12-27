@@ -14,6 +14,8 @@ public class BoardService(MimirDbContext db)
     public const int MaxCards = 300;
     /// <summary> Bitenlerin yalnızca sonuncuları gönderilir; sayısı ayrıca yazılır. </summary>
     public const int ShownDone = 40;
+    public const int MaxTags = 5;
+    public const int MaxTagLength = 24;
     public const string Gone = "card_gone";
 
     public async Task<PomodoroBoardDto> ReadAsync(Guid id, Guid me, CancellationToken ct)
@@ -31,10 +33,11 @@ public class BoardService(MimirDbContext db)
             {
                 var assignee = c.AssigneeId is { } a ? members.GetValueOrDefault(a) : null;
                 return new PomodoroCardDto(c.Id, c.Title, c.Note, c.State.ToString(), c.Priority, assignee?.UserId, assignee?.Username,
-                    c.FocusSeconds, admin || c.CreatedById == me, c.DueOn);
+                    c.FocusSeconds, admin || c.CreatedById == me, c.DueOn, c.Tags);
             }).ToList(),
             await cards.CountAsync(c => c.State == CardState.Done, ct),
-            LevelRules.CardBonus, LevelRules.CardSeconds / 60, LevelRules.CardsPerDay);
+            LevelRules.CardBonus, LevelRules.CardSeconds / 60, LevelRules.CardsPerDay,
+            await TagsAsync(id, ct));
     }
 
     public Task<int> DueAsync(Guid id, Guid me, DateTime now, CancellationToken ct)
@@ -121,6 +124,14 @@ public class BoardService(MimirDbContext db)
         if (Clean(req.Title) is not { } title) return "invalid_name";
         if (req.AssigneeId is { } user && user != card.AssigneeId && !await db.ConversationMembers.AnyAsync(m =>
                 m.ConversationId == card.ConversationId && m.UserId == user && m.LeftAt == null, ct)) return "not_member";
+        if (req.Tags is { } tags)
+        {
+            if (tags.Any(t => t is null) || tags.Select(CleanTag).Where(t => t.Length > 0).DistinctBy(Fold).ToList() is not { Count: <= MaxTags } wanted
+                || wanted.Any(t => t.Length > MaxTagLength)) return "invalid_tags";
+            // "matematik" yazan, grubun "Matematik" etiketini kullanır; süzgeçte ikiye bölünmez.
+            var known = (await TagsAsync(card.ConversationId, ct)).DistinctBy(Fold).ToDictionary(Fold);
+            card.Tags = wanted.Select(t => known.GetValueOrDefault(Fold(t), t)).ToList();
+        }
         card.Title = title;
         card.Note = string.IsNullOrWhiteSpace(req.Note) ? null : string.Concat(req.Note.Where(c => c == '\n' || !char.IsControl(c))).Trim();
         card.Priority = req.Priority;
@@ -132,6 +143,15 @@ public class BoardService(MimirDbContext db)
         }
         return null;
     }
+
+    private Task<List<string>> TagsAsync(Guid id, CancellationToken ct) =>
+        db.PomodoroCards.Where(c => c.ConversationId == id).SelectMany(c => c.Tags).Distinct().OrderBy(t => t).ToListAsync(ct);
+
+    private static string CleanTag(string tag) =>
+        string.Join(' ', string.Concat(tag.Select(c => char.IsControl(c) ? ' ' : c)).Split(' ', StringSplitOptions.RemoveEmptyEntries)).TrimStart('#', ' ');
+
+    // Sunucu dil bilgisi taşımaz; Türkçedeki dört i elle birleştirilir.
+    private static string Fold(string tag) => tag.Replace('İ', 'i').Replace('I', 'i').Replace('ı', 'i').ToLowerInvariant();
 
     // Sabah dokuzda hatırlatılır. O saat geçmişse ertesi sabaha kalır; tarihi şimdi yazan zaten biliyor.
     private static void Remind(PomodoroCard card, DateTime now)
