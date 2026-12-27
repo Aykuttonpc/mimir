@@ -9,6 +9,7 @@ public class MimirDbContext : DbContext
 
     public DbSet<User> Users => Set<User>();
     public DbSet<UserAvatar> UserAvatars => Set<UserAvatar>();
+    public DbSet<AvatarKey> AvatarKeys => Set<AvatarKey>();
     public DbSet<Invitation> Invitations => Set<Invitation>();
     public DbSet<OtpCode> OtpCodes => Set<OtpCode>();
     public DbSet<AdminApproval> AdminApprovals => Set<AdminApproval>();
@@ -65,6 +66,15 @@ public class MimirDbContext : DbContext
             e.HasKey(x => x.UserId);
             e.Property(x => x.UserId).ValueGeneratedNever();
             e.HasOne<User>().WithOne().HasForeignKey<UserAvatar>(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        mb.Entity<AvatarKey>(e =>
+        {
+            e.ToTable("avatar_keys");
+            e.HasKey(x => new { x.OwnerId, x.DeviceId });
+            e.Property(x => x.Content).HasMaxLength(Contracts.AvatarLimits.MaxKey).IsRequired();
+            e.HasOne<UserAvatar>().WithMany().HasForeignKey(x => x.OwnerId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<CryptoDevice>().WithMany().HasForeignKey(x => x.DeviceId).OnDelete(DeleteBehavior.Cascade);
         });
 
         mb.Entity<Invitation>(e =>

@@ -148,11 +148,12 @@ public sealed class TestServer : IObserver<DiagnosticListener>, IObserver<KeyVal
         return group.Id;
     }
 
-    public async Task<(int Status, JsonElement Body)> CallAsync(User user, HttpMethod method, string path, object? body = null)
+    public async Task<(int Status, JsonElement Body)> CallAsync(User user, HttpMethod method, string path, object? body = null, Guid? device = null)
     {
         var jwt = await InScopeAsync(s => Task.FromResult(s.GetRequiredService<IJwtService>().IssueAccessToken(user).Value));
         using var request = new HttpRequestMessage(method, path.StartsWith("api/") ? path : "api/pomodoro/" + path);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
+        if (device is not null) request.Headers.Add("X-Device-Id", device.ToString());
         if (body is not null) request.Content = JsonContent.Create(body);
         using var reply = await _http.SendAsync(request);
         var text = await reply.Content.ReadAsStringAsync();

@@ -5,23 +5,33 @@ Durum: Uygulandı
 ## Bağlam
 
 Kişiler yalnızca adlarının baş harfiyle görünüyor. Fotoğrafı arkadaşların
-çevrimdışıyken de görmesi gerekir, yani bir yerde durması gerekir.
+çevrimdışıyken de görmesi gerekir, yani bir yerde durması gerekir. Sunucuyu
+yönetenin fotoğrafı görebilmesi kabul edilmedi.
 
 ## Karar
 
-- **Kendi sunucumuzda, veritabanında durur.** İstemci resmi 256×256 JPEG'e
-  indirir; kişi başına birkaç on KB. Ayrı dosya deposu ya da dış hizmet yok,
-  veritabanı yedeği fotoğrafları da kapsar.
-- **Yalnızca ilgili kişiler görür:** kendisi, arkadaşları ve ortak sohbeti
-  olanlar. Başkası isterse "yok" yanıtı döner.
-- **Resim yeniden kodlanır**, konum gibi gizli bilgiler cihazda düşer. Sunucu
-  da JPEG dışındakini ve ek bilgi bölümlerini kabul etmez ya da siler.
-- **Değişen indirilir.** Her fotoğrafın bir sürümü var; istemci resmi sürümüne
-  göre saklar, çıkışta siler.
+- **Fotoğraf cihazda şifrelenir.** İstemci resmi 256×256 JPEG'e indirir, konum
+  gibi gizli bilgileri siler ve her fotoğrafa özel rastgele bir anahtarla
+  şifreler. Sunucu yalnızca şifreli baytı tutar.
+- **Anahtar uçtan uca şifreli kanaldan gider.** Arkadaşların onaylı cihazlarının
+  her birine, mesajlarla aynı oturumla (ADR-024) ayrı ayrı mühürlenir. Kendi
+  öbür cihazlarımız da aynı yolla alır.
+- **Yalnızca arkadaşlar görür.** Aynı grupta olmak yetmez.
+- **Şifreli dosya kendi veritabanımızda durur.** Kişi başına en çok 96 KB; ayrı
+  dosya deposu ya da dış hizmet yok.
+- **Anahtar sürüme bağlıdır.** Mühürlü notta sürüm, boyut ve özet yazar; sunucu
+  başka bir dosya ya da eski anahtar verirse fotoğraf açılmaz.
+- **Cihazda da şifreli saklanır**, çıkışta silinir.
 - **Grup adında gösterilmez.** Grubun adı bir kişininkiyle aynı olabilir.
 
-## Bilinen sınır
+## Bilinen sınırlar
 
-Fotoğraf uçtan uca şifreli değildir; sunucuyu yöneten görebilir. Şifrelemek
-için anahtarın her yeni arkadaşa ve grup üyesine ayrıca dağıtılması gerekir.
-Uygulama bunu fotoğraf seçilen yerde söyler.
+- Sunucu kimin fotoğrafı olduğunu, ne zaman değiştiğini ve yaklaşık boyutunu
+  görür.
+- Yeni arkadaş ya da yeni cihaz, anahtarı fotoğraf sahibinin bir cihazı
+  çevrimiçi olunca alır.
+- Güven, mesajlardakiyle aynıdır: kötü niyetli bir sunucu ilk temasta sahte
+  arkadaş ya da cihaz gösterebilir. Sahte arkadaş listede görünür.
+- Arkadaşlıktan çıkarılan kişi gördüğü fotoğrafı saklamış olabilir; yeni
+  fotoğraf yeni anahtarla gider ve ona ulaşmaz.
+- Bütün cihazlarını sıfırlayan kişi fotoğrafını yeniden seçer.

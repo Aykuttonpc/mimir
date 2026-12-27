@@ -704,7 +704,7 @@ $('open-account').addEventListener('click', async () => {
   };
   sheet('Profil',
     profile(me.username),
-    el('p', { className: 'quiet', textContent: 'Fotoğrafını arkadaşların ve aynı gruptakiler görür. Mesajların gibi şifreli değildir, sunucuda durur.' }),
+    el('p', { className: 'quiet', textContent: 'Fotoğrafını yalnızca arkadaşların görür. Mesajların gibi cihazında şifrelenir, sunucu açamaz.' }),
     me.friendKey ? el('p', { textContent: 'Arkadaşlık anahtarın. Seni eklemek isteyene bunu ver:' }) : null,
     me.friendKey ? el('div', { className: 'code', textContent: me.friendKey }) : null,
     el('h3', { textContent: 'Cihazların' }),

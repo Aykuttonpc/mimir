@@ -383,7 +383,7 @@ private fun AvatarButtons(username: String) {
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "Fotoğrafını arkadaşların ve aynı gruptakiler görür. Mesajların gibi şifreli değildir, sunucuda durur.",
+            text = "Fotoğrafını yalnızca arkadaşların görür. Mesajların gibi cihazında şifrelenir, sunucu açamaz.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

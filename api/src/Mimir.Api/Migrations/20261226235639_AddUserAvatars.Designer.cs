@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Mimir.Api.Migrations
 {
     [DbContext(typeof(MimirDbContext))]
-    [Migration("20261226233558_AddUserAvatars")]
+    [Migration("20261226235639_AddUserAvatars")]
     partial class AddUserAvatars
     {
         /// <inheritdoc />
@@ -58,6 +58,26 @@ namespace Mimir.Api.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("admin_approvals", (string)null);
+                });
+
+            modelBuilder.Entity("Mimir.Api.Domain.AvatarKey", b =>
+                {
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.HasKey("OwnerId", "DeviceId");
+
+                    b.HasIndex("DeviceId");
+
+                    b.ToTable("avatar_keys", (string)null);
                 });
 
             modelBuilder.Entity("Mimir.Api.Domain.Conversation", b =>
@@ -923,7 +943,7 @@ namespace Mimir.Api.Migrations
                     b.Property<Guid>("UserId")
                         .HasColumnType("uuid");
 
-                    b.Property<byte[]>("Jpeg")
+                    b.Property<byte[]>("Data")
                         .IsRequired()
                         .HasColumnType("bytea");
 
@@ -972,6 +992,21 @@ namespace Mimir.Api.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("user_device_tokens", (string)null);
+                });
+
+            modelBuilder.Entity("Mimir.Api.Domain.AvatarKey", b =>
+                {
+                    b.HasOne("Mimir.Api.Domain.CryptoDevice", null)
+                        .WithMany()
+                        .HasForeignKey("DeviceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Mimir.Api.Domain.UserAvatar", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Mimir.Api.Domain.CryptoDevice", b =>
