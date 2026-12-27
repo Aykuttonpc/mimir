@@ -14,7 +14,7 @@ public sealed class AdminTests(TestServer server)
 
     private static void Check(bool ok, string message) { if (!ok) throw new CheckFailed(message); }
 
-    private HttpClient From(string address) => new(new SocketsHttpHandler
+    internal HttpClient From(string address) => new(new SocketsHttpHandler
     {
         ConnectCallback = async (c, ct) =>
         {
@@ -25,7 +25,7 @@ public sealed class AdminTests(TestServer server)
         },
     }) { BaseAddress = server.Url, DefaultRequestHeaders = { { "X-App-Version", "9.0.0" } } };
 
-    private async Task<User> UserAsync(bool admin)
+    internal async Task<User> UserAsync(bool admin)
     {
         var name = "y" + Guid.NewGuid().ToString("N")[..12];
         var user = new User
@@ -41,7 +41,7 @@ public sealed class AdminTests(TestServer server)
         return user;
     }
 
-    private static Task<HttpResponseMessage> Login(HttpClient http, User user, string password = Password) =>
+    internal static Task<HttpResponseMessage> Login(HttpClient http, User user, string password = Password) =>
         http.PostAsJsonAsync("api/auth/login", new { usernameOrEmail = user.Username, password });
 
     public async Task Yonetici_yalnizca_izinli_agdan_girer()

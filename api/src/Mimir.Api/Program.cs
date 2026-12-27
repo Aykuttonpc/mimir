@@ -68,7 +68,25 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                 if (!string.IsNullOrEmpty(accessToken) && path.StartsWithSegments("/hubs"))
                     ctx.Token = accessToken;
                 return Task.CompletedTask;
-            }
+            },
+            // Kaldırılan cihazın elindeki belirteç, süresi dolmadan da geçersizdir.
+            OnTokenValidated = async ctx =>
+            {
+                if (SessionGate.SessionOf(ctx.Principal) is not { } session) return;
+                var services = ctx.HttpContext.RequestServices;
+                var reason = await services.GetRequiredService<SessionGate>().ClosedReasonAsync(
+                    services.GetRequiredService<MimirDbContext>(), session, ctx.HttpContext.RequestAborted);
+                if (reason is null) return;
+                ctx.HttpContext.Items[SessionGate.Claim] = reason;
+                ctx.Fail(reason);
+            },
+            OnChallenge = ctx =>
+            {
+                if (ctx.HttpContext.Items[SessionGate.Claim] is not string reason) return Task.CompletedTask;
+                ctx.HandleResponse();
+                ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                return ctx.Response.WriteAsJsonAsync(new { error = reason });
+            },
         };
     });
 builder.Services.AddAuthorization(opts =>
@@ -84,6 +102,8 @@ builder.Services.AddSingleton<TokenGenerator>();
 builder.Services.AddSingleton<IPasswordHasher, BCryptPasswordHasher>();
 builder.Services.AddSingleton<IJwtService, JwtService>();
 builder.Services.AddSingleton<PasswordReset>();
+builder.Services.AddSingleton<SessionGate>();
+builder.Services.AddScoped<DeviceSessions>();
 
 // Email: Smtp:Host varsa gerçek SMTP, yoksa console fallback (mock)
 var smtpHost = builder.Configuration["Smtp:Host"];

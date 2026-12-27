@@ -14,6 +14,8 @@ public class MimirDbContext : DbContext
     public DbSet<OtpCode> OtpCodes => Set<OtpCode>();
     public DbSet<AdminApproval> AdminApprovals => Set<AdminApproval>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<UserSession> UserSessions => Set<UserSession>();
+    public DbSet<RemovedDevice> RemovedDevices => Set<RemovedDevice>();
     public DbSet<Message> Messages => Set<Message>();
     public DbSet<MessageDelivery> MessageDeliveries => Set<MessageDelivery>();
     public DbSet<Photo> Photos => Set<Photo>();
@@ -139,6 +141,28 @@ public class MimirDbContext : DbContext
             e.HasIndex(x => x.TokenHash).IsUnique();
             e.HasIndex(x => x.UserId);
             e.HasIndex(x => x.ExpiresAt);
+            e.HasOne<UserSession>().WithMany().HasForeignKey(x => x.SessionId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        mb.Entity<UserSession>(e =>
+        {
+            e.ToTable("user_sessions");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.DeviceKey).HasMaxLength(44);
+            e.Property(x => x.CloseReason).HasMaxLength(50);
+            e.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.UserId, x.DeviceKey });
+        });
+
+        mb.Entity<RemovedDevice>(e =>
+        {
+            e.ToTable("removed_devices");
+            e.HasKey(x => new { x.UserId, x.Curve25519Key });
+            e.Property(x => x.Curve25519Key).HasMaxLength(44);
+            e.Property(x => x.Ed25519Key).HasMaxLength(44).IsRequired();
+            e.Property(x => x.RemovedAt).HasDefaultValueSql("now()");
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
         mb.Entity<Message>(e =>
@@ -335,6 +359,7 @@ public class MimirDbContext : DbContext
             // Aynı token aynı user'da bir kez (FCM aynı cihaza aynı token verir,
             // app yeniden yüklendiğinde token rotate olur — eski silinir).
             e.HasIndex(x => x.FcmToken).IsUnique();
+            e.HasOne<UserSession>().WithMany().HasForeignKey(x => x.SessionId).OnDelete(DeleteBehavior.Cascade);
         });
 
         mb.Entity<CryptoDevice>(e =>

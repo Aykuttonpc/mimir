@@ -27,6 +27,7 @@ public class DmHub : Hub
     private readonly IPushDispatcher _push;
     private readonly PendingCallStore _calls;
     private readonly GroupCallService _groupCalls;
+    private readonly SessionGate _gate;
     private readonly ILogger<DmHub> _logger;
 
     public DmHub(
@@ -37,6 +38,7 @@ public class DmHub : Hub
         IPushDispatcher push,
         PendingCallStore calls,
         GroupCallService groupCalls,
+        SessionGate gate,
         ILogger<DmHub> logger)
     {
         _db = db;
@@ -46,6 +48,7 @@ public class DmHub : Hub
         _push = push;
         _calls = calls;
         _groupCalls = groupCalls;
+        _gate = gate;
         _logger = logger;
     }
 
@@ -59,6 +62,14 @@ public class DmHub : Hub
     public override async Task OnConnectedAsync()
     {
         var userId = CurrentUserId;
+        // Önce kaydedilir, sonra sorulur: tam bu sırada kaldırılan cihaz arada kaçamaz.
+        _gate.Track(userId, Context);
+        if (SessionGate.SessionOf(Context.User) is { } session &&
+            await _gate.ClosedReasonAsync(_db, session, Context.ConnectionAborted) is { } reason)
+        {
+            _gate.Untrack(Context.ConnectionId);
+            throw new HubException(reason);
+        }
         await Groups.AddToGroupAsync(Context.ConnectionId, $"user-{userId}");
 
         var transitioned = _presence.TrackConnect(userId);
@@ -75,6 +86,7 @@ public class DmHub : Hub
     public override async Task OnDisconnectedAsync(Exception? exception)
     {
         var userId = CurrentUserId;
+        _gate.Untrack(Context.ConnectionId);
         await Groups.RemoveFromGroupAsync(Context.ConnectionId, $"user-{userId}");
 
         var transitioned = _presence.TrackDisconnect(userId);

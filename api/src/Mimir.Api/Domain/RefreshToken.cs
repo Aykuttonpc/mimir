@@ -9,12 +9,15 @@ public class RefreshToken
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid UserId { get; set; }
+
+    /// <summary> Oturum kaydından önce verilmiş belirteçte boştur; ilk yenilemede dolar. </summary>
+    public Guid? SessionId { get; set; }
     public string TokenHash { get; set; } = null!;     // SHA-256 hex
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime ExpiresAt { get; set; }
     public DateTime? RevokedAt { get; set; }
     public Guid? ReplacedByTokenId { get; set; }
-    public string? RevokedReason { get; set; }         // "rotated" | "logout" | "reuse_detected" | "admin_revoke"
+    public string? RevokedReason { get; set; }         // "rotated" | "logout" | "reuse_detected" | "admin_revoke" | "device_removed" | "signed_out"
 
     public bool IsActive => RevokedAt is null && ExpiresAt > DateTime.UtcNow;
 }

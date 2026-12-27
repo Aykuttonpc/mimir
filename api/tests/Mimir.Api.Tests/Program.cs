@@ -14,7 +14,7 @@ try
         await new LoadTest(server).RunAsync(args.Length > 1 ? int.Parse(args[1]) : 40);
         return 0;
     }
-    var tests = new[] { typeof(CallTests), typeof(PhotoTests), typeof(AdminTests) }
+    var tests = new[] { typeof(CallTests), typeof(PhotoTests), typeof(AdminTests), typeof(DeviceTests) }
         .SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
         .Where(m => m.ReturnType == typeof(Task) && (args.Length == 0 || args.Any(a => m.Name.Contains(a, StringComparison.OrdinalIgnoreCase))));
     foreach (var test in tests)
