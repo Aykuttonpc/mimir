@@ -435,11 +435,20 @@ sealed class ApiResult<out T> {
 // ─────────── Profil fotoğrafı ───────────
 
 @Serializable
-data class AvatarRef(val userId: String, val username: String, val version: String)
+data class AvatarRef(val userId: String, val username: String, val version: String, val key: String? = null)
 
-/** [jpeg] base64'tür. */
+/** [data] şifreli fotoğrafın base64 hâlidir. */
 @Serializable
-data class AvatarImageDto(val version: String, val jpeg: String)
+data class AvatarDataDto(val version: String, val data: String)
 
 @Serializable
-data class SetAvatarRequest(val jpeg: String)
+data class AvatarMissingDto(val version: String? = null, val devices: List<AvatarDeviceDto> = emptyList())
+
+@Serializable
+data class AvatarDeviceDto(val userId: String, val deviceId: String, val curve25519: String)
+
+@Serializable
+data class ShareAvatarRequest(val version: String, val keys: List<AvatarKeyDto>)
+
+@Serializable
+data class AvatarKeyDto(val deviceId: String, val content: String)

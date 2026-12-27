@@ -290,12 +290,11 @@ private fun AuthedScaffold(
         }
     }
     LaunchedEffect(state.accessToken) {
-        Avatars.bind(ctx, state.accessToken, state.userId)
-        Avatars.refresh()
-    }
-    LaunchedEffect(state.accessToken) {
         // Hub açılmadan hazır olmalı; yoksa ilk gelen arama çözülemez.
         E2ee.attach(ctx.applicationContext, state.accessToken, state.userId)
+        // Fotoğraflar cihazda şifreli durur; depo açılmadan okunamaz.
+        Avatars.bind(ctx, state.accessToken, state.userId)
+        launch { Avatars.refresh() }
         CallManager.bind(ctx, realtime, state.userId, state.accessToken)
         CallManager.consumePendingFcmOffer()
         realtime.keepConnected {
@@ -307,8 +306,8 @@ private fun AuthedScaffold(
     LaunchedEffect(state.accessToken) {
         realtime.events.collect { ev ->
             if (ev is RealtimeClient.RealtimeEvent.Connected) {
-                launch { Avatars.refresh() }
                 E2ee.sync(ctx.applicationContext, state.accessToken, state.userId)
+                launch { Avatars.refresh() }
                 MessageBox.sync(ctx.applicationContext, state.accessToken, state.userId)
             }
         }
