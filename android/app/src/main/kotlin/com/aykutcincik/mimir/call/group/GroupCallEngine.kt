@@ -74,7 +74,7 @@ interface GroupMedia {
 }
 
 /**
- * Bir grup aramasını yürütür: kuralları ortak çekirdek (CallCore) verir, burası uygular.
+ * Bir grup aramasını ya da birebir aramayı yürütür: kuralları ortak çekirdek (CallCore) verir, burası uygular.
  * Bütün durum tek iş parçacığında değişir; [scope] sıralı bir dağıtıcı taşımalıdır.
  */
 class GroupCallEngine(
@@ -142,6 +142,8 @@ class GroupCallEngine(
     fun setCamera(on: Boolean) = post(CallEvent.SetCamera(on))
     fun setScreen(on: Boolean) = post(CallEvent.SetScreen(on))
     fun networkChanged() = post(CallEvent.NetworkChanged)
+    /** Birebir aramanın bittiği bildirildi; çekirdek sunucuya sorup doğrular. */
+    fun settled() = post(CallEvent.Settled)
     fun roster(participants: List<Participant>) = post(CallEvent.Roster(participants))
 
     fun signal(toSession: String, fromUser: String, fromSession: String, body: String) = scope.launch {
@@ -283,6 +285,7 @@ class GroupCallEngine(
                     scope.launch { if (!_state.value.ended && round == null) enter(again = true) }
                 }
                 CallAction.Replaced -> finish("Aramaya başka bir cihazından girdin, burada kapandı.")
+                CallAction.HungUp -> finish("Arama bitti.")
                 CallAction.End -> finish("Bağlantı uzun süre gelmedi, arama kapandı.")
                 CallAction.Changed -> publish()
             }

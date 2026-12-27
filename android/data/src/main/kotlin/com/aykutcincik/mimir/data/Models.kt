@@ -321,37 +321,6 @@ data class PresenceChangedEvent(
     @SerialName("lastSeenAt") val lastSeenAt: String? = null,
 )
 
-// Sprint #12 — WebRTC call signaling
-@Serializable
-data class IncomingCallEvent(
-    @SerialName("callerId") val callerId: String,
-    @SerialName("callerUsername") val callerUsername: String,
-    @SerialName("sdpOffer") val sdpOffer: String,
-)
-
-@Serializable
-data class CallAnsweredEvent(
-    @SerialName("answererId") val answererId: String,
-    @SerialName("sdpAnswer") val sdpAnswer: String,
-)
-
-@Serializable
-data class IceCandidateEvent(
-    @SerialName("fromUserId") val fromUserId: String,
-    @SerialName("candidate") val candidate: String,
-)
-
-@Serializable
-data class CallSimpleEvent(
-    @SerialName("fromUserId") val fromUserId: String,
-)
-
-/** Aynı hesabın başka cihazı aramayı cevapladı ya da reddetti. */
-@Serializable
-data class CallHandledEvent(
-    @SerialName("peerUserId") val peerUserId: String,
-)
-
 @Serializable
 data class TurnCredentialsDto(
     @SerialName("urls") val urls: List<String>,

@@ -37,7 +37,3 @@ suspend inline fun setValue(
     }
     call(observer)
 }
-
-/** WebRTC codec name case normalize (sdp munge) */
-fun String.mungeCodecs(): String =
-    this.replace("vp9", "VP9").replace("vp8", "VP8").replace("h264", "H264")

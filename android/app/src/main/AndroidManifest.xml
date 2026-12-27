@@ -25,6 +25,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
 
+    <!-- Kilitli telefonda gelen arama ekranı açılsın -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+
     <!-- Görüntülü arama; kamerasız cihaza da kurulabilsin -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -65,6 +69,10 @@
             android:name=".call.CallService"
             android:exported="false"
             android:foregroundServiceType="microphone|mediaProjection" />
+
+        <receiver
+            android:name=".call.DeclineReceiver"
+            android:exported="false" />
 
         <!-- ADR-017: FCM service. onMessageReceived burada handle edilir. -->
         <service

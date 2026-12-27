@@ -11,9 +11,11 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.aykutcincik.mimir.MainActivity
+import com.aykutcincik.mimir.push.Notifications
 import com.aykutcincik.mimir.ui.call.VideoTexture
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -80,6 +82,21 @@ class AramaEkraniTest {
             araclar.runOnMainSync { CallService.show(context, null) }
             bekle("bildirim kapanmadı") { bildirim() == null }
         }
+    }
+
+    @Test
+    fun gelen_arama_bildirimi_acilir_reddedilir_ve_kalkar() {
+        val arayan = RingingCall("sohbet", "ali", "ali", 1)
+        Notifications.showIncomingCall(context, arayan)
+        bekle("gelen arama bildirimi çıkmadı") { bildirim() != null }
+        val gelen = bildirim()!!
+        assertEquals("ali seni arıyor", gelen.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        assertEquals(listOf("Reddet", "Aç"), gelen.actions.map { it.title.toString() })
+        assertNotNull("kilitli telefonda ekran açılmaz", gelen.fullScreenIntent)
+        assertTrue("zil tek kez çalar", gelen.flags and Notification.FLAG_INSISTENT != 0)
+
+        gelen.actions.first().actionIntent.send()
+        bekle("reddedilince bildirim kalkmadı") { bildirim() == null }
     }
 
     private fun bildirim(): Notification? = context.getSystemService(NotificationManager::class.java)

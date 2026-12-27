@@ -1,21 +1,18 @@
 {
   "farklar": [
     {
-      "ad": "Birebir arama ve çalma ekranı",
+      "ad": "Eski birebir arama yolu",
       "yok": [
+        "android",
         "iphone",
         "bilgisayar"
       ],
-      "tur": "eksik",
-      "neden": "Yalnızca Android'de yazıldı; grup araması altyapısıyla öteki ikisine gelecek.",
+      "tur": "istisna",
+      "neden": "Aramalar grup aramasının altyapısına taşındı; sunucu bu yolu eski Android sürümleri bitene kadar tutar.",
       "neler": [
         "uc:api/call/pending",
-        "olay:IncomingCall",
-        "olay:CallAnswered",
-        "olay:CallRejected",
         "olay:CallEnded",
-        "olay:CallHandled",
-        "olay:IceCandidate"
+        "olay:CallHandled"
       ]
     },
     {
