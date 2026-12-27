@@ -26,6 +26,7 @@ class PomodoroRoom {
       this.goal.value = '';
     }
     this.id = id;
+    this.#storyCard();
     this.#raise();
     await this.#load(this.state?.seated ? 'seen' : 'state');
     const call = await this.host.call('groupCall', { conversationId: id }).catch(() => null);
@@ -35,6 +36,7 @@ class PomodoroRoom {
   close() {
     this.id = null;
     this.finale.stop();
+    this.story.close();
     this.#lower();
   }
 
@@ -126,16 +128,23 @@ class PomodoroRoom {
     });
     this.#bell();
     this.dialog = el('dialog', { className: 'roomsheet' });
-    this.finale = new RoundEnd(this.root, () => (this.call.active ?? this.call).conversationId === this.id ? this.callSlot : null);
+    this.story = new StoryPlayer(() => ({ id: this.host.me.id, level: this.state?.levels?.mine.level }));
+    this.storySlot = el('div', { className: 'storyslot' });
+    // İki sahne aynı anda ekran kartını yormasın; oda hikâye kapanınca geri kurulur.
+    this.story.onopen = () => this.#lower();
+    this.story.onleave = () => { this.#storyCard(); if (this.id) this.#raise(); };
+    this.finale = new RoundEnd(this.root, this.story, () => (this.call.active ?? this.call).conversationId === this.id ? this.callSlot : null);
     this.root.classList.add('room');
     this.root.replaceChildren(
       el('section', { className: 'stage' }, this.sky, this.dial, this.controls, this.error, this.levels.news, this.seats, this.goalForm, this.goalAsk, this.cheers, this.callSlot),
-      el('section', { className: 'side' }, this.lessons.node, this.levels.node,
+      el('section', { className: 'side' }, this.lessons.node, this.levels.node, this.storySlot,
         el('h3', { textContent: 'Haftalık yarış' }), this.podium, this.race, this.goalBar, this.trophy,
         el('h3', { textContent: 'Sıradaki oturum' }), this.plan,
         el('h3', { textContent: 'Odada neler oldu' }), this.feed, this.tools, el('div', { className: 'tools' }, this.bell)),
       this.dialog, this.finale.said);
   }
+
+  #storyCard() { this.storySlot.replaceChildren(this.story.entry()); }
 
   // ───── Çizim ─────
 
@@ -286,7 +295,7 @@ class PomodoroRoom {
 
   /** 3B sahne yalnızca oda açıkken yaşar; kurulamazsa hiçbir şey eksilmez, resimler görünür. */
   async #raise() {
-    if (this.scene || this.raising || this.flat || document.body.classList.contains('phone')) return;
+    if (this.scene || this.raising || this.flat || StoryPlayer.open || document.body.classList.contains('phone')) return;
     this.raising = true;
     let scene;
     try {

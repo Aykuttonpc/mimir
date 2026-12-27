@@ -4,6 +4,9 @@ import WebKit
 struct RoomTarget: Hashable {
     let id: String
     let title: String
+
+    /// Odasız açılış: sayfa yalnızca Mimir'in Hikâyesi'ni gösterir.
+    static let story = RoomTarget(id: "", title: "Mimir’in Hikâyesi")
 }
 
 /// Pomodoro odasını çizen sayfayı barındırır. Tek ve kalıcıdır:
@@ -20,6 +23,8 @@ final class RoomHost: NSObject {
     private var queue: [String] = []
     private let alarms = RoomAlarms()
     private var lastSpeaking = ""
+    /// Hikâye sayfanın içinden kapatıldı.
+    fileprivate var closeStory: (() -> Void)?
 
     func bind(core: Core, userId: String) {
         if self.userId != userId { close() }
@@ -53,7 +58,7 @@ final class RoomHost: NSObject {
         view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         container.addSubview(view)
         self.target = target
-        GroupCalls.shared.room(open: target.id)
+        GroupCalls.shared.room(open: target == .story ? nil : target.id)
         if ready { show(target) }
     }
 
@@ -90,6 +95,7 @@ final class RoomHost: NSObject {
     }
 
     private func show(_ target: RoomTarget) {
+        if target == .story { return run("Phone.story(\(Self.json(["id": userId])))") }
         run("Phone.open(\(Self.json(["me": ["id": userId], "id": target.id, "title": target.title])))")
     }
 
@@ -139,7 +145,8 @@ final class RoomHost: NSObject {
     private func answer(_ id: Int, _ command: String, _ args: [String: Any]) async {
         guard let core else { return }
         let reply = await core.raw(command, Self.json(args))
-        if command == "room" { alarms.follow(reply: reply) }
+        // Hikâye odayı yalnızca seviye için okur; mola sesi kurulmaz.
+        if command == "room", target != .story { alarms.follow(reply: reply) }
         run("Phone.reply(\(id), \(reply))")
     }
 }
@@ -156,6 +163,8 @@ extension RoomHost: WKScriptMessageHandler {
             if let target { show(target) }
             queue.forEach(run)
             queue = []
+        case "closeStory":
+            if target == .story { closeStory?() }
         case "openCall":
             guard let id = args["conversationId"] as? String else { return }
             GroupCalls.shared.open(id, title: args["title"] as? String ?? "")
@@ -229,6 +238,17 @@ struct RoomView: View {
             .navigationTitle(target.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .tabBar)
+    }
+}
+
+/// Gezinme çubuğu durur ki kenardan kaydırarak geri dönülebilsin.
+struct StoryView: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        RoomView(target: .story)
+            .onAppear { RoomHost.shared.closeStory = { dismiss() } }
+            .onDisappear { RoomHost.shared.closeStory = nil }
     }
 }
 

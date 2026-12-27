@@ -36,6 +36,11 @@ impl Quality {
         let bitrate = (4_000_000 / watchers.max(1) as u64).clamp(300_000, 2_500_000);
         Self { width: 1920, height: 1920, fps: 15, bitrate }
     }
+
+    /// Dar hatta tam boy ekranın ilk karesi yarım dakikada bile tamamlanmıyor.
+    pub fn narrow(self) -> Self {
+        Self { width: self.width.min(1280), height: self.height.min(1280), ..self }
+    }
 }
 
 struct Output {

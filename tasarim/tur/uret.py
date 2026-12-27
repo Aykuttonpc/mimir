@@ -228,13 +228,14 @@ def kuyu(klasor):
     # Yggdrasil'in üç kökünden biri bu kuyuya uzanır; kökler taşın üstünden aşıp suya değer.
     for j, (a, b, s) in enumerate(((118, 26, 1.25), (62, -22, 1.0), (176, 30, .8), (6, -28, .72), (228, 20, .55), (322, -24, .5))):
         n = []
-        for f, R, z, r in ((0, 4.2, .25, .26), (.2, 3.0, .30, .22), (.42, 2.15, .22, .18), (.62, 1.72, .36, .145),
+        # Kökün ucu toprağa gömülür; hikâyede kamera arkasına da dolanır.
+        for f, R, z, r in ((-.28, 6.1, -.75, .27), (-.15, 5.2, -.02, .27), (0, 4.2, .25, .26), (.2, 3.0, .30, .22), (.42, 2.15, .22, .18), (.62, 1.72, .36, .145),
                            (.78, 1.38, .52, .115), (.9, 1.08, .40, .082), (1, .97, .08, .052), (1.05, .95, -.22, .02)):
             w = math.radians(a + b * math.sin(f * 2.4))
             n.append((R * math.cos(w), R * math.sin(w), z * (.75 + .25 * s) + .05 * math.sin(f * 9 + j), r * s))
-        dolgun(n, 28, 9, j * 1.9)
-        q = egri(n, 28)
-        for f0, yan in ((7, 1), (11, -1), (15, 1)):
+        dolgun(n, 36, 9, j * 1.9)
+        q = egri(n, 36)
+        for f0, yan in ((15, 1), (19, -1), (23, 1)):
             c = Vector(q[f0][:3])
             w, R = math.atan2(c.y, c.x), math.hypot(c.x, c.y)
             dolgun([((R - .5 * t) * math.cos(w + yan * .34 * t), (R - .5 * t) * math.sin(w + yan * .34 * t),

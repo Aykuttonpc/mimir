@@ -66,8 +66,9 @@ def birlestir(aglar):
     return [np.concatenate(x) for x in (p, n, c, u)]
 
 
-def glb(yol, dugumler):
-    """dugumler: ad -> (konum, normal, renk, üçgen) ya da yalnız konum (nokta kümesi). Blender'ın Z'si Y olur."""
+def glb(yol, dugumler, eksen=None):
+    """dugumler: ad -> (konum, normal, renk, üçgen) ya da yalnız konum (nokta kümesi). Blender'ın Z'si Y olur.
+    eksen: ad -> düğümün sahnede çevresinde döndüğü nokta."""
     veri, gor, eri, mesh, dug = bytearray(), [], [], [], []
 
     def ekle(d, ct, tur, hedef=34962, adim=None, **ek):
@@ -115,6 +116,9 @@ def glb(yol, dugumler):
             mesh.append({'name': ad, 'primitives': [{'attributes': oz, 'indices': i}]})
             print('  ', ad, len(q), 'köşe', len(ix) // 3, 'üçgen')
         dug.append({'name': ad, 'mesh': len(mesh) - 1, 'translation': orta.tolist(), 'scale': [olcek] * 3})
+        if eksen and ad in eksen:
+            x, y, z = eksen[ad]
+            dug[-1]['extras'] = {'eksen': [round(float(u), 4) for u in (x, z, -y)]}
     while len(veri) % 4:
         veri.append(0)
     j = json.dumps({'asset': {'version': '2.0'}, 'extensionsUsed': ['KHR_mesh_quantization'], 'extensionsRequired': ['KHR_mesh_quantization'],

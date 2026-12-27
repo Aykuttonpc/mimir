@@ -106,6 +106,7 @@ sealed interface AuthDetail {
         val conversationId: String, val title: String, val back: AuthDetail, val encrypt: Boolean = false,
     ) : AuthDetail
     data object Devices : AuthDetail
+    data object Story : AuthDetail
 }
 
 @Composable
@@ -458,6 +459,7 @@ private fun AuthedScaffold(
                         username = null,
                         onBack = { onUpdate(state.copy(detail = null)) },
                     )
+                    AuthDetail.Story -> StoryScreen(onBack = { onUpdate(state.copy(detail = null)) })
                     AuthDetail.AddFriend -> AddFriendScreen(
                         accessToken = state.accessToken,
                         onBack = { onUpdate(state.copy(detail = null)) },
@@ -586,6 +588,7 @@ private fun AuthedScaffold(
                 isAdmin = state.isAdmin,
                 onChangePassword = { onUpdate(state.copy(detail = AuthDetail.ChangePassword)) },
                 onOpenDevices = { onUpdate(state.copy(detail = AuthDetail.Devices)) },
+                onOpenStory = { onUpdate(state.copy(detail = AuthDetail.Story)) },
                 onOpenAdmin = if (state.isAdmin) {
                     { onUpdate(state.copy(detail = AuthDetail.Admin)) }
                 } else null,
