@@ -68,7 +68,25 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                 if (!string.IsNullOrEmpty(accessToken) && path.StartsWithSegments("/hubs"))
                     ctx.Token = accessToken;
                 return Task.CompletedTask;
-            }
+            },
+            // Kaldırılan cihazın elindeki belirteç, süresi dolmadan da geçersizdir.
+            OnTokenValidated = async ctx =>
+            {
+                if (SessionGate.SessionOf(ctx.Principal) is not { } session) return;
+                var services = ctx.HttpContext.RequestServices;
+                var reason = await services.GetRequiredService<SessionGate>().ClosedReasonAsync(
+                    services.GetRequiredService<MimirDbContext>(), session, ctx.HttpContext.RequestAborted);
+                if (reason is null) return;
+                ctx.HttpContext.Items[SessionGate.Claim] = reason;
+                ctx.Fail(reason);
+            },
+            OnChallenge = ctx =>
+            {
+                if (ctx.HttpContext.Items[SessionGate.Claim] is not string reason) return Task.CompletedTask;
+                ctx.HandleResponse();
+                ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                return ctx.Response.WriteAsJsonAsync(new { error = reason });
+            },
         };
     });
 builder.Services.AddAuthorization(opts =>
@@ -84,6 +102,8 @@ builder.Services.AddSingleton<TokenGenerator>();
 builder.Services.AddSingleton<IPasswordHasher, BCryptPasswordHasher>();
 builder.Services.AddSingleton<IJwtService, JwtService>();
 builder.Services.AddSingleton<PasswordReset>();
+builder.Services.AddSingleton<SessionGate>();
+builder.Services.AddScoped<DeviceSessions>();
 
 // Email: Smtp:Host varsa gerçek SMTP, yoksa console fallback (mock)
 var smtpHost = builder.Configuration["Smtp:Host"];
@@ -101,6 +121,7 @@ builder.Services.AddScoped<IFriendshipChecker, FriendshipChecker>();
 // Sprint #14 — Conversation domain helper (membership lookup, idempotent DM, activity touch)
 builder.Services.AddScoped<Mimir.Api.Services.Conversations.IConversationService,
     Mimir.Api.Services.Conversations.ConversationService>();
+builder.Services.AddScoped<Mimir.Api.Services.Conversations.GroupKeyService>();
 
 // FCM push (ADR-017) — signal-only. Singleton, eager-resolved aşağıda.
 builder.Services.AddSingleton<FcmDispatcher>();
@@ -172,6 +193,8 @@ builder.Services.AddRateLimiter(opts =>
     opts.AddPolicy("keys-write",           ctx => ByUser(ctx, 20, TimeSpan.FromMinutes(1)));
     // Sıkı tutulur: bir arkadaş karşı tarafın tek kullanımlık anahtarlarını tüketemesin.
     opts.AddPolicy("keys-claim",           ctx => ByUser(ctx, 20, TimeSpan.FromMinutes(1)));
+    // Her commit bütün cihazlara iş çıkarır.
+    opts.AddPolicy("mls-write",            ctx => ByUser(ctx, 60, TimeSpan.FromMinutes(1)));
 });
 
 // ─────────────────────────── SignalR ───────────────────────────

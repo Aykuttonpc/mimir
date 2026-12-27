@@ -37,7 +37,8 @@ struct ConversationsView: View {
             .navigationDestination(for: RoomTarget.self) { RoomView(target: $0) }
             .navigationDestination(for: Conversation.self) { conversation in
                 ChatView(conversationId: conversation.id, title: conversation.title,
-                         peer: conversation.peer, direct: conversation.direct, pomodoro: conversation.pomodoro)
+                         peer: conversation.peer, direct: conversation.direct, pomodoro: conversation.pomodoro,
+                         startsEncrypted: conversation.encrypted)
             }
             .refreshable { await load("refreshConversations") }
             .task(id: session.revision) { await load("conversations") }

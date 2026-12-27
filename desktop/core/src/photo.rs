@@ -152,7 +152,7 @@ impl Client {
         for (_, id) in waiting {
             match self.photo(&id) {
                 Ok(_) | Err(Error::NotFound | Error::PhotoGone) => {}
-                Err(e @ (Error::Network | Error::SignedOut | Error::Refused(429, _))) => return Err(e),
+                Err(e @ (Error::Network | Error::SignedOut | Error::DeviceRemoved | Error::Refused(429, _))) => return Err(e),
                 // Tek bozuk kayıt ötekilerin inmesini durdurmasın.
                 Err(e) => outcome = Err(e),
             }

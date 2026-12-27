@@ -7,6 +7,7 @@ struct ChatView: View {
     let peer: String?
     let direct: Bool
     let pomodoro: Bool
+    let startsEncrypted: Bool
 
     @EnvironmentObject private var session: Session
     @Environment(\.dismiss) private var dismiss
@@ -19,6 +20,10 @@ struct ChatView: View {
     @State private var error: String?
     @State private var trust: String?
     @State private var showsSecurity = false
+    /// Grubun durumu; ağ yokken nil kalır.
+    @State private var guardView: GroupSecurity?
+    @State private var startsEncrypting = false
+    @State private var nowEncrypted: Bool?
     @State private var picked: PhotosPickerItem?
     @State private var showsDraft = false
 
@@ -32,9 +37,13 @@ struct ChatView: View {
                         Button("Daha eski mesajlar") { Task { await loadOlder() } }.font(.footnote)
                     }
                     ForEach(messages) { message in
-                        MessageBubble(message: message)
-                            .id(message.id)
-                            .contextMenu { actions(for: message) }
+                        if message.status == "notice" {
+                            NoticeLine(text: message.body).id(message.id)
+                        } else {
+                            MessageBubble(message: message)
+                                .id(message.id)
+                                .contextMenu { actions(for: message) }
+                        }
                     }
                 }
                 .padding()
@@ -44,7 +53,7 @@ struct ChatView: View {
                 if let last { proxy.scrollTo(last, anchor: .bottom) }
             }
         }
-        .safeAreaInset(edge: .top) { if needsApproval { approvalBanner } }
+        .safeAreaInset(edge: .top) { if let warning { banner(warning) } }
         .safeAreaInset(edge: .bottom) { composer }
         .navigationTitle(renamed ?? title)
         .navigationBarTitleDisplayMode(.inline)
@@ -61,13 +70,21 @@ struct ChatView: View {
                     NavigationLink(value: RoomTarget(id: conversationId, title: title)) { Image("Kuyu") }
                         .accessibilityLabel("Pomodoro odası")
                 }
+                Button { showsSecurity = true } label: {
+                    Image(systemName: groupLock)
+                }
+                .accessibilityLabel("Güvenlik: \(groupState)")
                 Button { showsGroup = true } label: { Image(systemName: "info.circle") }
                     .accessibilityLabel("Grup bilgisi")
             }
         }
         .sheet(isPresented: $showsGroup) { GroupView(conversationId: conversationId, title: renamed ?? title) }
-        .sheet(isPresented: $showsSecurity, onDismiss: { Task { await checkTrust() } }) {
-            if let peer { SecurityView(peer: peer, title: title) }
+        .sheet(isPresented: $showsSecurity, onDismiss: { startsEncrypting = false; Task { await checkTrust() } }) {
+            if direct {
+                if let peer { SecurityView(peer: peer, title: title) }
+            } else {
+                GroupSecurityView(conversationId: conversationId, title: renamed ?? title, startsEncrypting: startsEncrypting)
+            }
         }
         .onChange(of: picked) { _, item in if item != nil { showsDraft = true } }
         .sheet(isPresented: $showsDraft, onDismiss: { picked = nil }) {
@@ -82,14 +99,37 @@ struct ChatView: View {
         return trust == "changed" || trust == "newDevice" || session.blocked.contains(peer)
     }
 
-    private var approvalBanner: some View {
+    private var encrypted: Bool { nowEncrypted ?? startsEncrypted }
+    private var offersEncryption: Bool { !direct && !encrypted && guardView?.canEncrypt == true }
+    private var keyless: Bool { guardView?.joined == false }
+
+    private var groupState: String {
+        if !encrypted { return "Grup sohbeti uçtan uca şifreli değil" }
+        return keyless ? "Bu cihaz grubun anahtarını bekliyor" : "Mesajlar uçtan uca şifreli"
+    }
+
+    private var groupLock: String {
+        if !encrypted { return "lock.open" }
+        return keyless || guardView?.waiting.isEmpty == false ? "lock.trianglebadge.exclamationmark" : "lock.fill"
+    }
+
+    private var warning: String? {
+        guard direct else { return guardView?.warning(me: session.me?.id) }
+        guard needsApproval else { return nil }
+        return trust == "changed"
+            ? "\(title) başka bir cihaza geçmiş. Güvenlik kodunu karşılaştırıp onaylamadan mesaj gönderilmez."
+            : "\(title) onaylamadığın bir cihaz kullanıyor. O cihazdan gelenler onayını bekliyor."
+    }
+
+    private func banner(_ text: String) -> some View {
         HStack {
-            Text(trust == "changed"
-                 ? "\(title) başka bir cihaza geçmiş. Güvenlik kodunu karşılaştırıp onaylamadan mesaj gönderilmez."
-                 : "\(title) onaylamadığın bir cihaz kullanıyor. O cihazdan gelenler onayını bekliyor.")
+            Text(text)
                 .font(.footnote)
             Spacer()
-            Button("İncele") { showsSecurity = true }
+            Button(offersEncryption ? "Şifrelemeyi aç" : "İncele") {
+                startsEncrypting = offersEncryption
+                showsSecurity = true
+            }
         }
         .padding()
         .background(.bar)
@@ -99,7 +139,7 @@ struct ChatView: View {
         VStack(alignment: .leading, spacing: 4) {
             ErrorText(message: error)
             if !direct {
-                Label("Grup sohbeti uçtan uca şifreli değil", systemImage: "lock.open")
+                Label(groupState, systemImage: groupLock)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -176,10 +216,10 @@ struct ChatView: View {
             do {
                 try await session.core.run(command, args)
             } catch let problem as CoreError where problem.code == "needsApproval" {
-                failure = problem.message
+                failure = direct ? problem.message : GroupProblem.text(problem)
                 showsSecurity = true
             } catch {
-                failure = error.localizedDescription
+                failure = direct ? error.localizedDescription : GroupProblem.text(error)
             }
             await load()
             error = failure
@@ -216,6 +256,8 @@ struct ChatView: View {
         guard !direct, let all: [Conversation] = try? await session.core.call("conversations") else { return }
         if let group = all.first(where: { $0.id == conversationId }) {
             renamed = group.title
+            nowEncrypted = group.encrypted
+            await checkGroup()
         } else {
             showsGroup = false
             dismiss()
@@ -233,10 +275,39 @@ struct ChatView: View {
         }
     }
 
+    /// Yolunda giden grup yalnızca açılışta sorulur; onay ya da anahtar beklenirken her haberde.
+    private func checkGroup() async {
+        if let known = guardView, known.encrypted == encrypted, session.blocked.isEmpty,
+           !encrypted || (known.joined && !known.members.contains { $0.needsApproval || $0.left || $0.waiting }) { return }
+        await askGroup()
+    }
+
+    private func askGroup() async {
+        if let view: GroupSecurity = try? await session.core.call("groupSecurity", ["conversationId": conversationId]) {
+            guardView = view
+            nowEncrypted = view.encrypted
+        }
+    }
+
     private func checkTrust() async {
-        guard direct, let peer else { return }
+        guard direct else { return await askGroup() }
+        guard let peer else { return }
         // Ağ yokken son durum bilinmez; kilit simgesi olduğu gibi kalır.
         if let view: Security = try? await session.core.call("security", ["userId": peer]) { trust = view.trust }
+    }
+}
+
+/// Kişinin yazmadığı satır: üyelik ve anahtar değişiklikleri.
+private struct NoticeLine: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
     }
 }
 

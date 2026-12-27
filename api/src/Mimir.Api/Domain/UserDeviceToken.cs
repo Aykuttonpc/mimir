@@ -6,6 +6,7 @@ public class UserDeviceToken
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid UserId { get; set; }
+    public Guid? SessionId { get; set; }
     public string FcmToken { get; set; } = "";
     public DevicePlatform Platform { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

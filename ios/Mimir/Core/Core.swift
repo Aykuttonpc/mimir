@@ -9,6 +9,10 @@ struct CoreError: LocalizedError, Decodable {
 
 enum CoreUpdate {
     case online, signedOut, friends, upgradeRequired
+    /// Hesabın başka bir cihazı bunu kaldırdı; kayıt yerinde durur.
+    case deviceRemoved
+    /// Hesabın cihazları değişti.
+    case devices
     case offline(String)
     case changed(blocked: [String])
     /// Pomodoro odası; içeriğini odayı çizen sayfa okur.
@@ -149,6 +153,8 @@ final class Core: @unchecked Sendable {
         case "online": onUpdate(.online)
         case "offline": onUpdate(.offline(raw.message ?? "Bağlantı yok"))
         case "signedOut": onUpdate(.signedOut)
+        case "deviceRemoved": onUpdate(.deviceRemoved)
+        case "devices": onUpdate(.devices)
         case "friends": onUpdate(.friends)
         case "upgradeRequired": onUpdate(.upgradeRequired)
         case "changed": onUpdate(.changed(blocked: raw.blocked ?? []))

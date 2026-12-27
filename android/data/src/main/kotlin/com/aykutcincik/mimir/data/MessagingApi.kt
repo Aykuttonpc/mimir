@@ -88,13 +88,6 @@ class MessagingApi(
         parseResult<CreateConversationResponse>(resp)
     }.getOrElse { ApiResult.Failure(it) }
 
-    suspend fun createGroup(name: String, memberIds: List<String>, pomodoro: Boolean = false): ApiResult<CreateConversationResponse> = runCatching {
-        val resp: HttpResponse = client.post("api/conversations") {
-            setBody(CreateConversationRequest(type = "Group", name = name, memberIds = memberIds, pomodoro = pomodoro))
-        }
-        parseResult<CreateConversationResponse>(resp)
-    }.getOrElse { ApiResult.Failure(it) }
-
     suspend fun renameGroup(conversationId: String, name: String): ApiResult<Unit> = runCatching {
         val resp: HttpResponse = client.patch("api/conversations/$conversationId") {
             setBody(RenameConversationRequest(name))

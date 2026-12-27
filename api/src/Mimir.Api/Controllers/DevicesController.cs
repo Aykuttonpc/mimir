@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Mimir.Api.Contracts;
 using Mimir.Api.Data;
 using Mimir.Api.Domain;
+using Mimir.Api.Services.Security;
 
 namespace Mimir.Api.Controllers;
 
@@ -38,6 +39,7 @@ public class DevicesController : ControllerBase
             // Token başka kullanıcıdan bu kullanıcıya devrolduysa (logout/login farklı user):
             // sahibi değiştir, eski user kaybeder. (Aynı cihazda farklı user.)
             existing.UserId = CurrentUserId;
+            existing.SessionId = SessionGate.SessionOf(User);
             existing.Platform = platform;
             existing.LastSeenAt = DateTime.UtcNow;
         }
@@ -46,6 +48,7 @@ public class DevicesController : ControllerBase
             _db.UserDeviceTokens.Add(new UserDeviceToken
             {
                 UserId = CurrentUserId,
+                SessionId = SessionGate.SessionOf(User),
                 FcmToken = req.FcmToken,
                 Platform = platform,
             });

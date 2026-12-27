@@ -40,5 +40,9 @@ object Apis {
     fun push(token: String) = PushApi(accessToken = token, appVersion = version, appPlatform = PLATFORM, onVersionGate = onGate, baseUrl = baseUrl)
     fun keys(token: String) = KeysApi(accessToken = token, appVersion = version, appPlatform = PLATFORM, onVersionGate = onGate, baseUrl = baseUrl)
     fun room(token: String) = RoomApi(accessToken = token, appVersion = version, appPlatform = PLATFORM, onVersionGate = onGate, baseUrl = baseUrl)
+    /** Grup şifrelemesi; sunucu isteği yapan cihazı da bilmelidir. */
+    fun groups(token: String) = RoomApi(
+        accessToken = token, appVersion = version, appPlatform = PLATFORM, onVersionGate = onGate, baseUrl = baseUrl, deviceId = { deviceId },
+    )
     fun call(token: String) = CallApi(accessToken = token, appVersion = version, appPlatform = PLATFORM, onVersionGate = onGate, baseUrl = baseUrl)
 }

@@ -17,6 +17,10 @@ pub enum Update {
     /// Sunucu bu sürümü kabul etmiyor; arayüz güncelleme ekranını gösterir.
     UpgradeRequired,
     SignedOut,
+    /// Hesabın başka bir cihazı bunu kaldırdı; yerel kayıt durur, silmeyi kullanıcı seçer.
+    DeviceRemoved,
+    /// Hesabın cihazları değişti; arayüz onay bekleyen var mı diye yeniden sorar.
+    Devices,
     /// Yerel kayıt değişti; arayüz listeyi yeniden okur.
     Changed { received: u32, blocked: Vec<String> },
     Friends,
@@ -64,7 +68,8 @@ fn messages(client: &Client, stop: &AtomicBool, on_update: impl Fn(Update)) {
     while !stop.load(Ordering::Relaxed) {
         if !client.signed_in() {
             if std::mem::take(&mut was_signed_in) {
-                on_update(Update::SignedOut);
+                let removed = client.device_removed().unwrap_or(false);
+                on_update(if removed { Update::DeviceRemoved } else { Update::SignedOut });
             }
             std::thread::sleep(IDLE);
             continue;
@@ -109,14 +114,15 @@ fn session(client: &Client, stop: &AtomicBool, on_update: &impl Fn(Update), conn
             Event::Connected => {
                 *connected = true;
                 on_update(Update::Online);
-                pull(client, on_update)
+                devices(client, on_update)
             }
             Event::Idle => Ok(()),
             Event::Server(name, value) => match name.as_str() {
-                "MessageReceived" | "MessageEdited" | "MessageDeleted" => pull(client, on_update),
+                "MessageReceived" | "MessageEdited" | "MessageDeleted" | "GroupKeysChanged" => pull(client, on_update),
                 "ConversationMemberAdded" | "ConversationMemberRemoved" | "ConversationRenamed" | "ConversationRead" => {
                     client.refresh_conversations().map(|_| on_update(Update::Changed { received: 0, blocked: vec![] }))
                 }
+                "DevicesChanged" => devices(client, on_update),
                 "PresenceChanged" => {
                     on_update(Update::Friends);
                     Ok(())
@@ -175,6 +181,12 @@ fn notice(client: &Client, value: &Value) -> Update {
         _ => client.take_held(&conversation_id),
     };
     Update::Notice { conversation_id, kind, title: text(value, "title"), text: text(value, "text"), held }
+}
+
+fn devices(client: &Client, on_update: &impl Fn(Update)) -> Result<(), Error> {
+    client.refresh_own_devices()?;
+    on_update(Update::Devices);
+    pull(client, on_update)
 }
 
 fn pull(client: &Client, on_update: &impl Fn(Update)) -> Result<(), Error> {

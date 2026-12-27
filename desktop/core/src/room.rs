@@ -56,13 +56,6 @@ struct SignalRow {
 }
 
 impl Client {
-    pub fn create_group(&self, name: &str, members: &[String], pomodoro: bool) -> Result<String> {
-        let body = json!({ "type": "Group", "name": name, "memberIds": members, "pomodoro": pomodoro });
-        let reply: Value = self.api.call("POST", "api/conversations", Some(body))?;
-        self.refresh_conversations()?;
-        Ok(reply["id"].as_str().ok_or(Error::NotFound)?.to_owned())
-    }
-
     /// Üyeleri ve rolleriyle grubun ayrıntısı.
     pub fn group(&self, conversation: &str) -> Result<Value> {
         self.api.call("GET", &format!("api/conversations/{conversation}"), None)
@@ -74,19 +67,7 @@ impl Client {
     }
 
     pub fn add_member(&self, conversation: &str, user: &str) -> Result<()> {
-        self.api.send("POST", &format!("api/conversations/{conversation}/members"), Some(json!({ "userId": user })))?;
-        self.refresh_conversations()
-    }
-
-    pub fn remove_member(&self, conversation: &str, user: &str) -> Result<()> {
-        self.api.send("DELETE", &format!("api/conversations/{conversation}/members/{user}"), None)?;
-        self.refresh_conversations()
-    }
-
-    /// Ayrılan sahipse sunucu sahipliği devreder; son üyeyse grubu siler.
-    pub fn leave_group(&self, conversation: &str) -> Result<()> {
-        let me = self.me().ok_or(Error::SignedOut)?.id;
-        self.remove_member(conversation, &me)
+        self.add_members(conversation, &[user.to_owned()])
     }
 
     pub fn delete_group(&self, conversation: &str) -> Result<()> {

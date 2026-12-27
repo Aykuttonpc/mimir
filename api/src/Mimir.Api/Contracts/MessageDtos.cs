@@ -109,6 +109,14 @@ public record CreateConversationRequest(
     bool Pomodoro = false
 );
 
+/// <summary> Baştan şifreli grup; kimliği istemci üretir. </summary>
+public record CreateEncryptedGroupRequest(
+    Guid Id,
+    [Required, StringLength(100, MinimumLength = 1)] string Name,
+    [Required, MinLength(1), MaxLength(50)] List<Guid> MemberIds,
+    bool Pomodoro = false
+);
+
 public record RenameConversationRequest(
     [Required, StringLength(100, MinimumLength = 1)] string Name
 );

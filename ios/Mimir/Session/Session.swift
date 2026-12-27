@@ -21,6 +21,11 @@ final class Session: ObservableObject {
     /// Onaylanmamış cihazdan mesajı bekleyen kişiler.
     @Published private(set) var blocked: Set<String> = []
 
+    /// Hesabın başka bir cihazı bu iPhone'u kaldırdı.
+    @Published private(set) var isRemoved = false
+    /// Hesapta bu iPhone'un onaylamadığı bir cihaz var.
+    @Published private(set) var ownDeviceWaiting = false
+
     private var opened: Core?
 
     var core: Core {
@@ -43,6 +48,12 @@ final class Session: ObservableObject {
             opened = core
             startupError = nil
             me = try await core.query("me")
+            if me == nil {
+                let removed: Bool? = try? await core.call("deviceRemoved")
+                isRemoved = removed ?? false
+            } else {
+                await checkOwnDevices()
+            }
             Task { await checkVersion() }
         } catch {
             startupError = error.localizedDescription
@@ -65,7 +76,25 @@ final class Session: ObservableObject {
     }
 
     func login(username: String, password: String) async throws {
-        me = try await core.call("login", ["username": username, "password": password])
+        do {
+            me = try await core.call("login", ["username": username, "password": password])
+        } catch let error as CoreError where error.code == "deviceRemoved" {
+            isRemoved = true
+            throw error
+        }
+        await checkOwnDevices()
+    }
+
+    func checkOwnDevices() async {
+        guard me != nil, let waiting: Bool = try? await core.call("ownDevicesWaiting") else { return }
+        ownDeviceWaiting = waiting
+    }
+
+    /// Kaldırılan cihazın kaydını yalnızca kullanıcı siler; yeni girişte yeni bir cihaz olur.
+    func eraseRemoved() async throws {
+        try await core.run("logout")
+        blocked = []
+        isRemoved = false
     }
 
     func logout() async throws {
@@ -76,6 +105,7 @@ final class Session: ObservableObject {
         try await core.run("logout")
         me = nil
         blocked = []
+        ownDeviceWaiting = false
     }
 
     func approved(_ user: String) {
@@ -97,8 +127,11 @@ final class Session: ObservableObject {
             GroupCalls.shared.online()
         case .upgradeRequired: isOutdated = true
         case .offline(let message): offline = message
-        case .signedOut:
+        case .devices: Task { await checkOwnDevices() }
+        case .signedOut, .deviceRemoved:
+            if case .deviceRemoved = update { isRemoved = true }
             me = nil
+            ownDeviceWaiting = false
             RoomHost.shared.signOut()
             Push.shared.forget()
             Avatars.shared.forget()
