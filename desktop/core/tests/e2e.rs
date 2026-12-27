@@ -699,7 +699,8 @@ fn hesap_silinir_grup_surer() {
         assert!(bodies(c, &group).contains(&"gidiyorum".to_owned()));
     }
 
-    let refused = veda.delete_account("yanlis-parola").unwrap_err();
+    let wrong = env("MIMIR_TEST_PASSWORD").to_uppercase() + "x";
+    let refused = veda.delete_account(&wrong).unwrap_err();
     assert!(refused.to_string().contains("parola"), "{refused}");
     assert!(veda.me().is_some(), "yanlış parola oturumu kapattı");
 
