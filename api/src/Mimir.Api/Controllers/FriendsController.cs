@@ -8,6 +8,7 @@ using Mimir.Api.Contracts;
 using Mimir.Api.Data;
 using Mimir.Api.Domain;
 using Mimir.Api.Hubs;
+using Mimir.Api.Services.Calls;
 using Mimir.Api.Services.Presence;
 
 namespace Mimir.Api.Controllers;
@@ -23,8 +24,10 @@ public class FriendsController : ControllerBase
     private readonly MimirDbContext _db;
     private readonly PresenceTracker _presence;
     private readonly IHubContext<DmHub> _hub;
-    public FriendsController(MimirDbContext db, PresenceTracker presence, IHubContext<DmHub> hub)
+    private readonly GroupCallService _calls;
+    public FriendsController(MimirDbContext db, PresenceTracker presence, IHubContext<DmHub> hub, GroupCallService calls)
     {
+        _calls = calls;
         _hub = hub;
         _db = db;
         _presence = presence;
@@ -224,6 +227,7 @@ public class FriendsController : ControllerBase
         _db.Friendships.Remove(f);
         await _db.SaveChangesAsync(ct);
 
+        _calls.EndBetween(me, userId);
         // Arkadaş olmayanın kapatma isteği taşınmaz; süren arama bu yüzden buradan kapanır.
         // İstemci yalnızca bu kişiyle konuşuyorsa kapatır.
         _ = _hub.Clients.Group($"user-{userId}").SendAsync("CallEnded", new CallSimpleEvent(me));

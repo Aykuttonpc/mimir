@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using System.Text.Json.Nodes;
+using Mimir.Api.Services.Calls;
 using Mimir.Api.Services.Presence;
 
 namespace Mimir.Api.Tests;
@@ -381,6 +382,97 @@ public sealed class CallTests(TestServer server)
         Check((await room[1].SendAsync(HttpMethod.Delete, $"api/friends/{a}")).Ok, "arkadaşlık bitirilemedi");
         await room[1].InvokeAsync("EndCall", a);
         Check(await room[0].WaitAsync("CallEnded", 1, e => (Guid)e["fromUserId"]! == room[1].Id) is not null, "karşı taraf aramanın bittiğini öğrenmedi");
+    }
+
+    // ───── Arkadaşı arama ─────
+
+    private static List<string> Reasons(Caller p) => p.Events("CallSettled").ConvertAll(e => (string)e.Body["reason"]!);
+
+    public async Task Birebir_arama_calar_ve_acilir()
+    {
+        using var pair = await server.RoomAsync(2, direct: true);
+        var before = server.Push.Calls;
+        Check((await pair[0].JoinAsync()).Ok, "arkadaş aranamadı");
+        await Task.Delay(200);
+        var ring = pair[1].Events("CallRinging");
+        Check(ring.Count == 1 && (string?)ring[0].Body["callerUsername"] == pair[0].Name, "arananın cihazı çalmadı");
+        Check(server.Push.Calls == before + 1, "uyuyan telefon uyandırılmadı");
+        Check((await pair[1].RingingAsync()).Count == 1, "uyanan telefon arayanı göremiyor");
+        Check((await pair[0].RingingAsync()).Count == 0, "arayanın kendisi çalıyor");
+        await pair[0].JoinAsync();
+        await Task.Delay(100);
+        Check(pair[1].Events("CallRinging").Count == 1, "aynı oturum ikinci kez çaldırdı");
+
+        Check((await pair[1].JoinAsync()).Body!["participants"]!.AsArray().Count == 2, "açınca iki kişi olmadı");
+        await Task.Delay(100);
+        Check(Reasons(pair[1]).SequenceEqual(["answered"]) && Reasons(pair[0]).Count == 0, "öteki cihazların susması bildirilmedi");
+        Check((await pair[1].RingingAsync()).Count == 0, "açılan arama hâlâ çalıyor");
+        Check((await pair[0].SignalAsync(pair[1].Session, Payload(500))).Ok, "birebir aramada sinyal taşınmadı");
+    }
+
+    /// <summary> Biri kapatınca öteki tek başına kalmaz; haberi kaçıran istemci de arkadaşını yeniden çaldırmaz. </summary>
+    public async Task Birebir_arama_iki_tarafta_da_biter()
+    {
+        using var pair = await server.RoomAsync(2, direct: true);
+        foreach (var (reason, act) in new (string, Func<Task>)[]
+                 {
+                     ("declined", () => pair[1].DeclineAsync()),
+                     ("cancelled", () => pair[0].LeaveAsync()),
+                     ("ended", async () => { await pair[1].JoinAsync(); await pair[1].LeaveAsync(); }),
+                 })
+        {
+            pair[0].Session = Guid.NewGuid();
+            pair[1].Session = Guid.NewGuid();
+            await pair[0].JoinAsync();
+            await act();
+            await Task.Delay(150);
+            Check(Reasons(pair[0]).LastOrDefault() == reason && Reasons(pair[1]).LastOrDefault() == reason, $"{reason} iki tarafa da gitmedi");
+            Check((await pair[0].StateAsync()).People.Count == 0, $"{reason} sonrası aramada kalan var");
+            pair.People.ForEach(p => p.Forget());
+            var beat = await pair[0].BeatAsync();
+            Check(beat.Status == HttpStatusCode.NotFound && (string?)beat.Body?["error"] == "ended", $"{reason} sonrası oturumun bittiği söylenmedi");
+            Check(!(await pair[0].JoinAsync()).Ok, $"{reason} sonrası eski oturum yeniden girdi");
+            await Task.Delay(100);
+            Check(pair[1].Events("CallRinging").Count == 0, $"{reason} sonrası yeniden çaldı");
+        }
+    }
+
+    public async Task Reddetme_yalniz_aranana_aciktir()
+    {
+        using var pair = await server.RoomAsync(2, direct: true);
+        await pair[0].JoinAsync();
+        await pair[0].DeclineAsync();
+        Check((await pair[0].StateAsync()).People.Count == 1, "arayan kendi aramasını reddetti");
+        await pair[1].JoinAsync();
+        await pair[1].DeclineAsync();
+        Check((await pair[0].StateAsync()).People.Count == 2, "açılmış arama reddedildi");
+    }
+
+    public async Task Arkadas_olmayan_aranamaz()
+    {
+        using var pair = await server.RoomAsync(2, direct: true);
+        await pair[0].JoinAsync();
+        await pair[1].JoinAsync();
+        Check((await pair[1].UnfriendAsync(pair[0].Id)).Ok, "arkadaşlık bitirilemedi");
+        Check(server.Service<GroupCallService>().Participants(pair.Id).Count == 0, "arkadaşlık bitince arama sürdü");
+        pair[0].Session = Guid.NewGuid();
+        pair[1].Forget();
+        Check((await pair[0].JoinAsync()).Status == HttpStatusCode.NotFound, "arkadaş olmayan arandı");
+        Check((await pair[0].StateAsync()).Status == HttpStatusCode.NotFound, "arkadaş olmayana arama gösterildi");
+        await Task.Delay(100);
+        Check(pair[1].Events("CallRinging").Count == 0, "arkadaş olmayanın araması çaldı");
+    }
+
+    public async Task Birebir_calma_yeniden_baslamayi_atlatir()
+    {
+        using var pair = await server.RoomAsync(2, direct: true);
+        await pair[0].JoinAsync();
+        await server.StopAsync();
+        await server.StartAsync();
+        Check((await pair[1].RingingAsync()).Count == 1, "yeniden başlayınca çalan arama kayboldu");
+        await pair[1].JoinAsync();
+        await pair[1].LeaveAsync();
+        Check((await pair[0].BeatAsync()).Status == HttpStatusCode.NotFound, "yeniden başlayınca birebir olduğu unutuldu");
     }
 
     // ───── Sınırlar ─────

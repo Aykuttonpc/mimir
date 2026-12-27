@@ -105,6 +105,10 @@ public record RoomNoticeDto(Guid ConversationId, string Kind, string Title, stri
 
 public record GroupCallParticipantDto(Guid UserId, string Username, Guid SessionId, bool Muted, bool Camera, bool Screen);
 public record GroupCallStateDto(Guid ConversationId, List<GroupCallParticipantDto> Participants);
+/// <summary> Arkadaşın arıyor. Arayan vazgeçince, yanıt gelince ya da süre dolunca `CallSettled` gelir. </summary>
+public record CallRingingEvent(Guid ConversationId, Guid CallerId, string CallerUsername, long AtMs);
+/// <summary> Reason: answered (öteki cihaz açtı), declined, missed, cancelled, ended. </summary>
+public record CallSettledEvent(Guid ConversationId, string Reason);
 public record GroupCallBeatRequest(bool Muted, bool Camera = false, bool Screen = false);
 public record GroupCallSignalRequest(Guid ToSessionId, [Required] string Payload);
 public record GroupCallSignalEvent(Guid ConversationId, Guid FromUserId, Guid FromSessionId, Guid ToSessionId, string Payload);

@@ -10,10 +10,12 @@ using Mimir.Api.Domain;
 using Mimir.Api.Services.Calls;
 using Mimir.Api.Services.Conversations;
 using Mimir.Api.Services.Pomodoro;
+using Mimir.Api.Services.Push;
+using Mimir.Api.Services.Security;
 
 namespace Mimir.Api.Controllers;
 
-/// <summary> Grup araması. Oturum kimliğini istemci üretir; ses ve görüntü sunucudan geçmez. </summary>
+/// <summary> Grup araması ve iki arkadaşın birebir araması. Oturum kimliğini istemci üretir; ses ve görüntü sunucudan geçmez. </summary>
 [ApiController]
 [Route("api/groups/{id:guid}/call")]
 [Authorize]
@@ -21,6 +23,7 @@ public class GroupCallController(
     MimirDbContext db,
     IServiceScopeFactory scopes,
     GroupCallService calls,
+    IFriendshipChecker friends,
     ILogger<GroupCallController> logger) : ControllerBase
 {
     private static readonly TimeSpan NoticeGap = TimeSpan.FromMinutes(10);
@@ -30,23 +33,32 @@ public class GroupCallController(
 
     [HttpGet]
     public async Task<IActionResult> State(Guid id, CancellationToken ct) =>
-        await MemberName(id, ct) is not null ? Ok(new GroupCallStateDto(id, calls.Participants(id))) : NotFound();
+        await SeatAsync(id, ct) is not null ? Ok(new GroupCallStateDto(id, calls.Participants(id))) : NotFound();
 
     [HttpPost("{session:guid}")]
     [EnableRateLimiting("call-beat")]
     public async Task<IActionResult> Join(Guid id, Guid session, CancellationToken ct)
     {
-        if (await MemberName(id, ct) is not { } name) return NotFound();
-        var (state, opened) = calls.Join(id, Me, name, session);
+        if (await SeatAsync(id, ct) is not { } seat) return NotFound();
+        var (state, opened) = calls.Join(id, Me, seat.Name, session, seat.Friend);
+        if (state is null && calls.HasEnded(session)) return NotFound(new { error = "ended" });
         if (state is null) return Conflict(new { error = "call_full", max = GroupCallService.MaxParticipants });
         // Üyelik sorulurken gruptan çıkarılan, çıkarma işleminden sonra girmiş olabilir.
-        if (await MemberName(id, ct) is null)
+        if (await SeatAsync(id, ct) is null)
         {
             calls.RemoveUser(id, Me);
             return NotFound();
         }
-        if (opened) TellOthers(id, Me, name);
+        if (opened && seat.Friend is { } friend) Later(s => s.GetRequiredService<IPushDispatcher>().SendIncomingCallSignalAsync(friend));
+        else if (opened) TellOthers(id, Me, seat.Name);
         return Ok(state);
+    }
+
+    [HttpPost("decline")]
+    public IActionResult Decline(Guid id)
+    {
+        calls.Decline(id, Me);
+        return NoContent();
     }
 
     [HttpPut("{session:guid}")]
@@ -55,6 +67,7 @@ public class GroupCallController(
     {
         var me = Me;
         var (state, refused, note) = calls.Beat(id, me, session, req);
+        if (state is null && calls.HasEnded(session)) return NotFound(new { error = "ended" });
         if (state is null) return refused is null ? NotFound() : NotFound(new { error = refused });
         if (note) Later(s => s.GetRequiredService<PomodoroService>().SeenAsync(id, me));
         return refused switch
@@ -112,15 +125,25 @@ public class GroupCallController(
         }
     });
 
-    /// <summary> Grubun etkin üyesi değilse null. </summary>
-    private Task<string?> MemberName(Guid id, CancellationToken ct)
+    private sealed record Seat(string Name, Guid? Friend);
+
+    /// <summary> Grubun etkin üyesi değilse ya da karşısındaki artık arkadaşı değilse null. Friend yalnızca birebir sohbette dolar. </summary>
+    private async Task<Seat?> SeatAsync(Guid id, CancellationToken ct)
     {
         var me = Me;
-        return (from m in db.ConversationMembers
-                where m.ConversationId == id && m.UserId == me && m.LeftAt == null
-                join c in db.Conversations on m.ConversationId equals c.Id
-                where c.Type == ConversationType.Group
-                join u in db.Users on m.UserId equals u.Id
-                select u.Username).AsNoTracking().FirstOrDefaultAsync(ct);
+        var row = await (from m in db.ConversationMembers
+                         where m.ConversationId == id && m.UserId == me && m.LeftAt == null
+                         join c in db.Conversations on m.ConversationId equals c.Id
+                         join u in db.Users on m.UserId equals u.Id
+                         select new
+                         {
+                             u.Username,
+                             c.Type,
+                             Friend = db.ConversationMembers.Where(o => o.ConversationId == id && o.UserId != me)
+                                 .Select(o => (Guid?)o.UserId).FirstOrDefault(),
+                         }).AsNoTracking().FirstOrDefaultAsync(ct);
+        if (row is null) return null;
+        if (row.Type == ConversationType.Group) return new Seat(row.Username, null);
+        return row.Friend is { } friend && await friends.AreAcceptedAsync(me, friend, ct) ? new Seat(row.Username, friend) : null;
     }
 }

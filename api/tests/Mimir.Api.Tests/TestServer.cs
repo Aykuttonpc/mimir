@@ -153,7 +153,7 @@ public sealed class TestServer : IObserver<DiagnosticListener>, IObserver<KeyVal
     }
 
     /// <summary> Hepsi birbiriyle arkadaş olan, aynı gruptaki yeni kullanıcılar; ilki grubun sahibi. </summary>
-    public async Task<Room> RoomAsync(int people, int calling = -1)
+    public async Task<Room> RoomAsync(int people, int calling = -1, bool direct = false)
     {
         var users = Enumerable.Range(0, people).Select(_ => new User
         {
@@ -163,7 +163,7 @@ public sealed class TestServer : IObserver<DiagnosticListener>, IObserver<KeyVal
             Status = UserStatus.Active,
             FriendKey = Guid.NewGuid().ToString("N")[..12],
         }).ToList();
-        var group = new Conversation { Type = ConversationType.Group, Name = "Sınama", CreatedById = users[0].Id };
+        var group = new Conversation { Type = direct ? ConversationType.Dm : ConversationType.Group, Name = direct ? null : "Sınama", CreatedById = users[0].Id };
         await WithDbAsync(async db =>
         {
             db.Users.AddRange(users);
