@@ -45,6 +45,7 @@ pub fn dispatch(client: &Client, command: &str, args: &Value) -> Result<Value> {
         "retry" => out(client.retry(&text("id")?)?),
         "edit" => out(client.edit(&text("id")?, &text("text")?)?),
         "delete" => out(client.delete(&text("id")?)?),
+        "online" => out(client.online()),
         "friends" => out(client.friends()?),
         "friendRequests" => out(client.friend_requests()?),
         "acceptFriend" => out(client.accept_friend(&text("id")?)?),

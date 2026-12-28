@@ -113,6 +113,29 @@ jobs:
             import -window root ekran.png
             test -s ~/.local/share/com.aykutcincik.mimir/mimir.db
             kill $app'
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        if: runner.os == 'Linux'
+        with:
+          dotnet-version: 9.0.x
+      # Kullanıcının indireceği paket şifreli sunucuya bağlanamıyor ya da arayamıyorsa yayın çıkmaz.
+      - name: Two users call each other with the packaged app
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y webkit2gtk-driver postgresql-client
+          docker run -d -p 127.0.0.1:5433:5432 -e POSTGRES_USER=mimir_dev -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16-alpine
+          docker run -d -p 127.0.0.1:6380:6379 redis:7-alpine
+          timeout 60 bash -c 'until psql -h 127.0.0.1 -p 5433 -U mimir_dev -c "select 1" >/dev/null 2>&1; do sleep 1; done'
+          chmod +x desktop/target/release/bundle/appimage/*.AppImage
+          (cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE"/desktop/target/release/bundle/appimage/*.AppImage --appimage-extract >/dev/null)
+          desktop/e2e.sh --paket "$RUNNER_TEMP/squashfs-root/AppRun" "$RUNNER_TEMP/deneme"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure() && runner.os == 'Linux'
+        with:
+          name: paket-denemesi
+          path: |
+            ${{ runner.temp }}/deneme/*.log
+            ${{ runner.temp }}/deneme/*.png
+          retention-days: 7
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: mimir-${{ runner.os }}

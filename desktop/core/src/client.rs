@@ -1,6 +1,7 @@
 //! İstemcinin davranışı: giriş, cihaz kaydı, eşitleme, gönderme ve güven kararları.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -330,6 +331,8 @@ pub struct Client {
     pub(crate) call: Mutex<Option<(CallCore, Instant)>>,
     /// Sunucuya gidecek "yazıyor" haberleri; her sohbetin yalnızca son hâli.
     typing: Mutex<HashMap<String, bool>>,
+    /// Sunucunun haber kanalı şu an açık mı.
+    pub(crate) online: AtomicBool,
 }
 
 impl Client {
@@ -346,6 +349,7 @@ impl Client {
             call_session: Mutex::default(),
             call: Mutex::default(),
             typing: Mutex::default(),
+            online: AtomicBool::new(false),
         };
         if let Some(me) = client.store.get::<Me>(ME)? {
             // Kayıt yenilenmeden yazılan ilk grup mesajı da hangi cihazdan geldiğini söylesin.
@@ -365,6 +369,10 @@ impl Client {
 
     pub fn access_token(&self) -> Result<String> {
         self.api.access_token(None)
+    }
+
+    pub fn online(&self) -> bool {
+        self.online.load(Ordering::Relaxed)
     }
 
     /// Yerel kayıt durabilir ama sunucu oturumu kapatmış olabilir.

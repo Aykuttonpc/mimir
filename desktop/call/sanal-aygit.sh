@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Gerçek aygıt yolunu boş bir ses sunucusu ve sanal ekranda sınar. Yalnızca CI içindir:
 # masaüstünde çalışsaydı kullanıcının ses sunucusuna ve ekranına dokunurdu.
+# Komut verilirse aynı aygıtlarla o çalışır.
 set -euo pipefail
 [ "${CI:-}" = true ] || { echo "yalnızca CI'da çalışır" >&2; exit 1; }
 cd "$(dirname "$0")/.."
@@ -23,6 +24,8 @@ for _ in range(600):
     sys.stdout.buffer.write(second)
 P
 tone=$!
+
+[[ $# = 0 ]] || { xvfb-run -a -s "-screen 0 1600x1000x24" "$@"; exit; }
 
 MIMIR_SANAL_AYGIT=1 xvfb-run -a -s "-screen 0 1280x720x24" \
   cargo test --locked -p mimir-call --test local -- --ignored --nocapture

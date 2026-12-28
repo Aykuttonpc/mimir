@@ -1,5 +1,6 @@
 //! Bağlantıyı açık tutan döngü: kaydolur, kuyruğu çeker, sunucunun haberini dinler.
 
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -62,7 +63,7 @@ pub fn run(client: &Client, stop: &AtomicBool, on_update: impl Fn(Update)) {
 fn photos(client: &Client, stop: &AtomicBool) {
     let mut wait = 1;
     while !stop.load(Ordering::Relaxed) {
-        wait = if client.fetch_photos().is_ok() { 1 } else { (wait * 2).min(MAX_WAIT) };
+        wait = if matches!(guarded(|| client.fetch_photos()), Some(Ok(_))) { 1 } else { (wait * 2).min(MAX_WAIT) };
         for _ in 0..wait {
             if stop.load(Ordering::Relaxed) {
                 return;
@@ -86,14 +87,16 @@ fn messages(client: &Client, stop: &AtomicBool, on_update: impl Fn(Update)) {
         }
         was_signed_in = true;
         let mut connected = false;
-        let result = session(client, stop, &on_update, &mut connected);
+        let result = guarded(|| session(client, stop, &on_update, &mut connected));
+        client.online.store(false, Ordering::Relaxed);
         if !client.signed_in() || stop.load(Ordering::Relaxed) {
             continue;
         }
         match result {
-            Ok(()) => {}
-            Err(Error::UpgradeRequired) => on_update(Update::UpgradeRequired),
-            Err(e) => on_update(Update::Offline { message: e.to_string() }),
+            Some(Ok(())) => {}
+            Some(Err(Error::UpgradeRequired)) => on_update(Update::UpgradeRequired),
+            Some(Err(e)) => on_update(Update::Offline { message: e.to_string() }),
+            None => on_update(Update::Offline { message: "Beklenmeyen bir hata oldu.".to_owned() }),
         }
         if connected {
             wait = 1;
@@ -125,6 +128,7 @@ fn session(client: &Client, stop: &AtomicBool, on_update: &impl Fn(Update), conn
                 *connected = true;
                 // Kopukken yazılanın haberi bayattır.
                 client.outgoing();
+                client.online.store(true, Ordering::Relaxed);
                 on_update(Update::Online);
                 // Kopukken başlayan arama çalsın, biten sussun.
                 if let Ok(calls) = client.ringing_calls() {
@@ -200,6 +204,11 @@ fn session(client: &Client, stop: &AtomicBool, on_update: &impl Fn(Update), conn
         }
     });
     failure.map_or(outcome, Err)
+}
+
+/// Çöken iş `None` verir; döngü ölürse pencere açık kalır ama mesaj ve arama gelmez.
+fn guarded<T>(work: impl FnOnce() -> T) -> Option<T> {
+    catch_unwind(AssertUnwindSafe(work)).ok()
 }
 
 fn text(value: &Value, field: &str) -> String {

@@ -873,3 +873,35 @@ fn son_gorulme_paylasilir_ya_da_gizlenir() {
     assert_eq!(seen().last_seen_at_ms, None);
     sema.set_privacy(Some(true), None).unwrap();
 }
+
+#[test]
+#[ignore = "çalışan bir sunucu ister"]
+fn coken_baglanti_yeniden_kurulur() {
+    use mimir_client::background::{run, Update};
+    let deniz = shared("deniz");
+    let stop = Arc::new(AtomicBool::new(false));
+    let (tx, rx) = std::sync::mpsc::channel();
+    let worker = {
+        let (deniz, stop) = (deniz.clone(), stop.clone());
+        std::thread::spawn(move || {
+            let crashed = AtomicBool::new(false);
+            run(&deniz, &stop, move |update| {
+                let first = update == Update::Online && !crashed.swap(true, Ordering::Relaxed);
+                tx.send(update).unwrap();
+                assert!(!first, "bilerek çökertildi");
+            });
+        })
+    };
+    let mut seen = Vec::new();
+    while seen.iter().filter(|u| **u == Update::Online).count() < 2 {
+        let update = rx.recv_timeout(Duration::from_secs(20)).expect("bağlantı yeniden kurulmadı");
+        if matches!(update, Update::Online | Update::Offline { .. }) {
+            seen.push(update);
+        }
+    }
+    assert!(matches!(seen[..], [Update::Online, Update::Offline { .. }, Update::Online]), "{seen:?}");
+    assert!(deniz.online());
+    stop.store(true, Ordering::Relaxed);
+    worker.join().unwrap();
+    assert!(!deniz.online());
+}

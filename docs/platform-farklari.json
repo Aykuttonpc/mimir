@@ -76,6 +76,17 @@
       ]
     },
     {
+      "ad": "Bağlantı durumunu sorma komutu",
+      "yok": [
+        "iphone"
+      ],
+      "tur": "istisna",
+      "neden": "iPhone bağlantı durumunu kendi oturumunda tutar ve listede yazar; çekirdeğe sormaz.",
+      "neler": [
+        "komut:online"
+      ]
+    },
+    {
       "ad": "Listeyi zorla yenileme",
       "yok": [
         "bilgisayar"
