@@ -2,6 +2,7 @@
 # Sunucuyu boş bir veritabanına karşı başlatır ve gerçek istemcilerle uçtan uca sınar.
 # Beklenen: localhost:5433'te parolasız mimir_dev Postgres'i, localhost:6380'de Redis.
 # Aynı anda ikinci bir kopya için: MIMIR_TEST_PORT, MIMIR_TEST_DB, MIMIR_TEST_REDIS_DB, MIMIR_PREVIEW_PORT.
+# --paket <AppRun> <çıktı> paketlenmiş uygulamayı iki kullanıcıyla dener, yalnızca CI içindir.
 # --serve pencereyi tarayıcıda açar, --call arama motorunu sınar (önce desktop/webrtc.sh).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -61,6 +62,15 @@ if [ "${1:-}" = "--serve" ]; then
   MIMIR_PREVIEW_USER=burak "$preview" $((preview_port + 1)) & burak=$!
   trap 'pkill -P $server 2>/dev/null || true; kill $server $ayse $burak 2>/dev/null || true; rm -rf "$Photos__Directory" "$log"' EXIT
   wait $server
+fi
+if [ "${1:-}" = "--paket" ]; then
+  out="$3"; mkdir -p "$out"
+  openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=deneme -keyout "$out/kok.key" -out "$out/kok.pem" 2>/dev/null
+  openssl req -newkey rsa:2048 -nodes -subj /CN=localhost -keyout "$out/sunucu.key" 2>/dev/null |
+    openssl x509 -req -days 2 -CA "$out/kok.pem" -CAkey "$out/kok.key" -CAcreateserial -out "$out/sunucu.pem" \
+      -extfile <(printf 'subjectAltName=DNS:localhost\nbasicConstraints=CA:FALSE\n') 2>/dev/null
+  desktop/call/sanal-aygit.sh node "$PWD/desktop/app/deneme.mjs" "$2" "$out" || { grep -E "ERR|Exception|FTL" "$log" | tail -20; exit 1; }
+  exit
 fi
 tests="-p mimir-client"
 # Gerçek mikrofonu ve ekranı açan tests/local.rs bilerek dışarıda.

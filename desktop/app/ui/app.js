@@ -229,6 +229,8 @@ async function enter() {
   renderList();
   checkOwnDevices();
   loadPeople();
+  // Bağlantı hiç kurulmadıysa bunu bildiren bir olay da gelmez.
+  setTimeout(async () => { if (!await call('online')) offline(); }, 6000);
   // Pencere açılmadan gelen arama haberi kaçmış olabilir.
   call('ringingCalls').then((calls) => ring.update({ type: 'ringing', calls })).catch(() => {});
   await loadPhotos(false);
@@ -236,6 +238,11 @@ async function enter() {
 }
 
 // ───── Sol liste ─────
+
+function offline(why = '') {
+  $('net').textContent = 'Bağlantı yok, yeniden deneniyor…';
+  $('net').title = why;
+}
 
 async function loadPeople() {
   try {
@@ -1081,7 +1088,7 @@ listen('update', async ({ payload }) => {
   room.update(payload);
   switch (payload.type) {
     case 'online': $('net').textContent = ''; loadPeople(); loadPhotos(); break;
-    case 'offline': typing.forget(); $('net').textContent = 'Bağlanılıyor…'; $('net').title = payload.message; break;
+    case 'offline': typing.forget(); offline(payload.message); break;
     case 'signedOut': location.reload(); break;
     case 'deviceRemoved': await voice.leave().catch(() => {}); location.reload(); break;
     case 'devices': checkOwnDevices(); break;

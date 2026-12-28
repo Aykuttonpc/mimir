@@ -7,6 +7,7 @@ use std::time::Duration;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use ureq::tls::{Certificate, RootCerts, TlsConfig};
 
 use crate::store::Store;
 use crate::{Error, Result};
@@ -49,6 +50,13 @@ pub struct Tokens {
     pub refresh_token: String,
 }
 
+/// Paketlenmiş uygulama yayından önce bu bilgisayardaki şifreli bir sunucuya karşı denenir.
+/// Başka hiçbir adres için ek sertifikaya güvenilmez.
+pub(crate) fn test_root(base: &str) -> Option<Vec<u8>> {
+    let local = base.starts_with("https://localhost:");
+    std::fs::read(local.then(|| std::env::var_os("MIMIR_TEST_ROOT")).flatten()?).ok()
+}
+
 pub struct Api {
     base: String,
     agent: ureq::Agent,
@@ -64,7 +72,13 @@ impl Api {
         if !base.starts_with("https://") && !local {
             return Err(Error::InsecureServer);
         }
+        let mut tls = TlsConfig::builder();
+        if let Some(root) = test_root(&base) {
+            let root = Certificate::from_pem(&root).map_err(|_| Error::Network)?;
+            tls = tls.root_certs(RootCerts::new_with_certs(&[root]));
+        }
         let agent = ureq::Agent::config_builder()
+            .tls_config(tls.build())
             .timeout_global(Some(Duration::from_secs(20)))
             .http_status_as_error(false)
             .max_redirects(0)
