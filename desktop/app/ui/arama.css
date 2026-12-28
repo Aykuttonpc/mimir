@@ -1,5 +1,7 @@
 /* Aramanın kendi parçaları; renk ve boşluk kuralları docs/gorsel-dil.md */
 .callcard { display: contents; }
+.callcard .pair { display: flex; flex-wrap: wrap; gap: 8px; }
+.callcard .pair > * { flex: 1 1 auto; min-width: max-content; }
 .callbuttons { justify-content: center; }
 .callbar.live { flex-direction: column; }
 /* Mikrofon, kamera ve ayrılma soldaki kartta hep görünür; çubuk yapışıp sayacı örtmesin. */
