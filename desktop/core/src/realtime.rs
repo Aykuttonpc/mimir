@@ -43,6 +43,8 @@ pub fn talk(
     // Anahtar adreste değil başlıkta: adresler ara sunucuların günlüğüne düşebilir.
     let bearer = format!("Bearer {token}").parse().map_err(|_| Error::Network)?;
     request.headers_mut().insert("Authorization", bearer);
+    // Derlemede birden çok altyapı varsa rustls kendisi seçemez ve çöker. Seçilmişse dokunulmaz.
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let (mut socket, _) = tungstenite::connect(request).map_err(|_| Error::Network)?;
     match socket.get_ref() {
         MaybeTlsStream::Plain(s) => set_timeout(s),
