@@ -63,7 +63,7 @@ if [ "${1:-}" = "--serve" ]; then
   trap 'pkill -P $server 2>/dev/null || true; kill $server $ayse $burak 2>/dev/null || true; rm -rf "$Photos__Directory" "$log"' EXIT
   wait $server
 fi
-if [ "${1:-}" = "--paket" ]; then
+if [[ "${1:-}" = "--paket" ]]; then
   out="$3"; mkdir -p "$out"
   openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=deneme -keyout "$out/kok.key" -out "$out/kok.pem" 2>/dev/null
   openssl req -newkey rsa:2048 -nodes -subj /CN=localhost -keyout "$out/sunucu.key" 2>/dev/null |

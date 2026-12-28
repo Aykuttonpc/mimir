@@ -42,7 +42,7 @@ class Window {
     const home = `${out}/${name}`;
     mkdirSync(`${home}/run`, { recursive: true, mode: 0o700 });
     Object.assign(this, { name, home, base: `http://127.0.0.1:${port}`, log: '' });
-    this.driver = spawn('dbus-run-session', ['--', 'bash', '-c',
+    this.driver = spawn('/usr/bin/dbus-run-session', ['--', 'bash', '-c',
       `echo | gnome-keyring-daemon --unlock --components=secrets >/dev/null && exec WebKitWebDriver --host=127.0.0.1 --port=${port}`], {
       detached: true,
       env: { ...process.env, HOME: home, XDG_DATA_HOME: `${home}/data`, XDG_CONFIG_HOME: `${home}/config`, XDG_CACHE_HOME: `${home}/cache`,
@@ -118,7 +118,7 @@ class Window {
 
 const ayse = new Window('ayse', 4501), burak = new Window('burak', 4502);
 const both = [ayse, burak];
-const each = (work) => Promise.all(both.map(work));
+const each = (work) => Promise.all(both.map((w) => work(w)));
 let failed = null;
 try {
   await listen();

@@ -25,7 +25,7 @@ for _ in range(600):
 P
 tone=$!
 
-[ $# = 0 ] || { xvfb-run -a -s "-screen 0 1600x1000x24" "$@"; exit; }
+[[ $# = 0 ]] || { xvfb-run -a -s "-screen 0 1600x1000x24" "$@"; exit; }
 
 MIMIR_SANAL_AYGIT=1 xvfb-run -a -s "-screen 0 1280x720x24" \
   cargo test --locked -p mimir-call --test local -- --ignored --nocapture
