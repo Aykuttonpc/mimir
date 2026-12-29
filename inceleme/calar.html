@@ -1,0 +1,9 @@
+<!doctype html><meta charset="utf-8"><meta name="referrer" content="strict-origin-when-cross-origin">
+<div id="p"></div><script>
+const v = new URLSearchParams(location.search).get('v');
+const say = (m) => parent.postMessage(m, '*');
+window.onYouTubeIframeAPIReady = () => { const p = new YT.Player('p', { host: 'https://www.youtube-nocookie.com', width: 400, height: 225, videoId: v, playerVars: { autoplay: 1, playsinline: 1 },
+  events: { onReady: () => { say('hazir'); p.playVideo(); }, onError: (e) => say('HATA ' + e.data), onStateChange: (e) => say('durum ' + e.data) } });
+  setInterval(() => p.getCurrentTime && say('sure ' + p.getCurrentTime().toFixed(1)), 5000); };
+const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api'; s.onerror = () => say('HATA api'); document.head.append(s);
+</script>
