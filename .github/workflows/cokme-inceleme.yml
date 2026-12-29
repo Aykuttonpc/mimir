@@ -20,14 +20,18 @@ jobs:
     name: ${{ matrix.ad }}
     steps:
       - uses: actions/checkout@v4
-      - name: Aynı WebKit sürümüyle zorla
+      - name: Önbelleğe dokunan iş parçacıklarını say
         env:
           SORU: ${{ matrix.soru }}
           ISLEMCI: ${{ matrix.islemci }}
         run: |
-          sudo apt-get update -q >/dev/null; sudo apt-get install -yq xvfb python3-gi gir1.2-webkit2-4.1 libgl1-mesa-dri >/dev/null
+          sudo apt-get update -q >/dev/null
+          sudo apt-get install -yq xvfb gdb python3-gi gir1.2-webkit2-4.1 libgl1-mesa-dri >/dev/null &
+          curl -fsSLo "$RUNNER_TEMP/w.ddeb" "https://launchpad.net/ubuntu/+archive/primary/+files/libwebkit2gtk-4.1-0-dbgsym_2.50.4-0ubuntu0.22.04.1_amd64.ddeb"
+          wait; dpkg-deb -x "$RUNNER_TEMP/w.ddeb" "$RUNNER_TEMP/x"
           python3 -m http.server 8000 >/dev/null 2>&1 &
-          sleep 1
           [ -z "$ISLEMCI" ] || export WEBKIT_SKIA_ENABLE_CPU_RENDERING=1
-          xvfb-run -a -s "-screen 0 1280x900x24" /usr/bin/python3 inceleme/dene.py "http://127.0.0.1:8000/inceleme/sayfa.html?$SORU" 240
-          sudo dmesg | grep -E "invalid opcode|segfault" | tail -5 || true
+          xvfb-run -a -s "-screen 0 1280x900x24" /usr/bin/python3 inceleme/dene.py "http://127.0.0.1:8000/inceleme/sayfa.html?$SORU" 170 &
+          sleep 12
+          sudo timeout 150 gdb -nx -batch -readnever -iex "set debug-file-directory $RUNNER_TEMP/x/usr/lib/debug" -p "$(pgrep -f WebKitWebProcess | head -1)" -x inceleme/say.py 2>&1 | grep -E "^SAYIM|^ORTAK|^---|^   |rror|not defined" | tail -120
+          true
