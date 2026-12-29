@@ -8,14 +8,19 @@ jobs:
   adresler:
     runs-on: ubuntu-22.04
     timeout-minutes: 30
-    env:
-      DEBUGINFOD_URLS: https://debuginfod.ubuntu.com
-      DEBUGINFOD_TIMEOUT: "900"
     steps:
       - name: Çökme adreslerini işlev adlarına çevir
         run: |
-          sudo apt-get update -q && sudo apt-get install -yq debuginfod elfutils binutils
-          f=$(debuginfod-find debuginfo 5453dc26598bc698bee8376a0266f979a653dac7)
+          sudo apt-get update -q && sudo apt-get install -yq ubuntu-dbgsym-keyring binutils
+          for d in jammy jammy-updates jammy-proposed; do echo "deb http://ddebs.ubuntu.com $d main restricted universe multiverse"; done | sudo tee /etc/apt/sources.list.d/ddebs.list
+          sudo apt-get update -q || true
+          apt-cache policy libwebkit2gtk-4.1-0 libwebkit2gtk-4.1-0-dbgsym
+          v=$(apt-cache policy libwebkit2gtk-4.1-0 | awk '/Candidate/{print $2}')
+          mkdir -p "$RUNNER_TEMP/p" && cd "$RUNNER_TEMP/p"
+          apt-get download "libwebkit2gtk-4.1-0-dbgsym=$v" || curl -fLO "https://launchpad.net/ubuntu/+archive/primary/+files/libwebkit2gtk-4.1-0-dbgsym_${v#*:}_amd64.ddeb"
+          dpkg-deb -x ./*deb x
+          f=x/usr/lib/debug/.build-id/54/53dc26598bc698bee8376a0266f979a653dac7.debug
+          [ -f "$f" ] || { find x -name '*.debug' | head; exit 1; }
           ls -la "$f"
           asil=$(readelf -SW "$f" | sed 's/\[ *//' | awk '$2==".text"{print $4}')
           kayma=$(( 0x00000000007056b0 - 0x$asil ))
