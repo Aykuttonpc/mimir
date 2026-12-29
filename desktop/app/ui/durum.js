@@ -92,7 +92,7 @@ function qrPicture(rows) {
   const canvas = el('canvas', { className: 'qr', width: side * scale, height: side * scale });
   canvas.setAttribute('role', 'img');
   canvas.setAttribute('aria-label', 'Arkadaşlık QR kodu');
-  const paint = canvas.getContext('2d');
+  const paint = canvas.getContext('2d', { willReadFrequently: true });
   paint.fillStyle = '#fff';
   paint.fillRect(0, 0, canvas.width, canvas.height);
   paint.fillStyle = '#000';

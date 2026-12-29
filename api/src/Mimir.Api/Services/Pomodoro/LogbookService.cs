@@ -26,7 +26,7 @@ public class LogbookService(MimirDbContext db)
         var seated = await db.PomodoroSeats.AsNoTracking().Where(s => s.ConversationId == id).ToListAsync(ct);
         stays.AddRange(seated.Where(s => s.JoinedAt < last).Select(s => new Stay(s.UserId, s.JoinedAt, PomodoroService.PresentUntil(s, now))));
         var focus = await db.PomodoroFocus.AsNoTracking().Where(f => f.ConversationId == id && f.EndedAt >= first && f.EndedAt < last)
-            .Select(f => new { f.UserId, f.EndedAt, f.Seconds, f.Completed }).ToListAsync(ct);
+            .Select(f => new { f.UserId, f.EndedAt, f.Seconds }).ToListAsync(ct);
         stays.AddRange(focus.Select(f => new Stay(f.UserId, f.EndedAt.AddSeconds(-f.Seconds), f.EndedAt)));
         var done = await db.PomodoroCards.AsNoTracking().Where(c => c.ConversationId == id && c.DoneAt >= first && c.DoneAt < last && c.AssigneeId != null)
             .OrderBy(c => c.DoneAt).Select(c => new { c.AssigneeId, c.DoneAt, c.Title }).ToListAsync(ct);
@@ -49,7 +49,7 @@ public class LogbookService(MimirDbContext db)
             var people = all.GroupBy(s => s.User).Select(g =>
             {
                 var own = focus.Where(f => f.UserId == g.Key && f.EndedAt > from && f.EndedAt <= to).ToList();
-                return new PomodoroLogPersonDto(g.Key, names.GetValueOrDefault(g.Key) ?? "?", Length(g), own.Sum(f => f.Seconds), own.Count(f => f.Completed),
+                return new PomodoroLogPersonDto(g.Key, names.GetValueOrDefault(g.Key) ?? "?", Length(g), own.Sum(f => f.Seconds),
                     done.Where(c => c.AssigneeId == g.Key && c.DoneAt >= from && c.DoneAt <= to).Select(c => c.Title).ToList());
             }).OrderByDescending(p => p.StaySeconds).ThenBy(p => p.Username).ToList();
             return (From: from, Page: new PomodoroLogSessionDto(Ms(from), Ms(to), seated.Any(s => s.JoinedAt >= from && s.JoinedAt <= to && PomodoroService.PresentUntil(s, now) == now), people));

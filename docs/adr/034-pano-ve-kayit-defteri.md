@@ -20,7 +20,7 @@ oturumlarda kimin ne kadar kaldığını göremiyordu.
 | Süzgeç | Herkes, yalnız ben ya da seçilen kişi; ayrıca etiket. Varsayılan herkes ve bütün etiketlerdir. |
 | Hedef sorusu | Odak başlayınca bir kez sorulur: panodan kart, yeni hedef ya da "Hedefim yok". Seçilen kart Yapılıyor'a geçer. |
 | Puan | Sahibinin üzerinde en az 10 dakika odaklandığı kart bitince 10 puan. Kart başına bir kez, günde en çok 5 kart. |
-| Bitirme tarihi | İsteğe bağlı. O gün Türkiye saatiyle 09.00'da, iş bitmediyse bir kez hatırlatılır. |
+| Son tarih | İsteğe bağlı. O gün Türkiye saatiyle 09.00'da, iş bitmediyse bir kez hatırlatılır. |
 | Kayıt defteri | Ay ay oturumlar; kim ne kadar kaldı, ne kadar odaklandı, hangi kartları bitirdi. |
 
 ## Kararlar

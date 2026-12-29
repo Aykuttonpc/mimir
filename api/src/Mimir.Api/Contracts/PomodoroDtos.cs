@@ -5,16 +5,12 @@ namespace Mimir.Api.Contracts;
 // Süreler "kalan saniye" olarak gider: telefonların saati birbirinden farklı olsa da sayaç aynı görünür.
 public record PomodoroStateDto(
     Guid ConversationId,
-    string Phase,                       // "Idle" | "Focus" | "ShortBreak" | "LongBreak"
-    int Round,
-    int RoundsPerSet,
-    int StopAfterRound,
+    string Phase,                       // "Idle" | "Focus" | "ShortBreak"
     int SecondsLeft,
     int PhaseSeconds,
     bool Paused,
     int FocusMinutes,
     int ShortBreakMinutes,
-    int LongBreakMinutes,
     bool CanManage,
     bool IsAdmin,
     bool Seated,
@@ -23,20 +19,23 @@ public record PomodoroStateDto(
     int GroupSeconds,
     int WeeklyGoalMinutes,
     PomodoroChampionDto? Champion,
-    PomodoroPlanDto? Plan,
     List<PomodoroFeedDto> Feed,
     List<PomodoroMemberDto> Members,
     PomodoroLevelsDto Levels,
     PomodoroLessonsDto Lessons,
-    bool AskGoal,                       // Tur başladı, bana hedefim sorulmalı
-    Guid? GoalCardId,                   // Bu turun hedefi ortak panodaysa
-    int DueCards                        // Üstümdeki, günü gelmiş ama bitmemiş kartlar
+    bool AskGoal,                       // Odak başladı, bana hedefim sorulmalı
+    Guid? GoalCardId,                   // Bu odağın hedefi ortak panodaysa
+    int DueCards,                       // Üstümdeki, günü gelmiş ama bitmemiş kartlar
+    PomodoroMusicDto? Music             // Odada çalan video; yoksa null
 );
 
 public record PomodoroSeatDto(Guid UserId, string Username, string? Goal, bool? GoalDone, bool InCall, int TodaySeconds);
-public record PomodoroRaceDto(Guid UserId, string Username, int Seconds, int Rounds, int StreakDays, bool Seated);
+public record PomodoroRaceDto(Guid UserId, string Username, int Seconds, int StreakDays, bool Seated);
 public record PomodoroChampionDto(string Username, int Seconds);
-public record PomodoroPlanDto(long AtMs, int Rounds, List<string> Joining, bool Mine);
+public record PomodoroSessionDto(Guid Id, long AtMs, long UntilMs, List<string> Joining, bool Mine);
+public record PomodoroCalendarDto(List<PomodoroSessionDto> Sessions);
+public record PomodoroMusicDto(string VideoId, long PositionMs, bool Paused, string By);
+public record PomodoroMusicRequest([Required, RegularExpression("^(play|pause|resume|stop)$")] string Action, [RegularExpression("^[A-Za-z0-9_-]{11}$")] string? VideoId = null, [Range(0, 360000)] int Seconds = 0);
 public record PomodoroFeedDto(long AtMs, string Text);
 public record PomodoroMemberDto(Guid UserId, string Username, bool IsAdmin, bool CanRunTimer);
 
@@ -122,14 +121,13 @@ public record PomodoroCardMoveRequest([Required] string State);
 public record PomodoroLogbookDto(string Month, bool Earlier, bool Later, List<PomodoroLogSessionDto> Sessions);
 public record PomodoroLogSessionDto(long StartMs, long EndMs, bool Live, List<PomodoroLogPersonDto> People);
 /// <summary> Done: o oturumda panodan bitirdiği kartlar. </summary>
-public record PomodoroLogPersonDto(Guid UserId, string Username, int StaySeconds, int FocusSeconds, int Rounds, List<string> Done);
+public record PomodoroLogPersonDto(Guid UserId, string Username, int StaySeconds, int FocusSeconds, List<string> Done);
 
 public record PomodoroSettingsRequest(
     [Range(1, 180)] int FocusMinutes,
     [Range(1, 60)] int ShortBreakMinutes,
-    [Range(1, 90)] int LongBreakMinutes,
-    [Range(2, 12)] int RoundsPerSet,
-    [Range(0, 100_000)] int WeeklyGoalMinutes
+    [Range(0, 100_000)] int WeeklyGoalMinutes,
+    bool RestartPhase = false           // Süren odak ya da mola yeni süreyle baştan sayılsın
 );
 /// <summary> Listeden seçilen hedefte metin sunucudaki satırdan alınır. </summary>
 public record PomodoroGoalRequest(
@@ -140,7 +138,7 @@ public record PomodoroGoalRequest(
     bool None = false                   // "Hedefim yok"
 );
 public record PomodoroGoalResultRequest(bool Done);
-public record PomodoroPlanRequest(long AtMs, [Range(1, 24)] int Rounds);
+public record PomodoroSessionRequest(long AtMs, long UntilMs);
 public record PomodoroVoteRequest(bool Joining);
 public record PomodoroManagerRequest(bool CanRunTimer);
 public record PomodoroCheerRequest([Required] string Emoji);

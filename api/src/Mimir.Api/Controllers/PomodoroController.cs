@@ -22,6 +22,7 @@ public class PomodoroController(
     IConversationService convs,
     PomodoroService rooms,
     BoardService board,
+    CalendarService calendar,
     LogbookService logbook,
     RoomPulse pulse,
     IHubContext<DmHub> hub) : ControllerBase
@@ -193,24 +194,43 @@ public class PomodoroController(
     public Task<IActionResult> Settings(Guid id, [FromBody] PomodoroSettingsRequest req, CancellationToken ct) =>
         AsManager(id, () => rooms.SettingsAsync(id, req, ct), ct);
 
-    [HttpPut("{id:guid}/plan")]
+    [HttpPut("{id:guid}/music")]
     [EnableRateLimiting("room-write")]
-    public async Task<IActionResult> Plan(Guid id, [FromBody] PomodoroPlanRequest req, CancellationToken ct)
+    public Task<IActionResult> Music(Guid id, [FromBody] PomodoroMusicRequest req, CancellationToken ct) =>
+        AsMember(id, () => rooms.MusicAsync(id, Me, req, ct), ct);
+
+    // ───── Takvim: üyeler görür ve katılır, sayacı yönetenler oturum koyar ─────
+
+    [HttpGet("{id:guid}/calendar")]
+    public async Task<IActionResult> Calendar(Guid id, CancellationToken ct) =>
+        await IsRoomMember(id, ct) ? Ok(await calendar.ReadAsync(id, Me, DateTime.UtcNow, ct)) : NotFound();
+
+    [HttpPost("{id:guid}/calendar")]
+    [EnableRateLimiting("room-write")]
+    public Task<IActionResult> AddSession(Guid id, [FromBody] PomodoroSessionRequest req, CancellationToken ct) =>
+        OnCalendar(id, true, () => rooms.AddSessionAsync(id, Me, req, ct), ct);
+
+    [HttpDelete("{id:guid}/calendar/{sessionId:guid}")]
+    [EnableRateLimiting("room-write")]
+    public Task<IActionResult> DeleteSession(Guid id, Guid sessionId, CancellationToken ct) =>
+        OnCalendar(id, true, () => rooms.CancelSessionAsync(id, Me, sessionId, ct), ct);
+
+    [HttpPut("{id:guid}/calendar/{sessionId:guid}/vote")]
+    [EnableRateLimiting("room-write")]
+    public Task<IActionResult> Vote(Guid id, Guid sessionId, [FromBody] PomodoroVoteRequest req, CancellationToken ct) =>
+        OnCalendar(id, false, () => rooms.OnSessionAsync(id, sessionId, (s, now) => calendar.VoteAsync(s, Me, req.Joining, now, ct), ct), ct);
+
+    private async Task<IActionResult> OnCalendar(Guid id, bool manage, Func<Task<string?>> change, CancellationToken ct)
     {
-        var now = DateTimeOffset.UtcNow;
-        if (req.AtMs < now.AddMinutes(-1).ToUnixTimeMilliseconds() || req.AtMs > now.AddDays(30).ToUnixTimeMilliseconds())
-            return BadRequest(new { error = "invalid_time" });
-        return await AsManager(id, () => rooms.PlanAsync(id, Me, req, ct), ct);
+        if (await convs.GetActiveMemberAsync(id, Me, ct) is not { } me || !await IsRoomMember(id, ct)) return NotFound();
+        if (manage && me.Role == ConversationMemberRole.Member && !me.CanRunTimer) return Forbid();
+        return await change() switch
+        {
+            null => Ok(await calendar.ReadAsync(id, Me, DateTime.UtcNow, ct)),
+            CalendarService.Gone => NotFound(new { error = CalendarService.Gone }),
+            var error => BadRequest(new { error }),
+        };
     }
-
-    [HttpDelete("{id:guid}/plan")]
-    [EnableRateLimiting("room-write")]
-    public Task<IActionResult> CancelPlan(Guid id, CancellationToken ct) => AsManager(id, () => rooms.PlanAsync(id, Me, null, ct), ct);
-
-    [HttpPut("{id:guid}/plan/vote")]
-    [EnableRateLimiting("room-write")]
-    public Task<IActionResult> Vote(Guid id, [FromBody] PomodoroVoteRequest req, CancellationToken ct) =>
-        AsMember(id, () => rooms.VoteAsync(id, Me, req.Joining, ct), ct);
 
     // Sayacı kimlerin yöneteceğini yalnızca grup yöneticisi seçer.
     [HttpPut("{id:guid}/managers/{userId:guid}")]

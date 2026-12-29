@@ -2,7 +2,9 @@ package com.aykutcincik.mimir.room
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
 import android.content.MutableContextWrapper
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -49,7 +51,7 @@ object RoomHost {
     private val FILES = mapOf(
         "room.html" to "text/html", "style.css" to "text/css", "room.css" to "text/css",
         "dom.js" to "text/javascript", "room.js" to "text/javascript", "levels.js" to "text/javascript",
-        "lessons.js" to "text/javascript", "board.js" to "text/javascript", "phone.js" to "text/javascript",
+        "board.js" to "text/javascript", "phone.js" to "text/javascript",
         "tur.js" to "text/javascript", "tur-sahne.js" to "text/javascript",
         "hikaye.css" to "text/css", "hikaye.js" to "text/javascript", "hikaye-metin.js" to "text/javascript",
         "hikaye-sahne.js" to "text/javascript", "hikaye-bolumler.js" to "text/javascript", "hikaye-heykel.js" to "text/javascript",
@@ -240,6 +242,7 @@ object RoomHost {
                 "bell" -> app?.let { Notifications.setRoomSilent(it, args.optBoolean("silent")) }
                 "closeStory" -> main.post { if (room == STORY) closeStory?.invoke() }
                 "openChat" -> main.post { openChat?.invoke() }
+                "youtube" -> youtube(args.optString("video"), args.optInt("seconds"))
                 "openCall" -> main.post { openCall?.invoke(args.optString("conversationId"), args.optString("title")) }
                 else -> scope.launch {
                     val answer = try {
@@ -254,6 +257,12 @@ object RoomHost {
                 }
             }
         }
+    }
+
+    private fun youtube(video: String, seconds: Int) {
+        if (!Regex("[A-Za-z0-9_-]{11}").matches(video)) return
+        val page = Uri.parse("https://www.youtube.com/watch?v=$video&t=${seconds}s")
+        main.post { runCatching { app?.startActivity(Intent(Intent.ACTION_VIEW, page).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
     }
 
     private class RoomError(message: String, val code: String? = null) : Exception(message)
@@ -272,6 +281,11 @@ object RoomHost {
                     "invalid_name" -> "Boş bırakılamaz."
                     "too_many_lessons" -> "En çok 20 ders ekleyebilirsin."
                     "card_gone" -> "Bu iş artık panoda yok ya da bitmiş."
+                    "session_gone" -> "Bu oturum artık takvimde yok."
+                    "session_over" -> "Bu oturumun zamanı geçti."
+                    "too_many_sessions" -> "Takvimde en çok 100 oturum bekleyebilir."
+                    "invalid_video" -> "Bu bir YouTube video bağlantısı değil."
+                    "no_music" -> "Odada çalan müzik yok."
                     "invalid_tags" -> "Bir işe en çok 5 etiket konur, her biri en çok 24 harf."
                     "card_taken" -> "Bu işi başka biri üstlenmiş."
                     "too_many_cards" -> "Pano dolu. Bitmeyen işlerden bazılarını silip yer aç."
@@ -325,9 +339,12 @@ object RoomHost {
             "moveCard" -> "PUT" to "/cards/${value?.getString("cardId")}/state"
             "deleteCard" -> "DELETE" to "/cards/${value?.getString("cardId")}"
             "start", "pause", "skip", "stop", "cheer" -> "POST" to "/$action"
-            "settings", "plan" -> "PUT" to "/$action"
-            "cancelPlan" -> "DELETE" to "/plan"
-            "vote" -> "PUT" to "/plan/vote"
+            "settings" -> "PUT" to "/settings"
+            "music" -> "PUT" to "/music"
+            "calendar" -> "GET" to "/calendar"
+            "addSession" -> "POST" to "/calendar"
+            "deleteSession" -> "DELETE" to "/calendar/${value?.getString("sessionId")}"
+            "voteSession" -> "PUT" to "/calendar/${value?.getString("sessionId")}/vote"
             "manager" -> "PUT" to "/managers/${value?.getString("userId")}"
             else -> throw RoomError("Bilinmeyen eylem: $action")
         }

@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use mimir_client::{background, commands, Client, Store};
 use serde_json::{json, Value};
 
+const PUBLIC: &str = "https://aykutonpc.com/mimir/";
 const CONFIG: &str = include_str!("../../app/tauri.conf.json");
 
 const BRIDGE: &str = r#"window.__TAURI__ = {
@@ -66,10 +67,13 @@ fn main() {
     run(|_, _| Arc::new(Nothing));
 }
 
+fn server_url() -> String {
+    std::env::var("MIMIR_TEST_URL").unwrap_or_else(|_| "http://127.0.0.1:5117/".into())
+}
+
 pub fn run(extra: impl FnOnce(&Arc<Client>, &Arc<Updates>) -> Arc<dyn Extra>) {
     let port = std::env::args().nth(1).unwrap_or_else(|| "5180".into());
-    let server =
-        std::env::var("MIMIR_TEST_URL").unwrap_or_else(|_| "http://127.0.0.1:5117/".into());
+    let server = server_url();
     let client =
         Arc::new(Client::new(&server, Arc::new(Store::in_memory([7; 32]).unwrap())).unwrap());
     if let (Ok(user), Ok(password)) = (
@@ -171,11 +175,12 @@ fn serve(
             let page = std::fs::read_to_string(format!("{ui}{name}")).ok()?;
             (
                 "text/html",
-                page.replace(
-                    "<script src=\"dom.js\">",
-                    "<script src=\"bridge.js\"></script><script src=\"dom.js\">",
-                )
-                .into_bytes(),
+                page.replace(PUBLIC, &server_url())
+                    .replace(
+                        "<script src=\"dom.js\">",
+                        "<script src=\"bridge.js\"></script><script src=\"dom.js\">",
+                    )
+                    .into_bytes(),
             )
         }
     };
@@ -185,7 +190,10 @@ fn serve(
         "text/html" if !path.starts_with("/room.html") => {
             format!(
                 "Content-Security-Policy: {}\r\n",
-                config["app"]["security"]["csp"].as_str()?
+                config["app"]["security"]["csp"].as_str()?.replace(
+                    PUBLIC.trim_end_matches("/mimir/"),
+                    server_url().trim_end_matches('/')
+                )
             )
         }
         _ => String::new(),

@@ -95,6 +95,16 @@ fn download() -> Result<(), String> {
     open::that_detached(RELEASES).map_err(|e| e.to_string())
 }
 
+/// Oynatıcı çalamazsa video tarayıcıda açılır; arayüz yalnızca video kimliğini verebilir.
+#[tauri::command]
+fn youtube(video: String, seconds: u32) -> Result<(), String> {
+    let known = |c: u8| c.is_ascii_alphanumeric() || c == b'_' || c == b'-';
+    if video.len() != 11 || !video.bytes().all(known) {
+        return Err("geçersiz video".into());
+    }
+    open::that_detached(format!("https://www.youtube.com/watch?v={video}&t={seconds}s")).map_err(|e| e.to_string())
+}
+
 /// Adresi arayüz vermez: çekirdek sunucudan alır ve iç ağ dışındakini eler.
 #[tauri::command]
 async fn monitor(core: State<'_, Core>) -> Result<(), Value> {
@@ -208,7 +218,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            call, voice, frame, fullscreen, reset, update, download, monitor, chime
+            call, voice, frame, fullscreen, reset, update, download, monitor, chime, youtube
         ])
         .build(tauri::generate_context!())
         .expect("pencere açılamadı")

@@ -1,15 +1,12 @@
 using Microsoft.EntityFrameworkCore;
 using Mimir.Api.Data;
 using Mimir.Api.Domain;
-using Mimir.Api.Services.Email;
 
 namespace Mimir.Api.Services.Pomodoro;
 
 /// <summary> Bitirme günü gelen kartları sahibine uygulamadan ve e-postayla bir kez hatırlatır (docs/adr/034). </summary>
-public class DueReminder(IServiceScopeFactory scopes, RoomPulse pulse, IEmailSender mail, ILogger<DueReminder> logger) : BackgroundService
+public class DueReminder(IServiceScopeFactory scopes, RoomPulse pulse, RoomMail mail, ILogger<DueReminder> logger) : BackgroundService
 {
-    private static readonly TimeSpan[] Retries = [TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(10)];
-
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
@@ -53,25 +50,7 @@ public class DueReminder(IServiceScopeFactory scopes, RoomPulse pulse, IEmailSen
             var lines = person.Select(c => $"- {c.Title} (son gün {c.DueOn:dd.MM.yyyy})");
             var body = $"Merhaba {person.Key.Username},\n\nPanodaki şu işlerin zamanı geldi ama henüz bitmedi:\n\n{string.Join("\n", lines)}\n\n" +
                 "Bitirdiysen Mimir'de kartı \"Bitti\" sütununa taşı. Yetişmeyecekse karta yeni bir tarih ver, o gün yeniden hatırlatalım.\n\n— Mimir";
-            return MailAsync(person.Key.Email, person.Count() == 1 ? "Mimir: bir işin zamanı geldi" : $"Mimir: {person.Count()} işin zamanı geldi", body, ct);
+            return mail.SendAsync(person.Key.Email, person.Count() == 1 ? "Mimir: bir işin zamanı geldi" : $"Mimir: {person.Count()} işin zamanı geldi", body, ct);
         }));
-    }
-
-    private async Task MailAsync(string to, string subject, string body, CancellationToken ct)
-    {
-        for (var attempt = 0; ; attempt++)
-        {
-            try
-            {
-                await mail.SendAsync(to, subject, body, ct);
-                return;
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                logger.LogWarning(ex, "Hatırlatma postası gönderilemedi, deneme {Attempt}", attempt + 1);
-                if (attempt == Retries.Length) return;
-            }
-            await Task.Delay(Retries[attempt], ct);
-        }
     }
 }

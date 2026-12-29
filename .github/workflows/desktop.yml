@@ -61,6 +61,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libdbus-1-dev librsvg2-dev patchelf file rpm
+          # AppImage müzik için ortam eklentilerini derleme makinesinden kopyalar.
+          sudo apt-get install -y gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-pulseaudio
       # Hazır libwebrtc'nin libc++'ı clang 21 ister, dağıtımdaki sürüm eski kalıyor.
       - name: Clang
         if: runner.os == 'Linux'

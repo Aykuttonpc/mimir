@@ -28,6 +28,7 @@ function show(view) {
 const host = {
   call,
   chime: (focus) => invoke('chime', { focus }),
+  youtube: (video, seconds) => void invoke('youtube', { video, seconds }),
   get me() { return state.me; },
   title: (id) => state.conversations.find((c) => c.id === id)?.title ?? '',
   tab: (tab) => selectTab(tab),
@@ -438,6 +439,7 @@ function followOpen() {
   }
   stopEditing();
   room.close();
+  room.music.watch(null);
   state.open = null;
   state.messages = [];
   $('open-chat').hidden = true;
@@ -449,18 +451,18 @@ function selectTab(tab) {
   const { id, title, pomodoro } = state.open;
   if (pomodoro) state.tab = tab;
   $('tabs').hidden = !pomodoro;
-  for (const name of ['room', 'chat', 'plan']) $(`tab-${name}`).setAttribute('aria-current', String(tab === name));
+  $('open-chat').classList.toggle('planning', tab === 'plan');
+  for (const name of ['room', 'chat', 'plan', 'calendar', 'race', 'level']) $(`tab-${name}`).setAttribute('aria-current', String(tab === name));
   $('room').hidden = tab === 'chat';
   $('talk').hidden = tab !== 'chat';
+  room.music.watch(pomodoro ? id : null);
   if (tab !== 'chat') {
     if (room.id !== id) void room.open(id, title);
     room.show(tab);
   } else { room.close(); $('messages').scrollTop = $('messages').scrollHeight; $('draft').focus(); }
   renderCall();
 }
-$('tab-room').addEventListener('click', () => selectTab('room'));
-$('tab-chat').addEventListener('click', () => selectTab('chat'));
-$('tab-plan').addEventListener('click', () => selectTab('plan'));
+for (const tab of $('tabs').children) tab.addEventListener('click', () => selectTab(tab.id.slice(4)));
 
 function renderCall() {
   const chat = state.open;
@@ -584,6 +586,13 @@ $('composer').addEventListener('submit', async (event) => {
   if (editing) {
     stopEditing();
     if (!(await attempt(() => call('edit', { id: editing, text })))) $('draft').value = text;
+    return;
+  }
+  // Müzik komutu herkesin gördüğü bir mesaj değildir; odaya gider.
+  if (state.open.pomodoro && RoomMusic.isCommand(text)) {
+    const error = await room.music.command(id, text);
+    if (state.open?.id === id) $('chat-error').textContent = error;
+    if (error && !$('draft').value) { $('draft').value = text; grow(); }
     return;
   }
   const sending = attempt(() => call('send', { conversationId: id, text }));

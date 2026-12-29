@@ -8,14 +8,10 @@ final class RoomAlarms {
     private struct State: Decodable {
         let conversationId: String
         let phase: String
-        let round: Int
-        let roundsPerSet: Int
-        let stopAfterRound: Int
         let secondsLeft: Double
         let paused: Bool
         let focusMinutes: Int
         let shortBreakMinutes: Int
-        let longBreakMinutes: Int
         let seated: Bool
     }
 
@@ -58,32 +54,25 @@ final class RoomAlarms {
     private static func requests(_ state: State) -> [UNNotificationRequest] {
         var requests: [UNNotificationRequest] = []
         var phase = state.phase
-        var round = state.round
         var at = max(1, state.secondsLeft)
         let started = Date()
         for id in ids {
             let content = UNMutableNotificationContent()
             content.sound = silent ? nil : .default
-            var minutes = 0
+            let minutes: Int
             if phase != "Focus" {
                 phase = "Focus"
-                round += 1
                 minutes = state.focusMinutes
                 content.title = "Odak başladı"
-                content.body = "\(round). tur: \(minutes) dakika odak."
-            } else if state.stopAfterRound > 0, round >= state.stopAfterRound {
-                content.title = "Oturum bitti"
-                content.body = "Planlanan turların hepsi bitti. Eline sağlık!"
+                content.body = "\(minutes) dakika odak."
             } else {
-                let long = round % max(1, state.roundsPerSet) == 0
-                phase = long ? "LongBreak" : "ShortBreak"
-                minutes = long ? state.longBreakMinutes : state.shortBreakMinutes
+                phase = "ShortBreak"
+                minutes = state.shortBreakMinutes
                 content.title = "Mola başladı"
-                content.body = "\(long ? "Uzun mola" : "Mola"): \(minutes) dakika. Hedefin bitti mi?"
+                content.body = "Mola: \(minutes) dakika. Hedefin bitti mi?"
             }
             let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, at - Date().timeIntervalSince(started)), repeats: false)
             requests.append(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
-            if minutes == 0 { break }
             at += Double(minutes * 60)
         }
         return requests

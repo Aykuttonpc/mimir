@@ -138,10 +138,12 @@ builder.Services.AddHostedService<Mimir.Api.Services.Calls.CallHandover>();
 builder.Services.AddSingleton<Mimir.Api.Services.Pomodoro.RoomPulse>();
 builder.Services.AddScoped<Mimir.Api.Services.Pomodoro.LessonService>();
 builder.Services.AddScoped<Mimir.Api.Services.Pomodoro.BoardService>();
+builder.Services.AddScoped<Mimir.Api.Services.Pomodoro.CalendarService>();
 builder.Services.AddScoped<Mimir.Api.Services.Pomodoro.LogbookService>();
 builder.Services.AddScoped<Mimir.Api.Services.Pomodoro.LevelService>();
 builder.Services.AddScoped<Mimir.Api.Services.Pomodoro.PomodoroService>();
 builder.Services.AddHostedService<Mimir.Api.Services.Pomodoro.RoomClock>();
+builder.Services.AddSingleton<Mimir.Api.Services.Pomodoro.RoomMail>();
 builder.Services.AddHostedService<Mimir.Api.Services.Pomodoro.DueReminder>();
 builder.Services.AddHostedService<Mimir.Api.Services.Conversations.MessagePurgeService>();
 builder.Services.AddSingleton<Mimir.Api.Services.Photos.PhotoStore>();
@@ -327,6 +329,12 @@ app.UseRateLimiter();
 
 app.MapControllers();
 app.MapHub<DmHub>("/hubs/dm").RequireAuthorization();
+
+// İzleme panosunun akılda kalan adresi. Asıl adres VPN dışına söylenmez.
+app.MapGet("/grafana", (HttpContext http, AdminNetwork network, IConfiguration config) =>
+    config["Admin:MonitorUrl"] is { Length: > 0 } url && network.Allows(http.Connection.RemoteIpAddress)
+        ? Results.Redirect(url)
+        : Results.Text("Bu sayfa yalnızca VPN açıkken çalışır.", statusCode: StatusCodes.Status403Forbidden));
 
 // /health           → fast liveness (sadece process up?)
 // /health/ready     → DB + Redis bağlanabilir mi (k8s/orchestration için)

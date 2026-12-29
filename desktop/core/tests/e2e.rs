@@ -304,7 +304,7 @@ fn pomodoro_odasi() {
 
     act(&burak, "join", Value::Null).unwrap();
     let s = act(&burak, "start", Value::Null).unwrap();
-    assert_eq!((s["phase"].as_str(), s["round"].as_u64()), (Some("Focus"), Some(1)));
+    assert_eq!(s["phase"], "Focus");
     act(&burak, "goal", json!({ "goal": "Deneme çöz" })).unwrap();
     std::thread::sleep(Duration::from_millis(2100));
     let s = act(&ayse, "join", Value::Null).unwrap();
@@ -333,18 +333,20 @@ fn pomodoro_odasi() {
     assert_eq!(state(&ayse)["secondsLeft"].as_i64(), Some(left));
     assert_eq!(act(&burak, "start", Value::Null).unwrap()["paused"], false);
 
-    // Mola, sonra yeni tur; hedef yeni turda temizlenir
+    // Mola, sonra yeni odak; hedef yeni odakta temizlenir
     let s = act(&burak, "skip", Value::Null).unwrap();
     assert_eq!(s["phase"], "ShortBreak");
     let s = act(&burak, "goalResult", json!({ "done": true })).unwrap();
     assert!(s["seats"].as_array().unwrap().iter().any(|v| v["goalDone"] == true));
     let s = act(&burak, "skip", Value::Null).unwrap();
-    assert_eq!((s["phase"].as_str(), s["round"].as_u64()), (Some("Focus"), Some(2)));
+    assert_eq!(s["phase"], "Focus");
     assert!(s["seats"].as_array().unwrap().iter().all(|v| v["goal"].is_null()));
 
-    act(&burak, "settings", json!({ "focusMinutes": 50, "shortBreakMinutes": 10, "longBreakMinutes": 20, "roundsPerSet": 2, "weeklyGoalMinutes": 600 })).unwrap();
-    assert!(act(&burak, "settings", json!({ "focusMinutes": 0, "shortBreakMinutes": 10, "longBreakMinutes": 20, "roundsPerSet": 2, "weeklyGoalMinutes": 0 })).is_err());
-    assert_eq!(act(&burak, "skip", Value::Null).unwrap()["phase"], "LongBreak");
+    act(&burak, "settings", json!({ "focusMinutes": 50, "shortBreakMinutes": 10, "weeklyGoalMinutes": 600 })).unwrap();
+    assert!(act(&burak, "settings", json!({ "focusMinutes": 0, "shortBreakMinutes": 10, "weeklyGoalMinutes": 0 })).is_err());
+    let s = act(&burak, "settings", json!({ "focusMinutes": 40, "shortBreakMinutes": 10, "weeklyGoalMinutes": 600, "restartPhase": true })).unwrap();
+    assert!((2390..=2400).contains(&s["secondsLeft"].as_i64().unwrap()));
+    assert_eq!(act(&burak, "skip", Value::Null).unwrap()["phase"], "ShortBreak");
 
     // Son kişi çıkınca sayaç durur, kazanılan süre kalır
     act(&ayse, "leave", Value::Null).unwrap();
@@ -352,17 +354,16 @@ fn pomodoro_odasi() {
     assert_eq!((s["phase"].as_str(), s["seated"].as_bool()), (Some("Idle"), Some(false)));
     assert!(s["groupSeconds"].as_i64().unwrap() >= 2);
 
-    // Plan saati gelince, odada biri varsa kendiliğinden başlar
+    // Takvim hatırlatır ama sayaca dokunmaz
     let soon = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64 + 2500;
-    act(&ayse, "plan", json!({ "atMs": soon, "rounds": 1 })).unwrap();
-    let s = act(&burak, "vote", json!({ "joining": true })).unwrap();
-    assert_eq!(s["plan"]["joining"].as_array().unwrap().len(), 2);
+    let calendar = act(&ayse, "addSession", json!({ "atMs": soon, "untilMs": soon + 7_200_000 })).unwrap();
+    let session = calendar["sessions"][0]["id"].clone();
+    let calendar = act(&burak, "voteSession", json!({ "sessionId": session, "joining": true })).unwrap();
+    assert_eq!(calendar["sessions"][0]["joining"].as_array().unwrap().len(), 2);
     act(&burak, "join", Value::Null).unwrap();
     std::thread::sleep(Duration::from_secs(5));
-    let s = state(&burak);
-    assert_eq!((s["phase"].as_str(), s["stopAfterRound"].as_u64()), (Some("Focus"), Some(1)));
-    assert!(s["plan"].is_null());
-    assert_eq!(act(&burak, "skip", Value::Null).unwrap()["phase"], "Idle");
+    assert_eq!(state(&burak)["phase"], "Idle");
+    assert!(act(&ayse, "deleteSession", json!({ "sessionId": session })).unwrap()["sessions"].as_array().unwrap().is_empty());
 
     assert!(act(&burak, "cheer", json!({ "emoji": "ates" })).is_ok());
     assert!(act(&burak, "cheer", json!({ "emoji": "istenmeyen metin" })).is_err());

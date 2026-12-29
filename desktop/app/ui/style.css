@@ -173,6 +173,9 @@ dialog::backdrop { background: rgb(6 10 14 / .58); }
 .device div { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
 .device small { display: block; color: var(--quiet); font-size: 13px; font-weight: 400; }
 .actions { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
+/* Uzun pencerede içerik kayar, düğmeler hep altta görünür. */
+dialog:has(.actions) { padding-bottom: 0; }
+dialog .actions { position: sticky; bottom: 0; z-index: 1; margin: 0 -24px; padding: 12px 24px 20px; background: var(--bg); border-top: 1px solid var(--line); }
 .qr { justify-self: center; max-width: 100%; border-radius: 14px; }
 .themes { display: flex; gap: 8px; }
 .themes button { flex: 1; }

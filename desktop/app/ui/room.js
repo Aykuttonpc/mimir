@@ -3,7 +3,7 @@
 /* Pomodoro odası. PC penceresi, Android ve iPhone aynı dosyayı kullanır. */
 class PomodoroRoom {
   static CHEERS = { ates: 'Ateş', cekic: 'Mjölnir', kuzgun: 'Kuzgun', boynuz: 'Gjallarhorn', kuyu: 'Bilgelik kuyusu', gemi: 'Drakkar' };
-  static PHASES = { Idle: 'Hazır', Focus: 'Odak', ShortBreak: 'Mola', LongBreak: 'Uzun mola' };
+  static PHASES = { Idle: 'Hazır', Focus: 'Odak', ShortBreak: 'Mola' };
 
   constructor(root, host, call) {
     this.host = host;
@@ -23,8 +23,8 @@ class PomodoroRoom {
       this.participants = [];
       this.known = null;
       this.root.classList.remove('ready');
-      this.goal.value = '';
       this.board.close();
+      this.calendar.close();
     }
     this.id = id;
     this.#storyCard();
@@ -34,25 +34,29 @@ class PomodoroRoom {
     if (call && this.id === id) { this.participants = call.participants; this.renderCall(); }
   }
 
-  /** 'room' sayacı ve masaları, 'plan' panoyu gösterir. Oda ikisinde de açık kalır. */
+  /** Odanın sekmeleri. Hangisi görünürse görünsün oda açık kalır. */
   show(view) {
-    const plan = view === 'plan';
-    this.root.dataset.view = plan ? 'plan' : 'room';
-    this.stage.hidden = this.side.hidden = plan;
-    this.board.show(plan);
-    (plan ? this.board.panel : this.stage).append(this.callSlot);
-    if (plan) this.#lower(); else if (this.id) void this.#raise();
+    this.root.dataset.view = view;
+    for (const [name, page] of Object.entries(this.pages)) if (!['plan', 'calendar'].includes(name)) page.hidden = name !== view;
+    this.scenery.hidden = view !== 'room';
+    this.board.show(view === 'plan');
+    this.calendar.show(view === 'calendar');
+    this.pages[view].append(this.callSlot);
+    if (view !== 'race') this.#lower(); else if (this.id) void this.#raise();
   }
 
   close() {
     this.id = null;
+    this.calendar.close();
     this.finale.stop();
+    this.menu.close();
     this.story.close();
     this.board.close();
     this.#lower();
   }
 
   update(payload) {
+    this.music.update(payload, this.id);
     // Oda ekranı kapalıyken de duyulmalı; bu yüzden ses çizime değil habere bağlı.
     if (payload.type === 'notice' && ['focus', 'break', 'done'].includes(payload.kind)) this.#chime(payload.kind === 'focus');
     if (payload.type === 'room' && payload.conversationId === this.id) {
@@ -96,6 +100,7 @@ class PomodoroRoom {
     this.asked = false;
     this.#render();
     this.finale.offer(this.id, state);
+    this.music.set(this.id, state.music);
   }
 
   // ───── Kurulum ─────
@@ -110,15 +115,7 @@ class PomodoroRoom {
     this.sky = el('div', { className: 'sky', ariaHidden: 'true' });
     this.controls = el('div', { className: 'controls' });
     this.seats = el('div', { className: 'seats' });
-    this.goal = el('input', { maxLength: 120, placeholder: 'Bu turda ne bitireceksin?', ariaLabel: 'Bu turun hedefi' });
-    this.goalForm = el('form', { className: 'goal', on: { submit: async (e) => {
-      e.preventDefault();
-      const goal = this.goal.value.trim();
-      if (!goal) return this.goal.focus();
-      this.goal.blur();
-      if (await this.#act('goal', { goal, addCard: true })) this.goal.value = '';
-    } } }, this.goal, el('button', { textContent: 'Yaz' }), button('Panodan seç', () => this.board.choose()));
-    this.goalForm.lastChild.type = 'button';
+    this.goalPick = button('Hedef seç', () => this.board.choose(), 'soft');
     this.goalAsk = el('div', { className: 'goal ask' });
     this.cheers = el('div', { className: 'cheers' }, ...Object.entries(PomodoroRoom.CHEERS).map(([emoji, name]) =>
       el('button', { title: name, ariaLabel: `${name} gönder`, on: { click: () => this.#act('cheer', { emoji }) } }, icon(emoji))));
@@ -131,15 +128,17 @@ class PomodoroRoom {
       this.#say('');
       return saved ? '' : error || 'Kaydedilemedi, yeniden dene.';
     };
-    this.lessons = new LessonPanel(this.host, quietly);
-    this.board = new RoomBoard(this.host, quietly, this.lessons.node);
+    this.board = new RoomBoard(this.host, quietly);
     this.race = el('ol', { className: 'race' });
     this.goalBar = el('div', { className: 'groupgoal' });
     this.podium = this.#podium();
     this.trophy = el('div', { className: 'champion', hidden: true }, el('span', { className: 'prize' }, icon('goz'), el('canvas', { ariaHidden: 'true' })), el('p'));
-    this.plan = el('div', { className: 'plan' });
+    this.calendar = new RoomCalendar(this.host);
+    this.music = new RoomMusic(this.host);
+    document.body.append(this.music.dock, this.music.dialog);
     this.feed = el('ul', { className: 'feed' });
-    this.tools = el('div', { className: 'tools' }, button('Oturum planla', () => this.#planForm()), button('Süreler ve hedef', () => this.#settingsForm()), button('Sayacı kim yönetsin', () => this.#managerForm()));
+    this.tools = el('div', { className: 'tools' }, ...[['Süreler ve hedef', () => this.#settingsForm()], ['Sayacı kim yönetsin', () => this.#managerForm()]]
+      .map(([label, open]) => button(label, () => { this.menu.close(); open(); })));
     this.bell = button('', () => {
       localStorage.setItem('oda-sessiz', PomodoroRoom.silent ? '0' : '1');
       this.#bell();
@@ -155,13 +154,38 @@ class PomodoroRoom {
     this.story.onleave = () => { this.#storyCard(); if (this.id) this.#raise(); };
     this.finale = new RoundEnd(this.root, this.story, () => (this.call.active ?? this.call).conversationId === this.id ? this.callSlot : null);
     this.root.classList.add('room');
-    this.stage = el('section', { className: 'stage' }, this.sky, this.board.due, this.dial, this.controls, this.error, this.levels.news, this.seats, this.goalForm, this.goalAsk, this.cheers, this.callSlot);
-    this.side = el('section', { className: 'side' }, this.lessons.node, this.levels.node, this.storySlot,
-        el('h3', { textContent: 'Haftalık yarış' }), this.podium, this.race, this.goalBar, this.trophy,
-        el('h3', { textContent: 'Sıradaki oturum' }), this.plan,
-        el('h3', { textContent: 'Odada neler oldu' }), this.feed, this.tools, el('div', { className: 'tools' }, this.bell));
-    this.root.replaceChildren(this.board.node, this.stage, this.side, this.board.panel,
-      this.dialog, ...this.board.dialogs, this.finale.said);
+    this.scenery = scenery(localStorage.getItem('oda-manzara'));
+    this.scenes = el('div', { className: 'scenes' }, ...Object.entries(SCENES).map(([name, title]) => {
+      const pick = el('button', { on: { click: () => this.#scene(name) } }, el('img', { src: `odul/duvar-${name}-kucuk.webp`, alt: '', loading: 'lazy' }), el('span', { textContent: title }));
+      pick.dataset.scene = name;
+      pick.ariaPressed = String(name === this.scenery.dataset.scene);
+      return pick;
+    }));
+    this.menu = el('dialog', { className: 'roomsheet' }, el('h2', { textContent: 'Oda ayarları' }), this.tools,
+      el('div', { className: 'tools' }, this.bell), el('h3', { textContent: 'Duvar kâğıdı' }), this.scenes, el('p', { className: 'quiet', textContent: SCENE_CREDIT }), el('div', { className: 'actions' }, button('Kapat', () => this.menu.close())));
+    this.menu.ariaLabel = 'Oda ayarları';
+    this.menuButton = button('Oda ayarları', () => this.menu.showModal(), 'soft');
+    this.stage = el('section', { className: 'page stage' }, this.sky, this.dial, this.controls, this.error, this.levels.news, this.seats, this.goalAsk, this.cheers,
+      el('div', { className: 'quietrow' }, this.goalPick, button('Müzik', () => this.music.ask(), 'soft'), this.menuButton), this.callSlot);
+    this.pages = {
+      room: this.stage,
+      plan: this.board.panel,
+      calendar: this.calendar.panel,
+      race: el('section', { className: 'page side' }, el('h3', { textContent: 'Haftalık yarış' }), this.podium, this.race, this.goalBar, this.trophy,
+        el('h3', { textContent: 'Odada neler oldu' }), this.feed, this.board.node),
+      level: el('section', { className: 'page side' }, this.levels.node, this.storySlot),
+    };
+    this.root.replaceChildren(this.scenery, ...Object.values(this.pages), this.dialog, this.menu, this.calendar.dialog, ...this.board.dialogs, this.finale.said);
+  }
+
+  /** Duvar kâğıdı bu cihazın seçimidir; başkalarının odasını değiştirmez. */
+  #scene(name) {
+    localStorage.setItem('oda-manzara', name);
+    const next = scenery(name);
+    next.hidden = this.scenery.hidden;
+    this.scenery.replaceWith(next);
+    this.scenery = next;
+    for (const pick of this.scenes.children) pick.ariaPressed = String(pick.dataset.scene === name);
   }
 
   #storyCard() { this.storySlot.replaceChildren(this.story.entry()); }
@@ -188,7 +212,7 @@ class PomodoroRoom {
       this.asked = true;
       setTimeout(() => this.#load('state'), 1500);
     }
-    if (this.#running() && s.seated && left <= 20) this.finale.warm(s.round % s.roundsPerSet === 0 || s.round === s.stopAfterRound);
+    if (this.#running() && s.seated && left <= 20) this.finale.warm();
     if (this.#running() && Date.now() - (this.raceAt ?? 0) > 15000) this.#renderRace();
   }
 
@@ -201,31 +225,31 @@ class PomodoroRoom {
     this.phase.textContent = s.paused ? 'Duraklatıldı' : PomodoroRoom.PHASES[s.phase];
     this.round.textContent = s.phase === 'Idle'
       ? (s.seats.length ? 'Başlatmaya hazır' : 'Oda açık, ilk gelen sen ol')
-      : s.stopAfterRound ? `${s.round}. tur, toplam ${s.stopAfterRound}`
-        : s.phase === 'Focus' ? `${s.round}. tur · uzun molaya ${s.roundsPerSet - ((s.round - 1) % s.roundsPerSet)} tur` : `${s.round}. tur bitti`;
+      : s.phase === 'Focus' ? `Sonra ${s.shortBreakMinutes} dakika mola` : `Sonra ${s.focusMinutes} dakika odak`;
 
     const controls = [];
-    if (!s.seated) controls.push(button(s.phase === 'Focus' ? 'Gel, tura katıl' : 'Odaya gir', () => this.#act('join'), 'primary big'));
+    if (!s.seated) controls.push(button(s.phase === 'Focus' ? 'Gel, odağa katıl' : 'Odaya gir', () => this.#act('join'), 'primary big'));
     else {
-      if (s.phase === 'Idle') controls.push(button('Turu başlat', () => this.#act('start'), 'primary big'));
+      if (s.phase === 'Idle') controls.push(button('Başlat', () => this.#act('start'), 'primary big'));
       else if (s.canManage) {
         controls.push(s.paused ? button('Devam et', () => this.#act('start'), 'primary') : button('Duraklat', () => this.#act('pause')));
         controls.push(button(s.phase === 'Focus' ? 'Molaya geç' : 'Molayı bitir', () => this.#act('skip')));
+        controls.push(button('Durdur', () => this.#stopForm(), 'danger'));
       }
       controls.push(button('Odadan ayrıl', () => this.#act('leave')));
     }
     this.controls.replaceChildren(...controls);
 
     const mine = s.seats.find((p) => p.userId === this.host.me.id);
-    const resting = s.phase === 'ShortBreak' || s.phase === 'LongBreak';
-    // Hedef konmuşsa kutu yerine kendisi ve "Yaptım" görünür; tur bitmeden de işaretlenebilir.
-    this.goalForm.hidden = !s.seated || resting || !!mine?.goal;
+    const resting = s.phase === 'ShortBreak';
+    // Hedef konmuşsa düğme yerine kendisi ve "Yaptım" görünür; odak bitmeden de işaretlenebilir.
+    this.goalPick.hidden = !s.seated || resting || !!mine?.goal;
     this.goalAsk.hidden = !mine?.goal;
     this.goalAsk.replaceChildren(el('span', { textContent: `Hedefin: ${mine?.goal ?? ''}` }),
       ...(mine?.goalDone == null
         ? [button('Yaptım ✅', () => this.#act('goalResult', { done: true }), 'primary'),
           resting ? button('Bitmedi', () => this.#act('goalResult', { done: false })) : button('Değiştir', () => this.board.choose())]
-        : [el('strong', { textContent: mine.goalDone ? 'Bitirdin. Kuyudan bir yudum hak ettin.' : 'Sonraki tura kaldı' }),
+        : [el('strong', { textContent: mine.goalDone ? 'Bitirdin. Kuyudan bir yudum hak ettin.' : 'Sonraki odağa kaldı' }),
           resting ? null : button('Yeni hedef', () => this.board.choose())].filter(Boolean)));
     this.cheers.hidden = !s.seated;
     this.tools.hidden = !s.canManage;
@@ -233,10 +257,10 @@ class PomodoroRoom {
 
     this.board.render(this.id, s);
     // Yayını tam ekran izleyenin ya da hikâyedeki kişinin önüne soru çıkmasın.
-    if (!this.call.full && !StoryPlayer.open && !this.dialog.open) this.board.offer();
+    if (!this.call.full && !StoryPlayer.open && !this.dialog.open && !this.menu.open) this.board.offer();
     this.renderCall();
     this.#renderRace();
-    this.#renderPlan();
+    this.calendar.render(this.id, s);
     this.feed.replaceChildren(...(s.feed.length ? s.feed.map((f) => el('li', {},
       el('time', { textContent: new Date(f.atMs).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }) }), f.text))
       : [el('li', { className: 'quiet', textContent: 'Bugün henüz hareket yok.' })]));
@@ -268,7 +292,6 @@ class PomodoroRoom {
     this.raceAt = Date.now();
     const extra = this.#running() ? Math.floor((Date.now() - this.loadedAt) / 1000) : 0;
     this.levels.render(s, extra);
-    this.lessons.render(s, extra);
     const rows = s.race.map((r) => ({ ...r, seconds: r.seconds + (r.seated ? extra : 0) })).sort((a, b) => b.seconds - a.seconds);
     const top = Math.max(1, rows[0]?.seconds ?? 1);
     this.race.replaceChildren(...rows.map((r, i) => {
@@ -320,7 +343,7 @@ class PomodoroRoom {
 
   /** 3B sahne yalnızca oda açıkken yaşar; kurulamazsa hiçbir şey eksilmez, resimler görünür. */
   async #raise() {
-    if (this.scene || this.raising || this.flat || this.root.dataset.view === 'plan' || StoryPlayer.open || document.body.classList.contains('phone')) return;
+    if (this.scene || this.raising || this.flat || this.root.dataset.view !== 'race' || StoryPlayer.open || document.body.classList.contains('phone')) return;
     this.raising = true;
     let scene;
     try {
@@ -344,18 +367,6 @@ class PomodoroRoom {
     this.root.classList.remove('solid');
     this.scene?.dispose();
     this.scene = null;
-  }
-
-  #renderPlan() {
-    const s = this.state;
-    if (!s.plan) return this.plan.replaceChildren(el('p', { className: 'quiet', textContent: 'Planlı oturum yok. Oda her zaman açık.' }));
-    const at = new Date(s.plan.atMs).toLocaleString('tr-TR', { weekday: 'long', hour: '2-digit', minute: '2-digit' });
-    this.plan.replaceChildren(
-      el('strong', { textContent: `${at} · ${s.plan.rounds} tur` }),
-      el('p', { textContent: s.plan.joining.length ? `Geliyor: ${s.plan.joining.join(', ')}` : 'Henüz katılan yok' }),
-      el('div', { className: 'controls' },
-        el('button', { className: s.plan.mine ? '' : 'primary', textContent: s.plan.mine ? 'Gelemiyorum' : 'Katılıyorum', on: { click: () => this.#act('vote', { joining: !s.plan.mine }) } }),
-        s.canManage ? el('button', { className: 'danger', textContent: 'Planı iptal et', on: { click: () => this.#act('cancelPlan') } }) : null));
   }
 
   // ───── Canlılık ─────
@@ -395,32 +406,30 @@ class PomodoroRoom {
     if (!this.dialog.open) this.dialog.showModal();
   }
 
+  #stopForm() {
+    this.#form('Sayaç durdurulsun mu?', [
+      el('p', { className: 'quiet', textContent: 'Sayaç odadaki herkes için durur. Şimdiye kadar çalıştığınız süre silinmez.' }),
+    ], 'Durdur', () => this.#act('stop'));
+  }
+
   #settingsForm() {
     const s = this.state;
     const number = (value, min, max) => el('input', { type: 'number', min, max, value, required: true, inputMode: 'numeric' });
-    const inputs = { focusMinutes: number(s.focusMinutes, 1, 180), shortBreakMinutes: number(s.shortBreakMinutes, 1, 60), longBreakMinutes: number(s.longBreakMinutes, 1, 90), roundsPerSet: number(s.roundsPerSet, 2, 12) };
+    const inputs = { focusMinutes: number(s.focusMinutes, 1, 180), shortBreakMinutes: number(s.shortBreakMinutes, 1, 60) };
     const goal = number(Math.round(s.weeklyGoalMinutes / 60), 0, 1000);
-    const preset = (label, focus, short, long) => el('button', { type: 'button', textContent: label, on: { click: () => { inputs.focusMinutes.value = focus; inputs.shortBreakMinutes.value = short; inputs.longBreakMinutes.value = long; } } });
+    const preset = (label, focus, rest) => el('button', { type: 'button', textContent: label, on: { click: () => { inputs.focusMinutes.value = focus; inputs.shortBreakMinutes.value = rest; } } });
     const row = (label, input) => el('label', { className: 'field' }, el('span', { textContent: label }), input);
+    const restart = el('input', { type: 'checkbox' });
+    const now = s.phase === 'Focus' ? 'Süren odağı' : 'Süren molayı';
     this.#form('Süreler ve hedef', [
-      el('div', { className: 'controls' }, preset('25 / 5', 25, 5, 15), preset('50 / 10', 50, 10, 20)),
-      row('Odak (dakika)', inputs.focusMinutes), row('Kısa mola', inputs.shortBreakMinutes), row('Uzun mola', inputs.longBreakMinutes),
-      row('Kaç turda bir uzun mola', inputs.roundsPerSet), row('Grubun haftalık hedefi (saat, 0 = yok)', goal),
-      el('p', { className: 'quiet', textContent: 'Süren tur bozulmaz, yeni süreler bir sonrakinde başlar.' }),
-    ], 'Kaydet', () => this.#act('settings', { ...Object.fromEntries(Object.entries(inputs).map(([k, v]) => [k, Number(v.value)])), weeklyGoalMinutes: Number(goal.value) * 60 }));
-  }
-
-  #planForm() {
-    const soon = new Date(Date.now() + 36e5);
-    soon.setMinutes(0, 0, 0);
-    const local = new Date(soon - soon.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
-    const at = el('input', { type: 'datetime-local', value: local, required: true });
-    const rounds = el('input', { type: 'number', min: 1, max: 24, value: 4, required: true, inputMode: 'numeric' });
-    this.#form('Oturum planla', [
-      el('label', { className: 'field' }, el('span', { textContent: 'Ne zaman' }), at),
-      el('label', { className: 'field' }, el('span', { textContent: 'Kaç tur' }), rounds),
-      el('p', { className: 'quiet', textContent: 'Gruptakilere sorulur. Saati gelince odada biri varsa sayaç kendiliğinden başlar.' }),
-    ], 'Planla', () => this.#act('plan', { atMs: new Date(at.value).getTime(), rounds: Number(rounds.value) }));
+      el('div', { className: 'controls' }, preset('25 / 5', 25, 5), preset('50 / 10', 50, 10)),
+      row('Çalışma (dakika)', inputs.focusMinutes), row('Mola (dakika)', inputs.shortBreakMinutes),
+      row('Grubun haftalık hedefi (saat, 0 = yok)', goal),
+      ...(s.phase === 'Idle' ? [] : [
+        el('label', { className: 'field check' }, el('span', { textContent: `${now} yeni süreyle baştan başlat` }), restart),
+        el('p', { className: 'quiet', textContent: 'İşaretlemezsen süren bölüm bozulmaz, yeni süreler bir sonrakinde başlar. Çalıştığınız süre iki durumda da sayılır.' }),
+      ]),
+    ], 'Kaydet', () => this.#act('settings', { ...Object.fromEntries(Object.entries(inputs).map(([k, v]) => [k, Number(v.value)])), weeklyGoalMinutes: Number(goal.value) * 60, restartPhase: restart.checked }));
   }
 
   #managerForm() {

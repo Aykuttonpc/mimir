@@ -10,7 +10,7 @@ namespace Mimir.Api.Middleware;
 ///   X-App-Platform: "android" | "ios" | "desktop" (opsiyonel, default android)
 ///
 /// Muaf endpoint'ler: /api/auth/* (login, refresh — ileri APK'ya geçiş için), /api/app/version,
-/// /health, /hubs/* (SignalR negotiation; korumayı REST katmanı sağlar).
+/// /health, /muzik (pencere içindeki oynatıcı başlık yollayamaz), /hubs/* (SignalR negotiation; korumayı REST katmanı sağlar).
 /// </summary>
 public class AppVersionGateMiddleware
 {
@@ -23,6 +23,8 @@ public class AppVersionGateMiddleware
         "/api/app/",
         "/health",
         "/hubs/",
+        "/muzik",
+        "/grafana",
     };
 
     public AppVersionGateMiddleware(RequestDelegate next, ILogger<AppVersionGateMiddleware> logger)

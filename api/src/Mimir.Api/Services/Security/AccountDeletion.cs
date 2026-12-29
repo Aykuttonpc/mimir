@@ -105,7 +105,7 @@ public sealed class AccountDeletion(
         await db.PomodoroSeats.Where(x => x.UserId == id).ExecuteDeleteAsync(ct);
         await db.PomodoroFocus.Where(x => x.UserId == id).ExecuteDeleteAsync(ct);
         await db.PomodoroVisits.Where(x => x.UserId == id).ExecuteDeleteAsync(ct);
-        await db.PomodoroPlanVotes.Where(x => x.UserId == id).ExecuteDeleteAsync(ct);
+        await db.PomodoroSessionVotes.Where(x => x.UserId == id).ExecuteDeleteAsync(ct);
         await db.PomodoroLevels.Where(x => x.UserId == id).ExecuteDeleteAsync(ct);
         await db.PomodoroDays.Where(x => x.UserId == id).ExecuteDeleteAsync(ct);
         await db.PomodoroTasks.Where(x => x.UserId == id).ExecuteDeleteAsync(ct);

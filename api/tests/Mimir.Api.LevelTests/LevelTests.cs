@@ -288,14 +288,46 @@ public partial class LevelTests(TestServer server)
         Equal(true, points is 24 or 25, $"25 dakikalık turun puanı {points}");
     }
 
+    public async Task Yeni_sure_istenirse_suren_turu_bastan_baslatir()
+    {
+        var user = await server.UserAsync();
+        var room = await server.RoomAsync(0, user);
+        await server.CallAsync(user, HttpMethod.Post, $"{room}/seat");
+        await server.CallAsync(user, HttpMethod.Post, $"{room}/start");
+        await Rewind(room, 10);
+        async Task<JsonElement> Set(int focus, bool? restart)
+        {
+            object body = restart is { } r
+                ? new { focusMinutes = focus, shortBreakMinutes = 5, weeklyGoalMinutes = 0, restartPhase = r }
+                : new { focusMinutes = focus, shortBreakMinutes = 5, weeklyGoalMinutes = 0 };
+            var (status, _) = await server.CallAsync(user, HttpMethod.Put, $"{room}/settings", body);
+            Equal(true, status is 200 or 204, $"ayar yanıtı {status}");
+            return (await server.CallAsync(user, HttpMethod.Get, $"{room}")).Body;
+        }
+        static int Left(JsonElement s) => s.GetProperty("secondsLeft").GetInt32();
+        // Eski sürümler alanı göndermez; onlarda süren tur bozulmamalı.
+        var state = await Set(50, null);
+        Equal(true, Left(state) is > 880 and <= 900, $"dokunulmayan tur {Left(state)}");
+        state = await Set(40, true);
+        Equal(true, Left(state) is > 2380 and <= 2400, $"süren tur {Left(state)}");
+        Equal(true, state.GetProperty("groupSeconds").GetInt32() is >= 600 and < 620, "çalışılan süre bir kez sayılır");
+        await server.CallAsync(user, HttpMethod.Post, $"{room}/pause");
+        state = await Set(30, true);
+        Equal(1800, Left(state), "duraklatılmış tur");
+        Equal(true, state.GetProperty("paused").GetBoolean(), "duraklatılmış kalır");
+        await server.CallAsync(user, HttpMethod.Post, $"{room}/stop");
+        state = await Set(20, true);
+        Equal("Idle", state.GetProperty("phase").GetString(), "duran sayaç kendiliğinden başlamaz");
+    }
+
     public async Task Yanit_eski_alanlarini_korur()
     {
         var user = await server.UserAsync();
         var (_, state) = await server.CallAsync(user, HttpMethod.Get, $"{await server.RoomAsync(0, user)}");
-        string[] old = ["conversationId", "phase", "round", "roundsPerSet", "stopAfterRound", "secondsLeft", "phaseSeconds", "paused",
-            "focusMinutes", "shortBreakMinutes", "longBreakMinutes", "canManage", "isAdmin", "seated", "seats", "race", "groupSeconds",
-            "weeklyGoalMinutes", "champion", "plan", "feed", "members"];
-        Equal(string.Join(",", old.Concat(["levels", "lessons", "askGoal", "goalCardId", "dueCards"])), string.Join(",", state.EnumerateObject().Select(p => p.Name)), "alanlar");
+        string[] old = ["conversationId", "phase", "secondsLeft", "phaseSeconds", "paused",
+            "focusMinutes", "shortBreakMinutes", "canManage", "isAdmin", "seated", "seats", "race", "groupSeconds",
+            "weeklyGoalMinutes", "champion", "feed", "members"];
+        Equal(string.Join(",", old.Concat(["levels", "lessons", "askGoal", "goalCardId", "dueCards", "music"])), string.Join(",", state.EnumerateObject().Select(p => p.Name)), "alanlar");
         Equal(1, Mine(state).GetProperty("level").GetInt32(), "yeni kullanıcı");
     }
 

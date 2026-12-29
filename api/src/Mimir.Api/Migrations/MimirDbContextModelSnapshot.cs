@@ -942,30 +942,12 @@ namespace Mimir.Api.Migrations
                     b.ToTable("pomodoro_levels", (string)null);
                 });
 
-            modelBuilder.Entity("Mimir.Api.Domain.PomodoroPlanVote", b =>
-                {
-                    b.Property<Guid>("ConversationId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("UserId")
-                        .HasColumnType("uuid");
-
-                    b.HasKey("ConversationId", "UserId");
-
-                    b.HasIndex("UserId");
-
-                    b.ToTable("pomodoro_plan_votes", (string)null);
-                });
-
             modelBuilder.Entity("Mimir.Api.Domain.PomodoroRoom", b =>
                 {
                     b.Property<Guid>("ConversationId")
                         .HasColumnType("uuid");
 
                     b.Property<int>("FocusMinutes")
-                        .HasColumnType("integer");
-
-                    b.Property<int>("LongBreakMinutes")
                         .HasColumnType("integer");
 
                     b.Property<int?>("PausedSecondsLeft")
@@ -982,22 +964,7 @@ namespace Mimir.Api.Migrations
                     b.Property<DateTime>("PhaseStartedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<DateTime?>("PlanAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<int>("PlanRounds")
-                        .HasColumnType("integer");
-
-                    b.Property<int>("Round")
-                        .HasColumnType("integer");
-
-                    b.Property<int>("RoundsPerSet")
-                        .HasColumnType("integer");
-
                     b.Property<int>("ShortBreakMinutes")
-                        .HasColumnType("integer");
-
-                    b.Property<int>("StopAfterRound")
                         .HasColumnType("integer");
 
                     b.Property<int>("WeeklyGoalMinutes")
@@ -1057,6 +1024,49 @@ namespace Mimir.Api.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("pomodoro_seats", (string)null);
+                });
+
+            modelBuilder.Entity("Mimir.Api.Domain.PomodoroSession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ConversationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("EndsAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("Reminded")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("StartsAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StartsAt")
+                        .HasFilter("NOT \"Reminded\"");
+
+                    b.HasIndex("ConversationId", "StartsAt");
+
+                    b.ToTable("pomodoro_sessions", (string)null);
+                });
+
+            modelBuilder.Entity("Mimir.Api.Domain.PomodoroSessionVote", b =>
+                {
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("SessionId", "UserId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("pomodoro_session_votes", (string)null);
                 });
 
             modelBuilder.Entity("Mimir.Api.Domain.PomodoroTask", b =>
@@ -1577,21 +1587,6 @@ namespace Mimir.Api.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("Mimir.Api.Domain.PomodoroPlanVote", b =>
-                {
-                    b.HasOne("Mimir.Api.Domain.PomodoroRoom", null)
-                        .WithMany()
-                        .HasForeignKey("ConversationId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.HasOne("Mimir.Api.Domain.User", null)
-                        .WithMany()
-                        .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
             modelBuilder.Entity("Mimir.Api.Domain.PomodoroRoom", b =>
                 {
                     b.HasOne("Mimir.Api.Domain.Conversation", null)
@@ -1623,6 +1618,30 @@ namespace Mimir.Api.Migrations
                         .WithMany()
                         .HasForeignKey("TaskId")
                         .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Mimir.Api.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Mimir.Api.Domain.PomodoroSession", b =>
+                {
+                    b.HasOne("Mimir.Api.Domain.PomodoroRoom", null)
+                        .WithMany()
+                        .HasForeignKey("ConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Mimir.Api.Domain.PomodoroSessionVote", b =>
+                {
+                    b.HasOne("Mimir.Api.Domain.PomodoroSession", null)
+                        .WithMany()
+                        .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
 
                     b.HasOne("Mimir.Api.Domain.User", null)
                         .WithMany()

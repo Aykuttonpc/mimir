@@ -7,7 +7,7 @@
     "withGlobalTauri": true,
     "windows": [{ "title": "Mimir", "width": 1000, "height": 680, "minWidth": 520, "minHeight": 420, "dragDropEnabled": false }],
     "security": {
-      "csp": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ipc: http://ipc.localhost; form-action 'none'; base-uri 'none'"
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ipc: http://ipc.localhost; frame-src https://aykutonpc.com; form-action 'none'; base-uri 'none'"
     }
   },
   "plugins": {
@@ -25,6 +25,7 @@
     "resources": { "../webrtc/LICENSE.md": "lisanslar/webrtc.md" },
     "category": "SocialNetworking",
     "shortDescription": "Uçtan uca şifreli mesajlaşma",
+    "linux": { "appimage": { "bundleMediaFramework": true } },
     "windows": { "nsis": { "installMode": "currentUser", "languages": ["Turkish"] } }
   }
 }
