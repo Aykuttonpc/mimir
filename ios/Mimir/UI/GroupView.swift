@@ -49,8 +49,9 @@ struct GroupView: View {
                         }
                     }
                 }
-                if role != nil { exits }
             }
+            // Uzun üye listesinde de görünür kalsın.
+            .safeAreaInset(edge: .bottom) { if role != nil { exits } }
             .disabled(busy)
             .navigationTitle("Grup bilgisi")
             .navigationBarTitleDisplayMode(.inline)
@@ -66,7 +67,7 @@ struct GroupView: View {
     }
 
     private var exits: some View {
-        Section {
+        HStack(spacing: 24) {
             if members.count > 1 {
                 Button("Gruptan çık", role: .destructive) { asksLeave = true }
                     .foregroundStyle(Theme.error)
@@ -86,6 +87,9 @@ struct GroupView: View {
                     }
             }
         }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 14)
+        .background(.bar)
     }
 
     private func row(_ member: GroupMember) -> some View {

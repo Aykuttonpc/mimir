@@ -9,10 +9,12 @@ class LevelPanel {
     this.card = el('div', { className: 'levelcard' });
     this.today = el('div', { className: 'daygoal' });
     this.dialog = el('dialog', { className: 'roomsheet' });
+    this.ladder = el('ol', { className: 'badges' });
     this.goalButton = el('button', { on: { click: () => this.#goalForm() } });
     this.badgeButton = el('button', { on: { click: () => this.#guide() } });
     this.node = el('div', { className: 'levels', hidden: true }, el('h3', { textContent: 'Seviyen' }), this.card, this.today,
-      el('div', { className: 'tools' }, this.goalButton, this.badgeButton), this.dialog);
+      el('div', { className: 'tools' }, this.goalButton, this.badgeButton),
+      el('h3', { textContent: 'Bütün seviyeler' }), this.ladder, this.dialog);
     this.news = el('div', { className: 'levelnews', hidden: true });
     this.news.setAttribute('role', 'status');
   }
@@ -47,8 +49,12 @@ class LevelPanel {
       ...notes.map((textContent) => el('small', { textContent })));
     this.goalButton.textContent = goal || later ? 'Hedefi değiştir' : 'Günlük hedef seç';
     this.badgeButton.textContent = `Nasıl çalışır? Rozetler (${mine.badges.filter((b) => b.earned).length}/${mine.badges.length})`;
+    this.ladder.replaceChildren(...ladder.map((t, i) => LevelPanel.#row(t, i + 1 === mine.level ? 'here' : i < mine.level ? '' : 'locked', `${i + 1}. ${t.name}`,
+      i + 1 === mine.level ? 'Buradasın' : i < mine.level ? `${number(t.points)} puan, geçtin` : `${number(t.points)} puan, ${number(t.points - mine.points)} kaldı`)));
     this.#announce(mine, tier);
   }
+
+  static #row(item, className, title, text) { return el('li', { className }, icon(item.icon), el('strong', { textContent: title }), el('small', { textContent: text })); }
 
   /** Yarış satırında kişinin seviyesi ve serisi. */
   mark(racer) {
@@ -117,10 +123,9 @@ class LevelPanel {
   }
 
   #guide() {
-    const { mine, ladder, weekBonus } = this.levels;
-    const row = (item, className, title, text) => el('li', { className }, icon(item.icon), el('strong', { textContent: title }), el('small', { textContent: text }));
+    const { mine, weekBonus } = this.levels;
     this.#show(el('div', { className: 'guide' },
-      el('h2', { textContent: 'Seviyeler ve rozetler' }),
+      el('h2', { textContent: 'Puanlar ve rozetler' }),
       el('h3', { textContent: 'Nasıl puan kazanılır' }),
       el('ul', { className: 'rules' }, ...[
         'Odada geçen her odak dakikası 1 puan. Mola sayılmaz. Süreyi sunucu ölçer, günde en çok 12 saat sayılır.',
@@ -132,11 +137,8 @@ class LevelPanel {
         'Grup arkadaşların seviyeni ve serini görür. Hedefin ve rozet listen yalnızca sana görünür.',
       ].map((textContent) => el('li', { textContent }))),
       el('h3', { textContent: 'Rozetler' }),
-      el('ul', { className: 'badges' }, ...mine.badges.map((b) => row(b, b.earned ? '' : 'locked', b.name, b.earned ? `${b.text}. Kazandın.` : b.text))),
+      el('ul', { className: 'badges' }, ...mine.badges.map((b) => LevelPanel.#row(b, b.earned ? '' : 'locked', b.name, b.earned ? `${b.text}. Kazandın.` : b.text))),
       mine.bestStreakDays > 1 ? el('p', { className: 'quiet', textContent: `En uzun serin ${mine.bestStreakDays} gün.` }) : null,
-      el('h3', { textContent: 'Seviyeler' }),
-      el('ol', { className: 'badges' }, ...ladder.map((t, i) => row(t, i + 1 === mine.level ? 'here' : i < mine.level ? '' : 'locked',
-        `${i + 1}. ${t.name}`, i + 1 === mine.level ? 'Buradasın' : `${t.points.toLocaleString('tr-TR')} puan`))),
       el('div', { className: 'actions' }, this.#close())));
   }
 }

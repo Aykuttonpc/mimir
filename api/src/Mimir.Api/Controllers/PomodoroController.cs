@@ -213,17 +213,12 @@ public class PomodoroController(
     [HttpDelete("{id:guid}/calendar/{sessionId:guid}")]
     [EnableRateLimiting("room-write")]
     public Task<IActionResult> DeleteSession(Guid id, Guid sessionId, CancellationToken ct) =>
-        OnCalendar(id, true, () => rooms.OnSessionAsync(id, sessionId, (s, _) => calendar.Delete(s), ct), ct);
+        OnCalendar(id, true, () => rooms.CancelSessionAsync(id, Me, sessionId, ct), ct);
 
     [HttpPut("{id:guid}/calendar/{sessionId:guid}/vote")]
     [EnableRateLimiting("room-write")]
     public Task<IActionResult> Vote(Guid id, Guid sessionId, [FromBody] PomodoroVoteRequest req, CancellationToken ct) =>
         OnCalendar(id, false, () => rooms.OnSessionAsync(id, sessionId, (s, now) => calendar.VoteAsync(s, Me, req.Joining, now, ct), ct), ct);
-
-    [HttpPost("{id:guid}/calendar/{sessionId:guid}/start")]
-    [EnableRateLimiting("room-write")]
-    public Task<IActionResult> StartSession(Guid id, Guid sessionId, CancellationToken ct) =>
-        OnCalendar(id, true, () => rooms.StartSessionAsync(id, sessionId, ct), ct);
 
     private async Task<IActionResult> OnCalendar(Guid id, bool manage, Func<Task<string?>> change, CancellationToken ct)
     {

@@ -950,9 +950,6 @@ namespace Mimir.Api.Migrations
                     b.Property<int>("FocusMinutes")
                         .HasColumnType("integer");
 
-                    b.Property<int>("LongBreakMinutes")
-                        .HasColumnType("integer");
-
                     b.Property<int?>("PausedSecondsLeft")
                         .HasColumnType("integer");
 
@@ -967,16 +964,7 @@ namespace Mimir.Api.Migrations
                     b.Property<DateTime>("PhaseStartedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<int>("Round")
-                        .HasColumnType("integer");
-
-                    b.Property<int>("RoundsPerSet")
-                        .HasColumnType("integer");
-
                     b.Property<int>("ShortBreakMinutes")
-                        .HasColumnType("integer");
-
-                    b.Property<int>("StopAfterRound")
                         .HasColumnType("integer");
 
                     b.Property<int>("WeeklyGoalMinutes")
@@ -1047,11 +1035,11 @@ namespace Mimir.Api.Migrations
                     b.Property<Guid>("ConversationId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime>("EndsAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<bool>("Reminded")
                         .HasColumnType("boolean");
-
-                    b.Property<int>("Rounds")
-                        .HasColumnType("integer");
 
                     b.Property<DateTime>("StartsAt")
                         .HasColumnType("timestamp with time zone");

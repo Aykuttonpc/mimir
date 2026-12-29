@@ -91,7 +91,6 @@ fn describe(code: &str) -> String {
         "session_gone" => "Bu oturum artık takvimde yok.",
         "session_over" => "Bu oturumun zamanı geçti.",
         "too_many_sessions" => "Takvimde en çok 100 oturum bekleyebilir.",
-        "timer_running" => "Sayaç zaten çalışıyor.",
         "invalid_video" => "Bu bir YouTube video bağlantısı değil.",
         "no_music" => "Odada çalan müzik yok.",
         "invalid_tags" => "Bir işe en çok 5 etiket konur, her biri en çok 24 harf.",

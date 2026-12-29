@@ -1,14 +1,14 @@
 'use strict';
 
-/* Tur sonu: odağın karşılığı olarak kısa bir sahne ve bir söz. */
+/* Odak sonu: odağın karşılığı olarak kısa bir sahne ve bir söz. */
 
 // Sözler özgündür, bir kaynaktan alıntı değildir; mitolojinin olaylarına dayanır.
 const SAYINGS = {
   damla: [
-    'Kuyu bir yudumda dolmaz. Bu turla bir damla daha ekledin.',
+    'Kuyu bir yudumda dolmaz. Bugün bir damla daha ekledin.',
     'Mimir her sabah aynı kuyudan içer. Ustalık da tekrar ister.',
     'Su durulunca dip görünür. Şimdi bırak, durulsun.',
-    'Derin kuyular sessizdir. Bu tur sen de öyle çalıştın.',
+    'Derin kuyular sessizdir. Az önce sen de öyle çalıştın.',
     'Damla kaybolur, halkası büyür. Az önceki emek de öyle.',
     'Run taşa bir vuruşta kazınmaz. Sen bir çizgi daha attın.',
     'Kuyunun başına gelen çok, eğilip içen azdır. Sen içtin.',
@@ -16,22 +16,22 @@ const SAYINGS = {
     'Odağın kova gibi indi, dolu çıktı. Şimdi soluklan.',
   ],
   goz: [
-    'Odin bir yudum için gözünü verdi. Sen bir turunu verdin, boşa gitmedi.',
-    'Bilgeliğin bedeli dikkattir. Bu turun bedelini ödedin.',
+    'Odin bir yudum için gözünü verdi. Sen dikkatini verdin, boşa gitmedi.',
+    'Bilgeliğin bedeli dikkattir. Az önce bedelini ödedin.',
     'Odin’in gözü hâlâ kuyunun dibinde. Derine bakan boş dönmez.',
     'Her yere bakan az görür. Sen tek bir yere baktın.',
     'Odin tek gözle de uzağı gördü. Önemli olan nereye baktığın.',
     'Kuyu hep aynı şeyi sorar: Ne verirsin? Sen dikkatini verdin.',
     'Dikkatini bir yere bıraktın, oradan ışık geldi.',
-    'Odin bilgiyi hazır bulmadı, bedelini ödeyip içti. Sen de bu turu öyle kazandın.',
-    'Göz kuyuda kaldı, bilgelik Odin’le gitti. Bu tur öğrendiğin de seninle gelir.',
+    'Odin bilgiyi hazır bulmadı, bedelini ödeyip içti. Sen de öyle kazandın.',
+    'Göz kuyuda kaldı, bilgelik Odin’le gitti. Öğrendiğin de seninle gelir.',
   ],
   kuzgunlar: [
-    'Huginn düşünceyi, Muninn hafızayı taşır. İkisi de bu turdan dolu döndü.',
+    'Huginn düşünceyi, Muninn hafızayı taşır. İkisi de senden dolu döndü.',
     'Kuzgunlar her gün uçar, her gün döner. Sen de yine gel.',
-    'Muninn bu turu unutmayacak.',
+    'Muninn bu çalışmayı unutmayacak.',
     'Huginn uçtu, işini gördü, döndü. Şimdi kanat dinlendirme vakti.',
-    'Odin kuzgunları dönmez diye kaygılanırdı. Senin aklın bu tur hep buradaydı.',
+    'Odin kuzgunları dönmez diye kaygılanırdı. Senin aklın hep buradaydı.',
     'Uzağa giden kuzgun da tek bir kanat çırpışıyla başlar.',
     'Düşünce kuzgun gibi uzaklaşır. Çağırdın, geri geldi.',
     'İki kuzgun dünyayı dolaşıp haber getirdi: Burada biri işinin başındaydı.',
@@ -51,7 +51,7 @@ const SAYINGS = {
 };
 
 class RoundEnd {
-  static SCENES = ['damla', 'goz', 'kuzgunlar'];
+  static SCENES = ['damla', 'goz', 'kuzgunlar', 'agac'];
 
   static CHAPTERS = { damla: 'kuyu', goz: 'bedel', kuzgunlar: 'kuzgunlar', agac: 'dunyalar' };
 
@@ -64,27 +64,26 @@ class RoundEnd {
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.stop(); });
   }
 
-  /** Odadaki durumdan yeni biten turu bulur. Erken geçilen tur "bitti" satırı bırakmaz, sahne de açmaz. */
+  /** Odadaki durumdan yeni biten odağı bulur. Erken geçilen odak "bitti" satırı bırakmaz, sahne de açmaz. */
   static ended(state) {
     if (!state.seated || state.phase === 'Focus') return null;
-    const line = state.feed.map((f) => ({ atMs: f.atMs, round: Number(/^(\d+)\. tur bitti,/.exec(f.text)?.[1]) })).find((f) => f.round);
+    const line = state.feed.find((f) => f.text.startsWith('Odak bitti,'));
     if (!line) return null;
     const age = Date.now() - line.atMs, resting = state.phase !== 'Idle';
     // Molada tazeliği geçen süre söyler; telefonun saati şaşmış olabilir.
-    if (resting ? line.round !== state.round || state.phaseSeconds - state.secondsLeft > 75 || Math.abs(age) > 600000 : Math.abs(age) > 75000) return null;
-    const grand = state.phase !== 'ShortBreak';
-    return { ...line, grand, label: !grand ? `${line.round}. tur bitti` : resting ? `${state.roundsPerSet} tur tamam, uzun mola` : `${line.round} tur tamam` };
+    if (resting ? state.phaseSeconds - state.secondsLeft > 75 || Math.abs(age) > 600000 : Math.abs(age) > 75000) return null;
+    return line;
   }
 
-  /** Bitime az kala dosyalar iner; sahne tur biter bitmez başlar. */
-  warm(grand) {
-    if (this.next?.grand === grand) return;
-    this.next = { grand, name: grand ? 'agac' : RoundEnd.#pick(RoundEnd.SCENES, 'tur-sahne', 1) };
+  /** Bitime az kala dosyalar iner; sahne odak biter bitmez başlar. */
+  warm() {
+    if (this.next) return;
+    this.next = { name: RoundEnd.#pick(RoundEnd.SCENES, 'tur-sahne', 2) };
     if (this.#still()) new Image().src = `odul/tur-${this.next.name}.webp`;
     else import('./tur-sahne.js').then((m) => m.fetchModels(this.next?.name ?? 'damla')).catch(() => {});
   }
 
-  /** Aynı tur ikinci kez oynamaz: durum sık yenilenir, sayfa da yeniden açılabilir. */
+  /** Aynı odak ikinci kez oynamaz: durum sık yenilenir, sayfa da yeniden açılabilir. */
   offer(id, state) {
     const end = RoundEnd.ended(state);
     if (!end || document.hidden || StoryPlayer.open) return;
@@ -92,12 +91,13 @@ class RoundEnd {
     if (this.last === key || localStorage.getItem('tur-son') === key) return;
     this.last = key;
     localStorage.setItem('tur-son', key);
-    this.play(end);
+    this.play();
   }
 
-  async play({ grand, label }) {
+  async play() {
     this.stop();
-    this.warm(grand);
+    this.warm();
+    const label = 'Odak bitti';
     const { name } = this.next;
     this.next = null;
     const saying = RoundEnd.#pick(SAYINGS[name], `tur-soz-${name}`, 5);
@@ -114,7 +114,7 @@ class RoundEnd {
     addEventListener('resize', this.onMove);
     this.#place();
     this.root.append(node);
-    this.timer = setTimeout(() => this.stop(), grand ? 7000 : 6000);
+    this.timer = setTimeout(() => this.stop(), 6500);
     link?.addEventListener('focus', () => clearTimeout(this.timer));
 
     const flat = () => {

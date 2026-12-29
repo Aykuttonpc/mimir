@@ -28,17 +28,17 @@ public class CalendarService(MimirDbContext db)
                             orderby u.Username
                             select new { v.SessionId, v.UserId, u.Username }).ToListAsync(ct)).ToLookup(v => v.SessionId);
         return new PomodoroCalendarDto(sessions.ConvertAll(s => new PomodoroSessionDto(s.Id, new DateTimeOffset(s.StartsAt, TimeSpan.Zero).ToUnixTimeMilliseconds(),
-            s.Rounds, votes[s.Id].Select(v => v.Username).ToList(), votes[s.Id].Any(v => v.UserId == me))));
+            new DateTimeOffset(s.EndsAt, TimeSpan.Zero).ToUnixTimeMilliseconds(), votes[s.Id].Select(v => v.Username).ToList(), votes[s.Id].Any(v => v.UserId == me))));
     }
 
     public Task<PomodoroSession?> FindAsync(Guid id, Guid session, CancellationToken ct) =>
         db.PomodoroSessions.FirstOrDefaultAsync(s => s.Id == session && s.ConversationId == id, ct);
 
-    public async Task<string?> AddAsync(Guid id, Guid me, DateTime at, int rounds, DateTime now, CancellationToken ct)
+    public async Task<string?> AddAsync(Guid id, Guid me, DateTime at, DateTime until, DateTime now, CancellationToken ct)
     {
-        if (at < now.AddMinutes(-1) || at > now.AddDays(DaysAhead)) return "invalid_time";
+        if (at < now.AddMinutes(-1) || at > now.AddDays(DaysAhead) || until <= at || until > at.AddHours(24)) return "invalid_time";
         if (await db.PomodoroSessions.CountAsync(s => s.ConversationId == id && s.StartsAt >= now, ct) >= MaxUpcoming) return "too_many_sessions";
-        var session = new PomodoroSession { ConversationId = id, StartsAt = at, Rounds = rounds };
+        var session = new PomodoroSession { ConversationId = id, StartsAt = at, EndsAt = until };
         db.PomodoroSessions.Add(session);
         db.PomodoroSessionVotes.Add(new PomodoroSessionVote { SessionId = session.Id, UserId = me });
         return null;
@@ -52,7 +52,7 @@ public class CalendarService(MimirDbContext db)
 
     public async Task<string?> VoteAsync(PomodoroSession session, Guid me, bool joining, DateTime now, CancellationToken ct)
     {
-        if (session.StartsAt < now.AddHours(-1)) return "session_over";
+        if (session.EndsAt < now) return "session_over";
         var vote = await db.PomodoroSessionVotes.FindAsync([session.Id, me], ct);
         if (joining && vote is null) db.PomodoroSessionVotes.Add(new PomodoroSessionVote { SessionId = session.Id, UserId = me });
         if (!joining && vote is not null) db.PomodoroSessionVotes.Remove(vote);

@@ -18,7 +18,7 @@ namespace Mimir.Api.Migrations
                     Id = table.Column<Guid>(type: "uuid", nullable: false),
                     ConversationId = table.Column<Guid>(type: "uuid", nullable: false),
                     StartsAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
-                    Rounds = table.Column<int>(type: "integer", nullable: false),
+                    EndsAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
                     Reminded = table.Column<bool>(type: "boolean", nullable: false)
                 },
                 constraints: table =>
@@ -72,16 +72,23 @@ namespace Mimir.Api.Migrations
                 column: "StartsAt",
                 filter: "NOT \"Reminded\"");
 
-            // Kurulmuş plan ve katılanları takvime taşınır.
+            // Konmuş plan kaybolmasın: bitişi eski tur sayısından hesaplanır.
             migrationBuilder.Sql("""
-                INSERT INTO pomodoro_sessions ("Id", "ConversationId", "StartsAt", "Rounds", "Reminded")
-                SELECT gen_random_uuid(), "ConversationId", "PlanAt", GREATEST("PlanRounds", 1), false FROM pomodoro_rooms WHERE "PlanAt" IS NOT NULL;
+                INSERT INTO pomodoro_sessions ("Id", "ConversationId", "StartsAt", "EndsAt", "Reminded")
+                SELECT gen_random_uuid(), "ConversationId", "PlanAt",
+                       "PlanAt" + make_interval(mins => GREATEST("PlanRounds", 1) * ("FocusMinutes" + "ShortBreakMinutes")), false
+                FROM pomodoro_rooms WHERE "PlanAt" IS NOT NULL;
                 INSERT INTO pomodoro_session_votes ("SessionId", "UserId")
                 SELECT s."Id", v."UserId" FROM pomodoro_plan_votes v JOIN pomodoro_sessions s ON s."ConversationId" = v."ConversationId";
+                UPDATE pomodoro_rooms SET "Phase" = 'ShortBreak' WHERE "Phase" = 'LongBreak';
                 """);
 
             migrationBuilder.DropTable(
                 name: "pomodoro_plan_votes");
+
+            migrationBuilder.DropColumn(
+                name: "LongBreakMinutes",
+                table: "pomodoro_rooms");
 
             migrationBuilder.DropColumn(
                 name: "PlanAt",
@@ -89,6 +96,18 @@ namespace Mimir.Api.Migrations
 
             migrationBuilder.DropColumn(
                 name: "PlanRounds",
+                table: "pomodoro_rooms");
+
+            migrationBuilder.DropColumn(
+                name: "Round",
+                table: "pomodoro_rooms");
+
+            migrationBuilder.DropColumn(
+                name: "RoundsPerSet",
+                table: "pomodoro_rooms");
+
+            migrationBuilder.DropColumn(
+                name: "StopAfterRound",
                 table: "pomodoro_rooms");
         }
 
@@ -101,6 +120,13 @@ namespace Mimir.Api.Migrations
             migrationBuilder.DropTable(
                 name: "pomodoro_sessions");
 
+            migrationBuilder.AddColumn<int>(
+                name: "LongBreakMinutes",
+                table: "pomodoro_rooms",
+                type: "integer",
+                nullable: false,
+                defaultValue: 15);
+
             migrationBuilder.AddColumn<DateTime>(
                 name: "PlanAt",
                 table: "pomodoro_rooms",
@@ -109,6 +135,27 @@ namespace Mimir.Api.Migrations
 
             migrationBuilder.AddColumn<int>(
                 name: "PlanRounds",
+                table: "pomodoro_rooms",
+                type: "integer",
+                nullable: false,
+                defaultValue: 0);
+
+            migrationBuilder.AddColumn<int>(
+                name: "Round",
+                table: "pomodoro_rooms",
+                type: "integer",
+                nullable: false,
+                defaultValue: 0);
+
+            migrationBuilder.AddColumn<int>(
+                name: "RoundsPerSet",
+                table: "pomodoro_rooms",
+                type: "integer",
+                nullable: false,
+                defaultValue: 4);
+
+            migrationBuilder.AddColumn<int>(
+                name: "StopAfterRound",
                 table: "pomodoro_rooms",
                 type: "integer",
                 nullable: false,

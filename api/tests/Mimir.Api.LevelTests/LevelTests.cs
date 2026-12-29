@@ -298,8 +298,8 @@ public partial class LevelTests(TestServer server)
         async Task<JsonElement> Set(int focus, bool? restart)
         {
             object body = restart is { } r
-                ? new { focusMinutes = focus, shortBreakMinutes = 5, longBreakMinutes = 15, roundsPerSet = 4, weeklyGoalMinutes = 0, restartPhase = r }
-                : new { focusMinutes = focus, shortBreakMinutes = 5, longBreakMinutes = 15, roundsPerSet = 4, weeklyGoalMinutes = 0 };
+                ? new { focusMinutes = focus, shortBreakMinutes = 5, weeklyGoalMinutes = 0, restartPhase = r }
+                : new { focusMinutes = focus, shortBreakMinutes = 5, weeklyGoalMinutes = 0 };
             var (status, _) = await server.CallAsync(user, HttpMethod.Put, $"{room}/settings", body);
             Equal(true, status is 200 or 204, $"ayar yanıtı {status}");
             return (await server.CallAsync(user, HttpMethod.Get, $"{room}")).Body;
@@ -310,7 +310,6 @@ public partial class LevelTests(TestServer server)
         Equal(true, Left(state) is > 880 and <= 900, $"dokunulmayan tur {Left(state)}");
         state = await Set(40, true);
         Equal(true, Left(state) is > 2380 and <= 2400, $"süren tur {Left(state)}");
-        Equal(1, state.GetProperty("round").GetInt32(), "tur sayısı");
         Equal(true, state.GetProperty("groupSeconds").GetInt32() is >= 600 and < 620, "çalışılan süre bir kez sayılır");
         await server.CallAsync(user, HttpMethod.Post, $"{room}/pause");
         state = await Set(30, true);
@@ -325,8 +324,8 @@ public partial class LevelTests(TestServer server)
     {
         var user = await server.UserAsync();
         var (_, state) = await server.CallAsync(user, HttpMethod.Get, $"{await server.RoomAsync(0, user)}");
-        string[] old = ["conversationId", "phase", "round", "roundsPerSet", "stopAfterRound", "secondsLeft", "phaseSeconds", "paused",
-            "focusMinutes", "shortBreakMinutes", "longBreakMinutes", "canManage", "isAdmin", "seated", "seats", "race", "groupSeconds",
+        string[] old = ["conversationId", "phase", "secondsLeft", "phaseSeconds", "paused",
+            "focusMinutes", "shortBreakMinutes", "canManage", "isAdmin", "seated", "seats", "race", "groupSeconds",
             "weeklyGoalMinutes", "champion", "feed", "members"];
         Equal(string.Join(",", old.Concat(["levels", "lessons", "askGoal", "goalCardId", "dueCards", "music"])), string.Join(",", state.EnumerateObject().Select(p => p.Name)), "alanlar");
         Equal(1, Mine(state).GetProperty("level").GetInt32(), "yeni kullanıcı");

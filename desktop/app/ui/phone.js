@@ -52,7 +52,7 @@ const Phone = (() => {
   };
   const room = new PomodoroRoom($('room'), host, voice);
 
-  const PAGES = ['room', 'plan', 'calendar', 'lessons', 'race', 'level'];
+  const PAGES = ['room', 'plan', 'calendar', 'race', 'level'];
   let entry = 'room', view = 'room';
   function select(tab) {
     view = tab;

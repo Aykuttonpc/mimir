@@ -264,7 +264,6 @@ public partial class LevelTests
         Equal(60, Stayed(pages[1], ali), "odak ile oturuş iki kez sayılmaz");
         Equal(65, Stayed(pages[1], ece), "iki parça toplanır");
         Equal(25 * 60, Person(pages[1], ali).GetProperty("focusSeconds").GetInt32(), "odak");
-        Equal(1, Person(pages[1], ali).GetProperty("rounds").GetInt32(), "tur");
         Equal("Rapor", Person(pages[1], ali).GetProperty("done").EnumerateArray().Single().GetString(), "o oturumda biten kart");
         Equal(25, Stayed(pages[2], ece), "eski kayıt");
         Equal(0, (await Pages(room, ece, Noon.AddMonths(1))).Count, "başka ay");

@@ -17,6 +17,7 @@ public sealed class AdminTests(TestServer server)
 
     internal HttpClient From(string address) => new(new SocketsHttpHandler
     {
+        AllowAutoRedirect = false,
         ConnectCallback = async (c, ct) =>
         {
             var s = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
@@ -83,5 +84,21 @@ public sealed class AdminTests(TestServer server)
         vpn.DefaultRequestHeaders.Authorization = new("Bearer", jwt.IssueAccessToken(admin).Value);
         Check((await vpn.GetStringAsync("api/admin/monitor")).Contains(Monitor), "yönetici izleme adresini alamadı");
         Check(await Get("127.0.0.1", admin, "api/messages/pending") == HttpStatusCode.OK, "açık oturum mesaj alamadı");
+    }
+
+    public async Task Kisa_izleme_adresi_yalnizca_VPNden_yonlendirir()
+    {
+        async Task<HttpResponseMessage> Open(string from)
+        {
+            using var http = From(from);
+            // Tarayıcı sürüm başlığı göndermez.
+            http.DefaultRequestHeaders.Remove("X-App-Version");
+            return await http.GetAsync("grafana");
+        }
+        var refused = await Open("127.0.0.1");
+        Check(refused.StatusCode == HttpStatusCode.Forbidden, $"dışarıdan {refused.StatusCode}");
+        Check(!(await refused.Content.ReadAsStringAsync()).Contains(Monitor), "izleme adresi dışarıya söylendi");
+        var sent = await Open(Vpn);
+        Check(sent.StatusCode == HttpStatusCode.Redirect && sent.Headers.Location?.OriginalString == Monitor, $"VPN'den {sent.StatusCode}");
     }
 }

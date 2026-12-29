@@ -1,9 +1,8 @@
 'use strict';
 
-/* Grubun ortak panosu, oturum defteri ve tur başındaki hedef sorusu. Kartları gruptaki herkes görür. */
+/* Grubun ortak panosu, oturum defteri ve odak başındaki hedef sorusu. Kartları gruptaki herkes görür. */
 class RoomBoard {
   static STATES = { Backlog: 'Bekleyen', Todo: 'Yapılacak', Doing: 'Yapılıyor', Done: 'Bitti' };
-  static NEXT = { Backlog: ['Todo', 'Sıraya al'], Todo: ['Doing', 'Başla'], Doing: ['Done', 'Bitti'], Done: ['Todo', 'Geri aç'] };
   static PRIORITIES = { 1: 'Önce bu', 2: 'Normal', 3: 'Acelesi yok' };
   static MAX_TAGS = 5;
 
@@ -12,15 +11,12 @@ class RoomBoard {
     this.host = host;
     this.act = act;
     this.node = el('div', { className: 'tools' }, el('button', { textContent: 'Kayıt defteri', on: { click: () => this.openLog() } }));
-    this.dueText = el('p');
-    this.due = el('div', { className: 'duenote', role: 'status', hidden: true }, this.dueText,
-      el('button', { textContent: 'Yalnız benimkiler', on: { click: () => { this.#filter('me'); } } }));
-
+    this.due = el('button', { className: 'duenote', hidden: true, title: 'Yalnız benim işlerimi göster', on: { click: () => this.#filter('me') } });
     this.error = el('p', { className: 'error', role: 'alert' });
     this.note = el('p', { className: 'quiet' });
     this.filters = el('div', { className: 'filters' });
     this.columns = el('div', { className: 'columns' });
-    this.panel = el('section', { className: 'planpage', ariaLabel: 'Planlama', hidden: true }, this.due, this.filters, this.note, this.error, this.columns);
+    this.panel = el('section', { className: 'planpage', ariaLabel: 'Planlama', hidden: true }, this.filters, this.error, this.columns);
     this.logBody = el('div', { className: 'logbook' });
     this.log = this.#dialog('logsheet', 'Kayıt defteri', this.logBody);
     this.form = el('dialog', { className: 'roomsheet' });
@@ -37,7 +33,7 @@ class RoomBoard {
     const due = state.dueCards ?? 0;
     this.host.due(due);
     this.due.hidden = !due;
-    this.dueText.textContent = due === 1 ? 'Bir işinin zamanı geldi, hâlâ bitmedi.' : `${due} işinin zamanı geldi, hâlâ bitmedi.`;
+    this.due.textContent = `${due} işinin zamanı geldi`;
     if (!this.panel.hidden) void this.#load();
     if (!state.askGoal) {
       this.asked = false;
@@ -117,76 +113,95 @@ class RoomBoard {
     label.value = this.tag ?? '';
     const held = this.filters.contains(document.activeElement) && document.activeElement.tagName;
     const at = held && [...this.filters.children].indexOf(document.activeElement);
-    this.filters.replaceChildren(chip('all', 'Herkes'), chip('me', 'Yalnız ben'), pick, label);
+    this.filters.replaceChildren(chip('all', 'Herkes'), chip('me', 'Yalnız ben'), pick, label, this.due, this.note);
     if (held) this.filters.children[at]?.focus();
-    this.note.textContent = `Panoyu gruptaki herkes görür. Üzerinde en az ${board.cardMinutes} dakika çalışıp bitirdiğin iş +${board.cardBonus} puan, günde en çok ${board.cardsPerDay} iş.`;
+    this.note.textContent = `${board.cardMinutes} dk çalışıp bitirdiğin iş +${board.cardBonus} puan`;
+    this.note.title = `Panoyu gruptaki herkes görür. Günde en çok ${board.cardsPerDay} iş puan getirir.`;
 
     const focused = this.columns.contains(document.activeElement) ? document.activeElement.dataset.key : null;
-    const [left, tops] = [this.columns.scrollLeft, [...this.columns.children].map((c) => c.lastChild.scrollTop)];
+    const [left, top, tops] = [this.columns.scrollLeft, this.columns.scrollTop, [...this.columns.children].map((c) => c.lastChild.scrollTop)];
     this.columns.replaceChildren(...Object.entries(RoomBoard.STATES).map(([state, name]) => {
       const cards = board.cards.filter((c) => c.state === state && this.#matches(c));
       const count = state === 'Done' && who === 'all' && !this.tag ? board.doneCount : cards.length;
-      const add = el('button', { textContent: 'İş ekle', className: 'addcard', ariaLabel: `${name} sütununa iş ekle`, on: { click: () => this.#edit(null, state) } });
+      const add = el('button', { textContent: '+', className: 'addcard', title: 'İş ekle', ariaLabel: `${name} bölümüne iş ekle`, on: { click: () => this.#edit(null, state) } });
       add.dataset.key = `ekle-${state}`;
       const column = el('section', { className: 'column', ariaLabel: name },
-        el('header', {}, el('h3', { textContent: name }), el('span', { className: 'quiet', textContent: count })),
-        state === 'Done' ? null : add,
+        el('header', {}, el('h3', { textContent: name }), el('span', { className: 'count', textContent: count }), state === 'Done' ? null : add),
         el('ul', {}, ...cards.map((c) => this.#card(c))));
       column.dataset.state = state;
       return column;
     }));
-    this.columns.scrollLeft = left;
+    Object.assign(this.columns, { scrollLeft: left, scrollTop: top });
     [...this.columns.children].forEach((c, i) => { c.lastChild.scrollTop = tops[i] ?? 0; });
     if (focused) [...this.columns.querySelectorAll('[data-key]')].find((n) => n.dataset.key === focused)?.focus({ preventScroll: true });
   }
 
   #card(card) {
-    const [next, label] = RoomBoard.NEXT[card.state];
     const due = card.dueOn && dueLabel(card.dueOn, card.state === 'Done');
     const title = el('button', { className: 'title', textContent: card.title, on: { click: () => this.#edit(card) } });
     title.dataset.key = `kart-${card.id}`;
-    const step = el('button', { className: 'step', textContent: label, ariaLabel: `${label}: ${card.title}`, on: { click: () => this.#move(card, next) } });
-    step.dataset.key = `adim-${card.id}`;
-    const owner = card.assignee ? avatar(card.assignee) : null;
-    if (owner) Object.assign(owner, { title: card.assignee, ariaLabel: card.assignee });
-    owner?.setAttribute('role', 'img');
-    const node = el('li', { className: `card p${card.priority}` }, title, owner,
-      el('div', { className: 'about' },
-        due ? el('span', { className: `due ${due.kind}`, textContent: due.text }) : null,
-        card.focusSeconds >= 60 ? el('span', { textContent: duration(card.focusSeconds), title: 'Çalışılan süre' }) : null,
-        ...(card.tags ?? []).map((t) => tagged(el('span', { className: 'tag', textContent: t }), t))), step);
+    const facts = [
+      due ? el('span', { className: `due ${due.kind}`, textContent: due.text }) : null,
+      card.focusSeconds >= 60 ? el('span', { textContent: duration(card.focusSeconds), title: 'Çalışılan süre' }) : null,
+    ].filter(Boolean);
+    const tags = (card.tags ?? []).map((t) => tagged(el('span', { className: 'tag', textContent: t }), t));
+    const node = el('li', { className: `card p${card.priority}` }, title,
+      el('div', { className: 'foot' }, card.assignee ? avatar(card.assignee) : null, el('div', { className: 'about' }, ...facts, ...tags)));
+    node.title = `${card.assignee ?? 'Sahipsiz'} · Öncelik: ${RoomBoard.PRIORITIES[card.priority]}`;
     node.addEventListener('pointerdown', (e) => this.#drag(e, node, card));
     return node;
   }
 
-  /** Fareyle taşıma. Tarayıcının kendi sürüklemesi Windows penceresinde dosya bırakma sanılıyor. */
+  /** Fareyle ya da basılı tutarak taşıma. Tarayıcının kendi sürüklemesi Windows penceresinde dosya bırakma sanılıyor. */
   #drag(start, node, card) {
-    if (start.pointerType !== 'mouse' || start.button !== 0 || start.target.closest('.step')) return;
-    let ghost = null, over = null;
-    const move = (e) => {
-      if (!ghost) {
-        if (Math.hypot(e.clientX - start.clientX, e.clientY - start.clientY) < 6) return;
-        const box = node.getBoundingClientRect();
-        ghost = node.cloneNode(true);
-        ghost.classList.add('ghost');
-        ghost.style.width = `${box.width}px`;
-        ghost.offset = [start.clientX - box.left, start.clientY - box.top];
-        node.classList.add('held');
-        this.panel.append(ghost);
-      }
-      e.preventDefault();
-      ghost.style.transform = `translate(${e.clientX - ghost.offset[0]}px, ${e.clientY - ghost.offset[1]}px)`;
+    if (start.button !== 0) return;
+    const mouse = start.pointerType === 'mouse';
+    let ghost = null, over = null, at = start, frame = 0;
+    const lift = () => {
+      const box = node.getBoundingClientRect();
+      ghost = node.cloneNode(true);
+      ghost.classList.add('ghost');
+      ghost.style.width = `${box.width}px`;
+      ghost.offset = [start.clientX - box.left, start.clientY - box.top];
+      node.classList.add('held');
+      this.panel.append(ghost);
+      this.columns.classList.add('dragging');
+      follow();
+    };
+    // Sığmayan sütunlar, kart kenara gelince kendiliğinden kayar.
+    const follow = () => {
+      ghost.style.transform = `translate(${at.clientX - ghost.offset[0]}px, ${at.clientY - ghost.offset[1]}px)`;
+      const box = this.columns.getBoundingClientRect();
+      this.columns.scrollLeft += at.clientX > box.right - 36 ? 9 : at.clientX < box.left + 36 ? -9 : 0;
       over?.classList.remove('over');
-      over = document.elementFromPoint(e.clientX, e.clientY)?.closest('.column') ?? null;
+      over = document.elementFromPoint(at.clientX, at.clientY)?.closest('.column') ?? null;
       over?.classList.add('over');
+      frame = requestAnimationFrame(follow);
+    };
+    const hold = mouse ? 0 : setTimeout(lift, 300);
+    const still = (e) => { if (ghost) e.preventDefault(); };
+    const move = (e) => {
+      if (e.pointerId !== start.pointerId) return;
+      at = e;
+      if (ghost) return e.preventDefault();
+      if (Math.hypot(e.clientX - start.clientX, e.clientY - start.clientY) < 6) return;
+      if (mouse) lift(); else end(e);
     };
     const end = (e) => {
+      if (e.pointerId !== start.pointerId) return;
+      clearTimeout(hold);
+      // Hızlı bırakmada son yer henüz çizilmemiş olabilir.
+      if (ghost && e.type === 'pointerup') { at = e; follow(); }
+      cancelAnimationFrame(frame);
       removeEventListener('pointermove', move);
       removeEventListener('pointerup', end);
       removeEventListener('pointercancel', end);
+      removeEventListener('touchmove', still);
+      removeEventListener('contextmenu', still);
       if (!ghost) return;
       ghost.remove();
       node.classList.remove('held');
+      this.columns.classList.remove('dragging');
       over?.classList.remove('over');
       // Bırakınca gelen tıklama kartı açmasın.
       addEventListener('click', (c) => { c.stopPropagation(); c.preventDefault(); }, { capture: true, once: true, signal: AbortSignal.timeout(50) });
@@ -195,6 +210,8 @@ class RoomBoard {
     addEventListener('pointermove', move);
     addEventListener('pointerup', end);
     addEventListener('pointercancel', end);
+    addEventListener('touchmove', still, { passive: false });
+    addEventListener('contextmenu', still);
   }
 
   #edit(card, state = 'Todo') {
@@ -209,15 +226,21 @@ class RoomBoard {
     const owner = el('select', {}, option('', 'Sahipsiz'), ...this.state.members.map((m) => option(m.userId, m.userId === me ? `${m.username} (sen)` : m.username)));
     owner.value = card ? card.assigneeId ?? '' : this.state.members.some((m) => m.userId === this.who) ? this.who : this.who === 'none' ? '' : me;
     const due = el('input', { type: 'date', value: card?.dueOn ?? '', min: '2020-01-01', max: '2100-12-31' });
-    const day = (label, value) => el('button', { type: 'button', textContent: label, on: { click: () => { due.value = value; } } });
+    const days = el('div', { className: 'days' }, ...[['Bugün', dayFrom(0)], ['Yarın', dayFrom(1)], ['3 gün', dayFrom(3)], ['Bir hafta', dayFrom(7)], ['Tarihsiz', '']].map(([label, value]) => {
+      const pick = el('button', { type: 'button', textContent: label, on: { click: () => { due.value = value; mark(); } } });
+      pick.value = value;
+      return pick;
+    }));
+    const mark = () => { for (const pick of days.children) pick.ariaPressed = String(pick.value === due.value); };
+    due.addEventListener('input', mark);
+    mark();
     const field = (label, input) => el('label', { className: 'field' }, el('span', { textContent: label }), input);
     const tags = this.#tags(card?.tags ?? (this.tag ? [this.tag] : []));
     const remove = card?.canDelete ? el('button', { type: 'button', className: 'danger', textContent: 'Sil', on: { click: () => this.#remove(card) } }) : null;
     this.#fill(this.form, card ? 'İşi düzenle' : 'Yeni iş', [
-      field('Ne yapılacak', title), field('Not', note),
+      field('Ne yapılacak', title), field('Son tarih', due), days, field('Not', note),
       el('div', { className: 'pair' }, field('Kim yapacak', owner), field('Durum', column)),
-      el('div', { className: 'pair' }, field('Öncelik', priority), field('Bitirme tarihi', due)),
-      el('div', { className: 'days' }, day('Bugün', dayFrom(0)), day('Yarın', dayFrom(1)), day('Bir hafta', dayFrom(7)), day('Tarihsiz', '')),
+      field('Öncelik', priority),
       tags.node,
       el('p', { className: 'quiet', textContent: 'Tarihi gelen iş bitmediyse sahibine uygulamada ve e-postayla hatırlatılır.' }),
     ], 'Kaydet', async () => {
@@ -268,9 +291,9 @@ class RoomBoard {
     'Sil', () => this.#change('deleteCard', { cardId: card.id }), null, 'danger');
   }
 
-  // ───── Tur başındaki soru ─────
+  // ───── Odak başındaki soru ─────
 
-  /** Aynı tur için bir kez kendiliğinden açılır; kapatan kişi hedefini odadan yine yazabilir. */
+  /** Aynı odak için bir kez kendiliğinden açılır; kapatan kişi hedefini odadan yine yazabilir. */
   offer() {
     if (!this.state.askGoal || this.asked || this.dialogs.some((d) => d.open)) return;
     this.asked = true;
@@ -292,7 +315,7 @@ class RoomBoard {
       if (!failed) this.ask.close();
     };
     const text = el('input', { maxLength: 120, placeholder: 'Yeni hedef yaz', ariaLabel: 'Yeni hedef' });
-    const heading = el('h2', { textContent: 'Bu turda hedefin ne?', id: 'hedef-baslik' });
+    const heading = el('h2', { textContent: 'Bu odakta hedefin ne?', id: 'hedef-baslik' });
     this.ask.setAttribute('aria-labelledby', heading.id);
     this.ask.replaceChildren(el('div', { className: 'choices' }, heading,
       cards.length ? el('ul', {}, ...cards.slice(0, 30).map((c) => {
@@ -350,7 +373,7 @@ class RoomBoard {
         bar.style.setProperty('--at', p.staySeconds / most);
         return el('li', {}, avatar(p.username), el('div', {},
           el('div', { className: 'who' }, el('strong', { textContent: p.username }), el('span', { textContent: `${duration(p.staySeconds)} kaldı` })), bar,
-          el('small', { textContent: p.focusSeconds >= 60 ? `${duration(p.focusSeconds)} odak${p.rounds ? `, ${p.rounds} tur bitirdi` : ''}` : 'Odak süresi yok' }),
+          el('small', { textContent: p.focusSeconds >= 60 ? `${duration(p.focusSeconds)} odak` : 'Odak süresi yok' }),
           ...p.done.map((d) => el('small', { className: 'finishedcard', textContent: `Bitirdi: ${d}` }))));
       })));
   }

@@ -1,6 +1,6 @@
 namespace Mimir.Api.Domain;
 
-public enum PomodoroPhase { Idle, Focus, ShortBreak, LongBreak }
+public enum PomodoroPhase { Idle, Focus, ShortBreak }
 
 /// <summary> Pomodoro grubunun ortak sayacı; grup başına bir satır. </summary>
 public class PomodoroRoom
@@ -8,20 +8,14 @@ public class PomodoroRoom
     public Guid ConversationId { get; set; }
     public int FocusMinutes { get; set; } = 25;
     public int ShortBreakMinutes { get; set; } = 5;
-    public int LongBreakMinutes { get; set; } = 15;
-    /// <summary> Kaç turda bir uzun mola verilir. </summary>
-    public int RoundsPerSet { get; set; } = 4;
 
     public PomodoroPhase Phase { get; set; }
-    public int Round { get; set; }
     public DateTime PhaseStartedAt { get; set; } = DateTime.UtcNow;
     /// <summary> Çalışan evrenin bitişi; durakta ve boşta null. </summary>
     public DateTime? PhaseEndsAt { get; set; }
     public int? PausedSecondsLeft { get; set; }
 
     public int WeeklyGoalMinutes { get; set; }
-    /// <summary> Takvimden başlatılan oturumda sayaç bu turdan sonra durur; 0 ise durmaz. </summary>
-    public int StopAfterRound { get; set; }
 }
 
 /// <summary> Odada oturan üye. Ekran kapalıyken de sürer; uzun süre ses çıkmazsa kalkmış sayılır. </summary>
@@ -64,7 +58,7 @@ public class PomodoroSession
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid ConversationId { get; set; }
     public DateTime StartsAt { get; set; }
-    public int Rounds { get; set; }
+    public DateTime EndsAt { get; set; }
     public bool Reminded { get; set; }
 }
 

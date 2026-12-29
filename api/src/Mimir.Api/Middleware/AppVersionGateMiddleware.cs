@@ -24,6 +24,7 @@ public class AppVersionGateMiddleware
         "/health",
         "/hubs/",
         "/muzik",
+        "/grafana",
     };
 
     public AppVersionGateMiddleware(RequestDelegate next, ILogger<AppVersionGateMiddleware> logger)

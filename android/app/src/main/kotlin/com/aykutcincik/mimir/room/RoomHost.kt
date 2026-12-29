@@ -51,7 +51,7 @@ object RoomHost {
     private val FILES = mapOf(
         "room.html" to "text/html", "style.css" to "text/css", "room.css" to "text/css",
         "dom.js" to "text/javascript", "room.js" to "text/javascript", "levels.js" to "text/javascript",
-        "lessons.js" to "text/javascript", "board.js" to "text/javascript", "phone.js" to "text/javascript",
+        "board.js" to "text/javascript", "phone.js" to "text/javascript",
         "tur.js" to "text/javascript", "tur-sahne.js" to "text/javascript",
         "hikaye.css" to "text/css", "hikaye.js" to "text/javascript", "hikaye-metin.js" to "text/javascript",
         "hikaye-sahne.js" to "text/javascript", "hikaye-bolumler.js" to "text/javascript", "hikaye-heykel.js" to "text/javascript",
@@ -284,7 +284,6 @@ object RoomHost {
                     "session_gone" -> "Bu oturum artık takvimde yok."
                     "session_over" -> "Bu oturumun zamanı geçti."
                     "too_many_sessions" -> "Takvimde en çok 100 oturum bekleyebilir."
-                    "timer_running" -> "Sayaç zaten çalışıyor."
                     "invalid_video" -> "Bu bir YouTube video bağlantısı değil."
                     "no_music" -> "Odada çalan müzik yok."
                     "invalid_tags" -> "Bir işe en çok 5 etiket konur, her biri en çok 24 harf."
@@ -346,7 +345,6 @@ object RoomHost {
             "addSession" -> "POST" to "/calendar"
             "deleteSession" -> "DELETE" to "/calendar/${value?.getString("sessionId")}"
             "voteSession" -> "PUT" to "/calendar/${value?.getString("sessionId")}/vote"
-            "startSession" -> "POST" to "/calendar/${value?.getString("sessionId")}/start"
             "manager" -> "PUT" to "/managers/${value?.getString("userId")}"
             else -> throw RoomError("Bilinmeyen eylem: $action")
         }

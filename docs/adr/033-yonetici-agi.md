@@ -15,6 +15,8 @@ internetteki herkes bunu yapabilirdi.
   değilse yanıt herkesteki gibi `invalid_credentials` olur.
 - Bütün `/api/admin` uçları aynı denetimden geçer; önceden açılmış oturum ya da
   çalınmış anahtar dışarıda yönetim yapamaz.
+- `/grafana`, izinli ağdan geleni izleme panosuna (`ADMIN_MONITOR_URL`) yönlendirir;
+  başkasına adresi söylemeden 403 döner. Panonun kendisi de yalnız VPN'den açılır.
 - Önceden açılmış oturum dışarıda mesajlaşmayı sürdürür. Aksi hâlde VPN her
   kapandığında yönetici mesaj alamazdı.
 

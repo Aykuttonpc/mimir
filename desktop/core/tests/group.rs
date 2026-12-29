@@ -111,7 +111,7 @@ fn everyone_reads(people: &[&Client], chat: &str, last: &[&str]) {
 #[test]
 #[ignore = "çalışan bir sunucu ister"]
 fn grup_sifrelenir_uyeler_degisir() {
-    let (deniz, _) = device("deniz");
+    let (deniz, _) = sole_device("deniz");
     let (ece, ece_store) = device("ece");
     let (firat, _) = device("firat");
     let gul_id = deniz.friends().unwrap().into_iter().find(|f| f.username == "gul").unwrap().user_id;

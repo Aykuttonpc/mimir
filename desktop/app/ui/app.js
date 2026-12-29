@@ -451,7 +451,8 @@ function selectTab(tab) {
   const { id, title, pomodoro } = state.open;
   if (pomodoro) state.tab = tab;
   $('tabs').hidden = !pomodoro;
-  for (const name of ['room', 'chat', 'plan', 'calendar', 'lessons', 'race', 'level']) $(`tab-${name}`).setAttribute('aria-current', String(tab === name));
+  $('open-chat').classList.toggle('planning', tab === 'plan');
+  for (const name of ['room', 'chat', 'plan', 'calendar', 'race', 'level']) $(`tab-${name}`).setAttribute('aria-current', String(tab === name));
   $('room').hidden = tab === 'chat';
   $('talk').hidden = tab !== 'chat';
   room.music.watch(pomodoro ? id : null);
