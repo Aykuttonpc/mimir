@@ -288,6 +288,39 @@ public partial class LevelTests(TestServer server)
         Equal(true, points is 24 or 25, $"25 dakikalık turun puanı {points}");
     }
 
+    public async Task Yeni_sure_istenirse_suren_turu_bastan_baslatir()
+    {
+        var user = await server.UserAsync();
+        var room = await server.RoomAsync(0, user);
+        await server.CallAsync(user, HttpMethod.Post, $"{room}/seat");
+        await server.CallAsync(user, HttpMethod.Post, $"{room}/start");
+        await Rewind(room, 10);
+        async Task<JsonElement> Set(int focus, bool? restart)
+        {
+            object body = restart is { } r
+                ? new { focusMinutes = focus, shortBreakMinutes = 5, longBreakMinutes = 15, roundsPerSet = 4, weeklyGoalMinutes = 0, restartPhase = r }
+                : new { focusMinutes = focus, shortBreakMinutes = 5, longBreakMinutes = 15, roundsPerSet = 4, weeklyGoalMinutes = 0 };
+            var (status, _) = await server.CallAsync(user, HttpMethod.Put, $"{room}/settings", body);
+            Equal(true, status is 200 or 204, $"ayar yanıtı {status}");
+            return (await server.CallAsync(user, HttpMethod.Get, $"{room}")).Body;
+        }
+        static int Left(JsonElement s) => s.GetProperty("secondsLeft").GetInt32();
+        // Eski sürümler alanı göndermez; onlarda süren tur bozulmamalı.
+        var state = await Set(50, null);
+        Equal(true, Left(state) is > 880 and <= 900, $"dokunulmayan tur {Left(state)}");
+        state = await Set(40, true);
+        Equal(true, Left(state) is > 2380 and <= 2400, $"süren tur {Left(state)}");
+        Equal(1, state.GetProperty("round").GetInt32(), "tur sayısı");
+        Equal(true, state.GetProperty("groupSeconds").GetInt32() is >= 600 and < 620, "çalışılan süre bir kez sayılır");
+        await server.CallAsync(user, HttpMethod.Post, $"{room}/pause");
+        state = await Set(30, true);
+        Equal(1800, Left(state), "duraklatılmış tur");
+        Equal(true, state.GetProperty("paused").GetBoolean(), "duraklatılmış kalır");
+        await server.CallAsync(user, HttpMethod.Post, $"{room}/stop");
+        state = await Set(20, true);
+        Equal("Idle", state.GetProperty("phase").GetString(), "duran sayaç kendiliğinden başlamaz");
+    }
+
     public async Task Yanit_eski_alanlarini_korur()
     {
         var user = await server.UserAsync();

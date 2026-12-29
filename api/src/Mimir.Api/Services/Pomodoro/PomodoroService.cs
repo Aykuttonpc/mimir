@@ -379,12 +379,20 @@ public class PomodoroService(
         var live = 0;
         await foreach (var seat in Seats(id)) live += Uncounted(room, seat, now);
         await levels.WeekGoalAsync(room, req.WeeklyGoalMinutes, live, now, ct);
-        // Süren evre bozulmaz; yeni süreler bir sonrakinde başlar.
+        // İstenmedikçe süren evre bozulmaz; yeni süreler bir sonrakinde başlar.
         room.FocusMinutes = req.FocusMinutes;
         room.ShortBreakMinutes = req.ShortBreakMinutes;
         room.LongBreakMinutes = req.LongBreakMinutes;
         room.RoundsPerSet = req.RoundsPerSet;
         room.WeeklyGoalMinutes = req.WeeklyGoalMinutes;
+        if (!req.RestartPhase || room.Phase == PomodoroPhase.Idle) return;
+        // O ana kadar çalışılan süre kaybolmasın diye önce yazılır.
+        await foreach (var seat in Seats(id)) Count(room, seat, now, completed: false);
+        var paused = room.PausedSecondsLeft is not null;
+        Begin(room, room.Phase, room.Round, now);
+        if (!paused) return;
+        room.PausedSecondsLeft = Length(room, room.Phase) * 60;
+        room.PhaseEndsAt = null;
     }, ct);
 
     // ───── Plan ─────

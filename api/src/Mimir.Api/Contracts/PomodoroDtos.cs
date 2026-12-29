@@ -129,7 +129,8 @@ public record PomodoroSettingsRequest(
     [Range(1, 60)] int ShortBreakMinutes,
     [Range(1, 90)] int LongBreakMinutes,
     [Range(2, 12)] int RoundsPerSet,
-    [Range(0, 100_000)] int WeeklyGoalMinutes
+    [Range(0, 100_000)] int WeeklyGoalMinutes,
+    bool RestartPhase = false           // Süren tur ya da mola yeni süreyle baştan sayılsın
 );
 /// <summary> Listeden seçilen hedefte metin sunucudaki satırdan alınır. </summary>
 public record PomodoroGoalRequest(

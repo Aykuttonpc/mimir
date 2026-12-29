@@ -344,6 +344,8 @@ fn pomodoro_odasi() {
 
     act(&burak, "settings", json!({ "focusMinutes": 50, "shortBreakMinutes": 10, "longBreakMinutes": 20, "roundsPerSet": 2, "weeklyGoalMinutes": 600 })).unwrap();
     assert!(act(&burak, "settings", json!({ "focusMinutes": 0, "shortBreakMinutes": 10, "longBreakMinutes": 20, "roundsPerSet": 2, "weeklyGoalMinutes": 0 })).is_err());
+    let s = act(&burak, "settings", json!({ "focusMinutes": 40, "shortBreakMinutes": 10, "longBreakMinutes": 20, "roundsPerSet": 2, "weeklyGoalMinutes": 600, "restartPhase": true })).unwrap();
+    assert!((2390..=2400).contains(&s["secondsLeft"].as_i64().unwrap()));
     assert_eq!(act(&burak, "skip", Value::Null).unwrap()["phase"], "LongBreak");
 
     // Son kişi çıkınca sayaç durur, kazanılan süre kalır

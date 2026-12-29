@@ -211,6 +211,7 @@ class PomodoroRoom {
       else if (s.canManage) {
         controls.push(s.paused ? button('Devam et', () => this.#act('start'), 'primary') : button('Duraklat', () => this.#act('pause')));
         controls.push(button(s.phase === 'Focus' ? 'Molaya geç' : 'Molayı bitir', () => this.#act('skip')));
+        controls.push(button('Durdur', () => this.#stopForm(), 'danger'));
       }
       controls.push(button('Odadan ayrıl', () => this.#act('leave')));
     }
@@ -395,6 +396,12 @@ class PomodoroRoom {
     if (!this.dialog.open) this.dialog.showModal();
   }
 
+  #stopForm() {
+    this.#form('Sayaç durdurulsun mu?', [
+      el('p', { className: 'quiet', textContent: 'Sayaç odadaki herkes için durur ve sonraki başlatma 1. turdan sayar. Şimdiye kadar çalıştığınız süre silinmez.' }),
+    ], 'Durdur', () => this.#act('stop'));
+  }
+
   #settingsForm() {
     const s = this.state;
     const number = (value, min, max) => el('input', { type: 'number', min, max, value, required: true, inputMode: 'numeric' });
@@ -402,12 +409,17 @@ class PomodoroRoom {
     const goal = number(Math.round(s.weeklyGoalMinutes / 60), 0, 1000);
     const preset = (label, focus, short, long) => el('button', { type: 'button', textContent: label, on: { click: () => { inputs.focusMinutes.value = focus; inputs.shortBreakMinutes.value = short; inputs.longBreakMinutes.value = long; } } });
     const row = (label, input) => el('label', { className: 'field' }, el('span', { textContent: label }), input);
+    const restart = el('input', { type: 'checkbox' });
+    const now = s.phase === 'Focus' ? 'Süren turu' : 'Süren molayı';
     this.#form('Süreler ve hedef', [
       el('div', { className: 'controls' }, preset('25 / 5', 25, 5, 15), preset('50 / 10', 50, 10, 20)),
       row('Odak (dakika)', inputs.focusMinutes), row('Kısa mola', inputs.shortBreakMinutes), row('Uzun mola', inputs.longBreakMinutes),
       row('Kaç turda bir uzun mola', inputs.roundsPerSet), row('Grubun haftalık hedefi (saat, 0 = yok)', goal),
-      el('p', { className: 'quiet', textContent: 'Süren tur bozulmaz, yeni süreler bir sonrakinde başlar.' }),
-    ], 'Kaydet', () => this.#act('settings', { ...Object.fromEntries(Object.entries(inputs).map(([k, v]) => [k, Number(v.value)])), weeklyGoalMinutes: Number(goal.value) * 60 }));
+      ...(s.phase === 'Idle' ? [] : [
+        el('label', { className: 'field check' }, el('span', { textContent: `${now} yeni süreyle baştan başlat` }), restart),
+        el('p', { className: 'quiet', textContent: 'İşaretlemezsen süren bölüm bozulmaz, yeni süreler bir sonrakinde başlar. Çalıştığınız süre iki durumda da sayılır.' }),
+      ]),
+    ], 'Kaydet', () => this.#act('settings', { ...Object.fromEntries(Object.entries(inputs).map(([k, v]) => [k, Number(v.value)])), weeklyGoalMinutes: Number(goal.value) * 60, restartPhase: restart.checked }));
   }
 
   #planForm() {
