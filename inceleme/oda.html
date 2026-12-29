@@ -1,0 +1,24 @@
+<!doctype html><meta charset=utf-8>
+<link rel=stylesheet href="/desktop/app/ui/style.css"><link rel=stylesheet href="/desktop/app/ui/room.css">
+<body style="overflow:auto"><div class="room" data-phase="Focus" data-paused="false"><div class=dial style="width:260px"></div>
+<canvas id=kursu style="width:520px;height:260px"></canvas><canvas id=odul style="width:180px;height:180px"></canvas><div id=ucan></div></div>
+<script type=module>
+// Makinede ekran kartı yok; sahne yazılım çizimini reddetmesin.
+const eski = HTMLCanvasElement.prototype.getContext;
+HTMLCanvasElement.prototype.getContext = function (tur, s) { return eski.call(this, tur, s && { ...s, failIfMajorPerformanceCaveat: false }); };
+const { Stage } = await import('/desktop/app/ui/sahne.js');
+const oda = document.querySelector('.room'), dial = document.querySelector('.dial');
+dial.innerHTML = ['runes', 'runes lit'].map((c) => `<svg class="${c}" viewBox="0 0 100 100"><path d="M10 10L90 90M50 0V100M0 50H100"/></svg>`).join('');
+let hata = '', n = 0, cizim = 0;
+const sahne = new Stage(oda, () => { hata = 'baglam-gitti'; });
+await sahne.load(document.querySelector('#kursu'), document.querySelector('#odul')).catch((e) => { hata = String(e); });
+const asil = CanvasRenderingContext2D.prototype.drawImage;
+CanvasRenderingContext2D.prototype.drawImage = function (...a) { cizim++; return asil.apply(this, a); };
+const bas = performance.now();
+(function tik() {
+  n++; oda.dispatchEvent(new Event('pointermove')); dial.style.setProperty('--done', n * 3 % 360 + 'deg');
+  if (n % 40 === 0) { const c = document.createElement('canvas'); c.style.cssText = 'width:90px;height:90px'; document.querySelector('#ucan').replaceChildren(c); sahne.cheer(c, ['ates', 'cekic', 'gemi', 'kuyu'][n / 40 % 4]); sahne.hop(); }
+  document.title = `kare=${n} tuval=${cizim} hiz=${(n * 1000 / (performance.now() - bas)).toFixed(1)}/sn hata=${hata || 'yok'}`;
+  requestAnimationFrame(tik);
+})();
+</script>

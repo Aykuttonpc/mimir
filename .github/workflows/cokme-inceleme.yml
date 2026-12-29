@@ -12,26 +12,27 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { ad: oldugu-gibi, soru: "" }
-          - { ad: golgesiz, soru: "golgesiz=1" }
-          - { ad: tuvalsiz, soru: "tuvalsiz=1" }
-          - { ad: yazilim-tuval, soru: "yazilim=1" }
-          - { ad: islemci-cizimi, soru: "", islemci: "1" }
+          - { ad: once-olcum, dal: "" }
+          - { ad: sonra-olcum, dal: tuval-cokmesi }
+          - { ad: once-hiz, dal: "", hiz: "1" }
+          - { ad: sonra-hiz, dal: tuval-cokmesi, hiz: "1" }
     name: ${{ matrix.ad }}
     steps:
       - uses: actions/checkout@v4
       - name: Önbelleğe dokunan iş parçacıklarını say
         env:
-          SORU: ${{ matrix.soru }}
-          ISLEMCI: ${{ matrix.islemci }}
+          DAL: ${{ matrix.dal }}
+          HIZ: ${{ matrix.hiz }}
         run: |
+          [ -z "$DAL" ] || { git fetch -q --depth 1 origin "$DAL"; git checkout -q FETCH_HEAD -- desktop/app/ui; }
+          grep -c "willReadFrequently" desktop/app/ui/sahne.js || true
           sudo apt-get update -q >/dev/null
           sudo apt-get install -yq xvfb gdb python3-gi gir1.2-webkit2-4.1 libgl1-mesa-dri >/dev/null &
           curl -fsSLo "$RUNNER_TEMP/w.ddeb" "https://launchpad.net/ubuntu/+archive/primary/+files/libwebkit2gtk-4.1-0-dbgsym_2.50.4-0ubuntu0.22.04.1_amd64.ddeb"
           wait; dpkg-deb -x "$RUNNER_TEMP/w.ddeb" "$RUNNER_TEMP/x"
           python3 -m http.server 8000 >/dev/null 2>&1 &
-          [ -z "$ISLEMCI" ] || export WEBKIT_SKIA_ENABLE_CPU_RENDERING=1
-          xvfb-run -a -s "-screen 0 1280x900x24" /usr/bin/python3 inceleme/dene.py "http://127.0.0.1:8000/inceleme/sayfa.html?$SORU" 170 &
+          xvfb-run -a -s "-screen 0 1280x900x24" /usr/bin/python3 inceleme/dene.py "http://127.0.0.1:8000/inceleme/oda.html" "$([ -n "$HIZ" ] && echo 60 || echo 150)" &
+          [ -z "$HIZ" ] || { wait %2; exit 0; }
           sleep 12
-          sudo timeout 150 gdb -nx -batch -readnever -iex "set debug-file-directory $RUNNER_TEMP/x/usr/lib/debug" -p "$(pgrep -f WebKitWebProcess | head -1)" -x inceleme/say.py 2>&1 | grep -E "^SAYIM|^ORTAK|^---|^   |rror|not defined" | tail -120
-          true
+          sudo timeout 150 gdb -nx -batch -readnever -iex "set debug-file-directory $RUNNER_TEMP/x/usr/lib/debug" -p "$(pgrep -f WebKitWebProcess | head -1)" -x inceleme/say.py 2>&1 | grep -E "^SAYIM|^ORTAK|^---|^   |rror|not defined" | grep -vE "SkiaGPUWorker" | tail -60
+          wait %2 || true
