@@ -1,0 +1,28 @@
+name: Çökme incelemesi
+on:
+  push:
+    branches: [cokme-inceleme]
+permissions:
+  contents: read
+jobs:
+  adresler:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    env:
+      DEBUGINFOD_URLS: https://debuginfod.ubuntu.com
+      DEBUGINFOD_TIMEOUT: "900"
+    steps:
+      - name: Çökme adreslerini işlev adlarına çevir
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq debuginfod elfutils binutils
+          f=$(debuginfod-find debuginfo 5453dc26598bc698bee8376a0266f979a653dac7)
+          ls -la "$f"
+          asil=$(readelf -SW "$f" | sed 's/\[ *//' | awk '$2==".text"{print $4}')
+          kayma=$(( 0x00000000007056b0 - 0x$asil ))
+          echo "text paket=$asil uygulama=00000000007056b0 kayma=$kayma"
+          coz() {
+            echo "=== $1"; shift
+            for a in "$@"; do printf '0x%x\n' $(( a - kayma )); done | addr2line -e "$f" -a -f -i -C -s | cut -c1-260
+          }
+          coz '1742' 0x38fb2cb 0x38fd76f 0x38fd8b6 0x3900904 0x38f7cab 0x38f922c 0x38fa0ef 0x38e2ee1 0x38e516d 0x38e5357 0x3c11efc 0x38dfe86 0x30717e0 0x30743dd 0x3075abc 0x2f482d1 0x2f41cf2 0x2f47ff9 0x2f58e1a 0x32c92e1 0x32d1f1a 0x32da5ab 0x32e1e96 0x32f344d 0x2f4423d 0x307ab63 0x307de48 0x1279ba0 0x127692d 0x127b8cc 0x1286929 0x128696e 0x128804a 0x32f6f70 0x2d3890d 0x2d62cd8 0x2d73b07 0x11d934e 0x11fa18b
+          coz '3805' 0x733648 0x39043d6 0x3904f34 0x3c11a75 0x3c11aac 0x2f71e97 0x2f7343e 0x2f7354c 0x127e274 0x127e2bc 0x127aed9 0x11fca1d 0x1201ca5 0x1205da3
