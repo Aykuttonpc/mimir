@@ -160,7 +160,8 @@ class View {
 
   constructor(canvas, environment, fov, eye, target) {
     this.canvas = canvas;
-    this.pen = canvas.getContext('2d');
+    // WebKitGTK ekran kartındaki tuval karesini başka iş parçacığında siler ve pencere çökebilir; kare bellekte durmalı.
+    this.pen = canvas.getContext('2d', { willReadFrequently: true });
     this.scene = new THREE.Scene();
     this.scene.environment = environment;
     this.camera = new THREE.PerspectiveCamera(fov, 1, 0.1, 60);

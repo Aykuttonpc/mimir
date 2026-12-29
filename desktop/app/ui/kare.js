@@ -99,7 +99,7 @@ function shader(canvas) {
 
 /** Ekran kartı kullanılamıyorsa: daha yavaş ama her yerde çalışır. */
 function plain(canvas) {
-  const paper = canvas.getContext('2d', { alpha: false });
+  const paper = canvas.getContext('2d', { alpha: false, willReadFrequently: true });
   let image = null;
   return (width, height, y, u, v) => {
     if (image?.width !== width || image.height !== height) image = paper.createImageData(width, height);
