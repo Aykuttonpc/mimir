@@ -32,7 +32,7 @@ jobs:
           wait; dpkg-deb -x "$RUNNER_TEMP/w.ddeb" "$RUNNER_TEMP/x"
           python3 -m http.server 8000 >/dev/null 2>&1 &
           xvfb-run -a -s "-screen 0 1280x900x24" /usr/bin/python3 inceleme/dene.py "http://127.0.0.1:8000/inceleme/oda.html" "$([ -n "$HIZ" ] && echo 60 || echo 150)" &
-          [ -z "$HIZ" ] || { wait %2; exit 0; }
-          sleep 12
+          [ -z "$HIZ" ] || { wait $!; exit 0; }
+          P=$!; sleep 12
           sudo timeout 150 gdb -nx -batch -readnever -iex "set debug-file-directory $RUNNER_TEMP/x/usr/lib/debug" -p "$(pgrep -f WebKitWebProcess | head -1)" -x inceleme/say.py 2>&1 | grep -E "^SAYIM|^ORTAK|^---|^   |rror|not defined" | grep -vE "SkiaGPUWorker" | tail -60
-          wait %2 || true
+          wait $P || true
