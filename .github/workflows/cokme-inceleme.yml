@@ -12,10 +12,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { ad: once-olcum, dal: "" }
-          - { ad: sonra-olcum, dal: tuval-cokmesi }
-          - { ad: once-hiz, dal: "", hiz: "1" }
-          - { ad: sonra-hiz, dal: tuval-cokmesi, hiz: "1" }
+          - { ad: once-1, dal: "", hiz: "1" }
+          - { ad: once-2, dal: "", hiz: "1" }
+          - { ad: once-3, dal: "", hiz: "1" }
+          - { ad: once-4, dal: "", hiz: "1" }
+          - { ad: once-5, dal: "", hiz: "1" }
+          - { ad: sonra-1, dal: "tuval-cokmesi", hiz: "1" }
+          - { ad: sonra-2, dal: "tuval-cokmesi", hiz: "1" }
+          - { ad: sonra-3, dal: "tuval-cokmesi", hiz: "1" }
+          - { ad: sonra-4, dal: "tuval-cokmesi", hiz: "1" }
+          - { ad: sonra-5, dal: "tuval-cokmesi", hiz: "1" }
     name: ${{ matrix.ad }}
     steps:
       - uses: actions/checkout@v4
@@ -31,7 +37,7 @@ jobs:
           curl -fsSLo "$RUNNER_TEMP/w.ddeb" "https://launchpad.net/ubuntu/+archive/primary/+files/libwebkit2gtk-4.1-0-dbgsym_2.50.4-0ubuntu0.22.04.1_amd64.ddeb"
           wait; dpkg-deb -x "$RUNNER_TEMP/w.ddeb" "$RUNNER_TEMP/x"
           python3 -m http.server 8000 >/dev/null 2>&1 &
-          xvfb-run -a -s "-screen 0 1280x900x24" /usr/bin/python3 inceleme/dene.py "http://127.0.0.1:8000/inceleme/oda.html" "$([ -n "$HIZ" ] && echo 60 || echo 150)" &
+          xvfb-run -a -s "-screen 0 1280x900x24" /usr/bin/python3 inceleme/dene.py "http://127.0.0.1:8000/inceleme/oda.html" "$([ -n "$HIZ" ] && echo 300 || echo 150)" &
           [ -z "$HIZ" ] || { wait $!; exit 0; }
           P=$!; sleep 12
           sudo timeout 150 gdb -nx -batch -readnever -iex "set debug-file-directory $RUNNER_TEMP/x/usr/lib/debug" -p "$(pgrep -f WebKitWebProcess | head -1)" -x inceleme/say.py 2>&1 | grep -E "^SAYIM|^ORTAK|^---|^   |rror|not defined" | grep -vE "SkiaGPUWorker" | tail -60
