@@ -383,7 +383,7 @@ public class PomodoroService(
     public Task SettingsAsync(Guid id, PomodoroSettingsRequest req, CancellationToken ct) => ChangeAsync(id, async (room, now) =>
     {
         var live = 0;
-        await foreach (var seat in Seats(id)) live += Uncounted(room, seat, now);
+        await foreach (var seat in Seats(id).WithCancellation(ct)) live += Uncounted(room, seat, now);
         await levels.WeekGoalAsync(room, req.WeeklyGoalMinutes, live, now, ct);
         // İstenmedikçe süren evre bozulmaz; yeni süreler bir sonrakinde başlar.
         room.FocusMinutes = req.FocusMinutes;
@@ -391,7 +391,7 @@ public class PomodoroService(
         room.WeeklyGoalMinutes = req.WeeklyGoalMinutes;
         if (!req.RestartPhase || room.Phase == PomodoroPhase.Idle) return;
         // O ana kadar çalışılan süre kaybolmasın diye önce yazılır.
-        await foreach (var seat in Seats(id)) Count(room, seat, now, completed: false);
+        await foreach (var seat in Seats(id).WithCancellation(ct)) Count(room, seat, now, completed: false);
         var paused = room.PausedSecondsLeft is not null;
         Begin(room, room.Phase, now);
         if (!paused) return;

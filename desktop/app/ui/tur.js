@@ -91,7 +91,7 @@ class RoundEnd {
     if (this.last === key || localStorage.getItem('tur-son') === key) return;
     this.last = key;
     localStorage.setItem('tur-son', key);
-    this.play();
+    this.play().catch(() => this.stop());
   }
 
   async play() {
