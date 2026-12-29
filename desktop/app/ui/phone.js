@@ -34,6 +34,7 @@ const Phone = (() => {
     get me() { return state.me; },
     tab: (tab) => select(tab),
     due: (count) => dueBadge($('tab-plan'), count),
+    youtube: (video, seconds) => post({ command: 'youtube', args: { video, seconds } }),
     bell: (silent) => post({ command: 'bell', args: { silent } }),
     call: (command, args = {}) => new Promise((resolve, reject) => {
       const id = ++next;
@@ -51,16 +52,17 @@ const Phone = (() => {
   };
   const room = new PomodoroRoom($('room'), host, voice);
 
+  const PAGES = ['room', 'plan', 'calendar', 'lessons', 'race', 'level'];
   let entry = 'room', view = 'room';
   function select(tab) {
     view = tab;
-    for (const name of ['room', 'plan']) $(`tab-${name}`).setAttribute('aria-current', String(tab === name));
+    for (const name of PAGES) $(`tab-${name}`).setAttribute('aria-current', String(tab === name));
+    $(`tab-${tab}`).scrollIntoView({ inline: 'nearest', block: 'nearest' });
     document.body.classList.toggle('planning', tab === 'plan');
     room.show(tab);
     window.scrollTo(0, 0);
   }
-  $('tab-room').addEventListener('click', () => select('room'));
-  $('tab-plan').addEventListener('click', () => select('plan'));
+  for (const name of PAGES) $(`tab-${name}`).addEventListener('click', () => select(name));
   // Yazışma uygulamanın kendi ekranındadır.
   $('tab-chat').addEventListener('click', () => post({ command: 'openChat', args: {} }));
 
@@ -92,6 +94,7 @@ const Phone = (() => {
       state.me = chat.me;
       state.open = chat;
       $('room').hidden = $('tabs').hidden = false;
+      room.music.watch(chat.id);
       room.open(chat.id, chat.title);
       select(entry = chat.view === 'plan' ? 'plan' : 'room');
       loadPhotos();
@@ -100,6 +103,7 @@ const Phone = (() => {
       telling = false;
       story.close();
       state.open = null;
+      room.music.watch(null);
       room.close();
     },
     story(me) {

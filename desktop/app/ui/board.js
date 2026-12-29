@@ -5,28 +5,22 @@ class RoomBoard {
   static STATES = { Backlog: 'Bekleyen', Todo: 'Yapılacak', Doing: 'Yapılıyor', Done: 'Bitti' };
   static NEXT = { Backlog: ['Todo', 'Sıraya al'], Todo: ['Doing', 'Başla'], Doing: ['Done', 'Bitti'], Done: ['Todo', 'Geri aç'] };
   static PRIORITIES = { 1: 'Önce bu', 2: 'Normal', 3: 'Acelesi yok' };
-  static TAGS = ['Matematik', 'Fizik', 'Kimya', 'Türkçe', 'İngilizce', 'Kodlama', 'Ödev', 'Proje'];
   static MAX_TAGS = 5;
 
-  /** act: yanıtı oda durumu olan eylemler. lessons: "Derslerim" düğmesinin götürdüğü bölüm. */
-  constructor(host, act, lessons) {
+  /** act: yanıtı oda durumu olan eylemler. */
+  constructor(host, act) {
     this.host = host;
     this.act = act;
-    this.node = el('nav', { className: 'roombar', ariaLabel: 'Oda bölümleri' },
-      el('button', { textContent: 'Derslerim', on: { click: () => {
-        lessons.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
-        lessons.querySelector('summary, input')?.focus({ preventScroll: true });
-      } } }),
-      el('button', { textContent: 'Kayıt defteri', on: { click: () => this.openLog() } }));
+    this.node = el('div', { className: 'tools' }, el('button', { textContent: 'Kayıt defteri', on: { click: () => this.openLog() } }));
     this.dueText = el('p');
     this.due = el('div', { className: 'duenote', role: 'status', hidden: true }, this.dueText,
-      el('button', { textContent: 'Panoda göster', on: { click: () => { this.#filter('me'); host.tab('plan'); } } }));
+      el('button', { textContent: 'Yalnız benimkiler', on: { click: () => { this.#filter('me'); } } }));
 
     this.error = el('p', { className: 'error', role: 'alert' });
     this.note = el('p', { className: 'quiet' });
     this.filters = el('div', { className: 'filters' });
     this.columns = el('div', { className: 'columns' });
-    this.panel = el('section', { className: 'planpage', ariaLabel: 'Planlama', hidden: true }, this.filters, this.note, this.error, this.columns);
+    this.panel = el('section', { className: 'planpage', ariaLabel: 'Planlama', hidden: true }, this.due, this.filters, this.note, this.error, this.columns);
     this.logBody = el('div', { className: 'logbook' });
     this.log = this.#dialog('logsheet', 'Kayıt defteri', this.logBody);
     this.form = el('dialog', { className: 'roomsheet' });
@@ -153,12 +147,14 @@ class RoomBoard {
     title.dataset.key = `kart-${card.id}`;
     const step = el('button', { className: 'step', textContent: label, ariaLabel: `${label}: ${card.title}`, on: { click: () => this.#move(card, next) } });
     step.dataset.key = `adim-${card.id}`;
-    const node = el('li', { className: `card p${card.priority}` }, title,
-      card.tags?.length ? el('div', { className: 'tags' }, ...card.tags.map((t) => tagged(el('span', { className: 'tag', textContent: t }), t))) : null,
+    const owner = card.assignee ? avatar(card.assignee) : null;
+    if (owner) Object.assign(owner, { title: card.assignee, ariaLabel: card.assignee });
+    owner?.setAttribute('role', 'img');
+    const node = el('li', { className: `card p${card.priority}` }, title, owner,
       el('div', { className: 'about' },
         due ? el('span', { className: `due ${due.kind}`, textContent: due.text }) : null,
-        card.focusSeconds >= 60 ? el('span', { textContent: `${duration(card.focusSeconds)} çalışıldı` }) : null),
-      el('div', { className: 'foot' }, card.assignee ? avatar(card.assignee) : null, el('span', { textContent: card.assignee ?? 'Sahipsiz' }), step));
+        card.focusSeconds >= 60 ? el('span', { textContent: duration(card.focusSeconds), title: 'Çalışılan süre' }) : null,
+        ...(card.tags ?? []).map((t) => tagged(el('span', { className: 'tag', textContent: t }), t))), step);
     node.addEventListener('pointerdown', (e) => this.#drag(e, node, card));
     return node;
   }
@@ -231,11 +227,10 @@ class RoomBoard {
     }, remove);
   }
 
-  /** Etiket seçici: hazır etiketler, grubun kullandıkları ve elle yazılan. */
+  /** Etiket seçici: grubun kullandıkları ve elle yazılan. */
   #tags(chosen) {
     const picked = new Set(chosen);
     const known = new Set([...chosen, ...byName(this.board?.tags ?? [])]);
-    for (const t of RoomBoard.TAGS) if (![...known].some((k) => sameTag(k, t))) known.add(t);
     const list = el('div', { className: 'tags' });
     const text = el('input', { maxLength: 24, placeholder: 'Kendi etiketini yaz', ariaLabel: 'Kendi etiketin', enterKeyHint: 'done' });
     const draw = () => {

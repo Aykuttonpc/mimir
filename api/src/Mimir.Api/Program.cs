@@ -138,6 +138,7 @@ builder.Services.AddHostedService<Mimir.Api.Services.Calls.CallHandover>();
 builder.Services.AddSingleton<Mimir.Api.Services.Pomodoro.RoomPulse>();
 builder.Services.AddScoped<Mimir.Api.Services.Pomodoro.LessonService>();
 builder.Services.AddScoped<Mimir.Api.Services.Pomodoro.BoardService>();
+builder.Services.AddScoped<Mimir.Api.Services.Pomodoro.CalendarService>();
 builder.Services.AddScoped<Mimir.Api.Services.Pomodoro.LogbookService>();
 builder.Services.AddScoped<Mimir.Api.Services.Pomodoro.LevelService>();
 builder.Services.AddScoped<Mimir.Api.Services.Pomodoro.PomodoroService>();

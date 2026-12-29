@@ -31,7 +31,8 @@ public class MimirDbContext : DbContext
     public DbSet<PomodoroFocus> PomodoroFocus => Set<PomodoroFocus>();
     public DbSet<PomodoroCard> PomodoroCards => Set<PomodoroCard>();
     public DbSet<PomodoroVisit> PomodoroVisits => Set<PomodoroVisit>();
-    public DbSet<PomodoroPlanVote> PomodoroPlanVotes => Set<PomodoroPlanVote>();
+    public DbSet<PomodoroSession> PomodoroSessions => Set<PomodoroSession>();
+    public DbSet<PomodoroSessionVote> PomodoroSessionVotes => Set<PomodoroSessionVote>();
     public DbSet<MlsGroup> MlsGroups => Set<MlsGroup>();
     public DbSet<MlsKeyPackage> MlsKeyPackages => Set<MlsKeyPackage>();
     public DbSet<MlsMember> MlsMembers => Set<MlsMember>();
@@ -338,11 +339,20 @@ public class MimirDbContext : DbContext
             e.HasOne<PomodoroLesson>().WithMany().HasForeignKey(x => x.LessonId).OnDelete(DeleteBehavior.Cascade);
         });
 
-        mb.Entity<PomodoroPlanVote>(e =>
+        mb.Entity<PomodoroSession>(e =>
         {
-            e.ToTable("pomodoro_plan_votes");
-            e.HasKey(x => new { x.ConversationId, x.UserId });
+            e.ToTable("pomodoro_sessions");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.ConversationId, x.StartsAt });
+            e.HasIndex(x => x.StartsAt).HasFilter("NOT \"Reminded\"");
             e.HasOne<PomodoroRoom>().WithMany().HasForeignKey(x => x.ConversationId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        mb.Entity<PomodoroSessionVote>(e =>
+        {
+            e.ToTable("pomodoro_session_votes");
+            e.HasKey(x => new { x.SessionId, x.UserId });
+            e.HasOne<PomodoroSession>().WithMany().HasForeignKey(x => x.SessionId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 

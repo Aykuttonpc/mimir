@@ -354,17 +354,20 @@ fn pomodoro_odasi() {
     assert_eq!((s["phase"].as_str(), s["seated"].as_bool()), (Some("Idle"), Some(false)));
     assert!(s["groupSeconds"].as_i64().unwrap() >= 2);
 
-    // Plan saati gelince, odada biri varsa kendiliğinden başlar
+    // Takvim hatırlatır ama sayaca dokunmaz; oturumu yönetici başlatır
     let soon = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64 + 2500;
-    act(&ayse, "plan", json!({ "atMs": soon, "rounds": 1 })).unwrap();
-    let s = act(&burak, "vote", json!({ "joining": true })).unwrap();
-    assert_eq!(s["plan"]["joining"].as_array().unwrap().len(), 2);
+    let calendar = act(&ayse, "addSession", json!({ "atMs": soon, "rounds": 1 })).unwrap();
+    let session = calendar["sessions"][0]["id"].clone();
+    let calendar = act(&burak, "voteSession", json!({ "sessionId": session, "joining": true })).unwrap();
+    assert_eq!(calendar["sessions"][0]["joining"].as_array().unwrap().len(), 2);
     act(&burak, "join", Value::Null).unwrap();
     std::thread::sleep(Duration::from_secs(5));
+    assert_eq!(state(&burak)["phase"], "Idle");
+    act(&ayse, "startSession", json!({ "sessionId": session })).unwrap();
     let s = state(&burak);
     assert_eq!((s["phase"].as_str(), s["stopAfterRound"].as_u64()), (Some("Focus"), Some(1)));
-    assert!(s["plan"].is_null());
     assert_eq!(act(&burak, "skip", Value::Null).unwrap()["phase"], "Idle");
+    assert!(act(&ayse, "deleteSession", json!({ "sessionId": session })).unwrap()["sessions"].as_array().unwrap().is_empty());
 
     assert!(act(&burak, "cheer", json!({ "emoji": "ates" })).is_ok());
     assert!(act(&burak, "cheer", json!({ "emoji": "istenmeyen metin" })).is_err());

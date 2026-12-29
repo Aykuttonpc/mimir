@@ -98,9 +98,12 @@ impl Client {
             "skip" => ("POST", "/skip"),
             "stop" => ("POST", "/stop"),
             "settings" => ("PUT", "/settings"),
-            "plan" => ("PUT", "/plan"),
-            "cancelPlan" => ("DELETE", "/plan"),
-            "vote" => ("PUT", "/plan/vote"),
+            "music" => ("PUT", "/music"),
+            "calendar" => ("GET", "/calendar"),
+            "addSession" => ("POST", "/calendar"),
+            "deleteSession" => ("DELETE", "/calendar/"),
+            "voteSession" => ("PUT", "/calendar/"),
+            "startSession" => ("POST", "/calendar/"),
             "manager" => ("PUT", "/managers/"),
             "cheer" => ("POST", "/cheer"),
             "board" => ("GET", "/board"),
@@ -117,6 +120,7 @@ impl Client {
             "renameLesson" | "deleteLesson" => Some("lessonId"),
             "tickTask" | "deleteTask" => Some("taskId"),
             "editCard" | "moveCard" | "deleteCard" => Some("cardId"),
+            "deleteSession" | "voteSession" | "startSession" => Some("sessionId"),
             _ => None,
         };
         if let Some(target) = target {
@@ -124,6 +128,8 @@ impl Client {
         }
         match (action, value["month"].as_str()) {
             ("moveCard", _) => path += "/state",
+            ("voteSession", _) => path += "/vote",
+            ("startSession", _) => path += "/start",
             ("logbook", Some(month)) if month.bytes().all(|b| b.is_ascii_digit() || b == b'-') => path += &format!("?month={month}"),
             _ => {}
         }

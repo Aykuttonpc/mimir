@@ -327,8 +327,8 @@ public partial class LevelTests(TestServer server)
         var (_, state) = await server.CallAsync(user, HttpMethod.Get, $"{await server.RoomAsync(0, user)}");
         string[] old = ["conversationId", "phase", "round", "roundsPerSet", "stopAfterRound", "secondsLeft", "phaseSeconds", "paused",
             "focusMinutes", "shortBreakMinutes", "longBreakMinutes", "canManage", "isAdmin", "seated", "seats", "race", "groupSeconds",
-            "weeklyGoalMinutes", "champion", "plan", "feed", "members"];
-        Equal(string.Join(",", old.Concat(["levels", "lessons", "askGoal", "goalCardId", "dueCards"])), string.Join(",", state.EnumerateObject().Select(p => p.Name)), "alanlar");
+            "weeklyGoalMinutes", "champion", "feed", "members"];
+        Equal(string.Join(",", old.Concat(["levels", "lessons", "askGoal", "goalCardId", "dueCards", "music"])), string.Join(",", state.EnumerateObject().Select(p => p.Name)), "alanlar");
         Equal(1, Mine(state).GetProperty("level").GetInt32(), "yeni kullanıcı");
     }
 

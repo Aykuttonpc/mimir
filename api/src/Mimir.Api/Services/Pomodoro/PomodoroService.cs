@@ -18,11 +18,11 @@ public class PomodoroService(
     GroupCallService calls,
     LevelService levels,
     LessonService lessons,
-    BoardService board)
+    BoardService board,
+    CalendarService calendar)
 {
     // Kapanmayı unutan yarışı şişirmesin; telefonu masada duran da oyundan düşmesin.
     private static readonly TimeSpan SeatLease = TimeSpan.FromHours(2);
-    private static readonly TimeSpan PlanGrace = TimeSpan.FromHours(1);
     // Türkiye yaz saati uygulamaz; kapsayıcıda saat dilimi verisi olmayabilir.
     private static readonly TimeSpan LocalOffset = TimeSpan.FromHours(3);
     // Tek sunucu örneği var: zamanlayıcı ile düğmeler aynı turu iki kez bitiremesin.
@@ -49,8 +49,6 @@ public class PomodoroService(
 
         var seats = await db.PomodoroSeats.AsNoTracking().Where(s => s.ConversationId == id)
             .OrderBy(s => s.JoinedAt).ToListAsync(ct);
-        var votes = await db.PomodoroPlanVotes.AsNoTracking().Where(v => v.ConversationId == id)
-            .Select(v => v.UserId).ToListAsync(ct);
 
         var now = DateTime.UtcNow;
         var today = LocalDay(now);
@@ -96,16 +94,14 @@ public class PomodoroService(
             seats.Where(s => name.ContainsKey(s.UserId))
                 .Select(s => new PomodoroSeatDto(s.UserId, name[s.UserId], s.Goal, s.GoalDone, inCall.Contains(s.UserId), Today(s.UserId))).ToList(),
             race, race.Sum(r => r.Seconds), room.WeeklyGoalMinutes, champion,
-            room.PlanAt is { } at
-                ? new PomodoroPlanDto(Ms(at), room.PlanRounds, votes.Where(name.ContainsKey).Select(v => name[v]).ToList(), votes.Contains(me))
-                : null,
             pulse.Feed(id),
             members.Select(m => new PomodoroMemberDto(m.UserId, m.Username, m.Role != ConversationMemberRole.Member, m.CanRunTimer)).ToList(),
             await levels.ReadAsync(room, me, members.ConvertAll(m => m.UserId), await LiveAsync(me, now, ct), now, ct),
             await lessons.ReadAsync(me, seats.FirstOrDefault(s => s.UserId == me), await LiveLessonsAsync(me, now, ct), now, ct),
             room is { Phase: PomodoroPhase.Focus, PausedSecondsLeft: null } && seats.Any(s => s.UserId == me && s is { Goal: null, NoGoal: false }),
             seats.FirstOrDefault(s => s.UserId == me)?.CardId,
-            await board.DueAsync(id, me, now, ct));
+            await board.DueAsync(id, me, now, ct),
+            pulse.Music(id, now));
     }
 
     /// <summary> Grubun mesaj bildirimi şu an kimlere ertelenmeli? </summary>
@@ -114,6 +110,17 @@ public class PomodoroService(
                 join r in db.PomodoroRooms.AsNoTracking() on s.ConversationId equals r.ConversationId
                 where r.ConversationId == id && r.Phase == PomodoroPhase.Focus && r.PausedSecondsLeft == null
                 select s.UserId).ToListAsync(ct)).ToHashSet();
+
+    // ───── Ortak müzik ─────
+
+    public async Task<string?> MusicAsync(Guid id, Guid me, PomodoroMusicRequest req, CancellationToken ct)
+    {
+        var name = await NameAsync(me, ct);
+        if (pulse.Play(id, name, req, DateTime.UtcNow) is { } error) return error;
+        if (req.Action is "play" or "stop") pulse.Say(id, $"{name} müziği {(req.Action == "play" ? "açtı" : "kapattı")}");
+        await AnnounceAsync(id, ct);
+        return null;
+    }
 
     // ───── Oturma ─────
 
@@ -126,12 +133,11 @@ public class PomodoroService(
         }
         db.PomodoroSeats.Add(new PomodoroSeat { ConversationId = id, UserId = me, JoinedAt = now, LastSeenAt = now, CountedFrom = now });
         pulse.Say(id, $"{await NameAsync(me, ct)} odaya girdi");
-        if (room.Phase == PomodoroPhase.Idle && room.PlanAt <= now) await StartPlannedAsync(room, now);
     }, ct);
 
     public Task LeaveAsync(Guid id, Guid user, CancellationToken ct = default) => ChangeAsync(id, async (room, now) =>
     {
-        db.PomodoroPlanVotes.RemoveRange(db.PomodoroPlanVotes.Where(v => v.ConversationId == id && v.UserId == user &&
+        db.PomodoroSessionVotes.RemoveRange(db.PomodoroSessionVotes.Where(v => v.UserId == user && db.PomodoroSessions.Any(s => s.Id == v.SessionId && s.ConversationId == id) &&
             !db.ConversationMembers.Any(m => m.ConversationId == id && m.UserId == user && m.LeftAt == null)));
         if (await db.PomodoroSeats.FindAsync([id, user], ct) is not { } seat) return;
         Count(room, seat, now, completed: false);
@@ -395,31 +401,39 @@ public class PomodoroService(
         room.PhaseEndsAt = null;
     }, ct);
 
-    // ───── Plan ─────
+    // ───── Takvim ─────
 
-    public Task PlanAsync(Guid id, Guid me, PomodoroPlanRequest? plan, CancellationToken ct)
+    public Task<string?> AddSessionAsync(Guid id, Guid me, PomodoroSessionRequest req, CancellationToken ct) => TryAsync(id, async (_, now) =>
     {
-        return ChangeAsync(id, async (room, _) =>
-        {
-            db.PomodoroPlanVotes.RemoveRange(db.PomodoroPlanVotes.Where(v => v.ConversationId == id));
-            await db.SaveChangesAsync(ct);
-            room.PlanAt = plan is null ? null : DateTimeOffset.FromUnixTimeMilliseconds(plan.AtMs).UtcDateTime;
-            room.PlanRounds = plan?.Rounds ?? 0;
-            if (plan is null) return;
-            db.PomodoroPlanVotes.Add(new PomodoroPlanVote { ConversationId = id, UserId = me });
-            var others = (await convs.GetMemberIdsAsync(id, ct)).Where(u => u != me).ToList();
-            var (title, name, clock) = (await TitleAsync(id, ct), await NameAsync(me, ct), Clock(room.PlanAt!.Value));
-            After(() => pulse.NotifyAsync(others, id, "plan", title, $"{name} {clock} için {plan.Rounds} tur planladı. Katılıyor musun?"));
-        }, ct);
-    }
-
-    public Task VoteAsync(Guid id, Guid me, bool joining, CancellationToken ct) => ChangeAsync(id, async (room, _) =>
-    {
-        var vote = await db.PomodoroPlanVotes.FindAsync([id, me], ct);
-        if (room.PlanAt is null || joining == vote is not null) return;
-        if (joining) db.PomodoroPlanVotes.Add(new PomodoroPlanVote { ConversationId = id, UserId = me });
-        else db.PomodoroPlanVotes.Remove(vote!);
+        var at = DateTimeOffset.FromUnixTimeMilliseconds(Math.Clamp(req.AtMs, 0, 253402300799999)).UtcDateTime;
+        if (await calendar.AddAsync(id, me, at, req.Rounds, now, ct) is { } error) return error;
+        var others = (await convs.GetMemberIdsAsync(id, ct)).Where(u => u != me).ToList();
+        var (title, name) = (await TitleAsync(id, ct), await NameAsync(me, ct));
+        After(() => pulse.NotifyAsync(others, id, "plan", title, $"{name} takvime oturum ekledi: {Clock(at)}, {req.Rounds} tur. Katılıyor musun?"));
+        return null;
     }, ct);
+
+    public Task<string?> OnSessionAsync(Guid id, Guid session, Func<PomodoroSession, DateTime, Task<string?>> change, CancellationToken ct) =>
+        TryAsync(id, async (_, now) => await calendar.FindAsync(id, session, ct) is { } found ? await change(found, now) : CalendarService.Gone, ct);
+
+    public Task<string?> StartSessionAsync(Guid id, Guid session, CancellationToken ct) => TryAsync(id, async (room, now) =>
+    {
+        if (await calendar.FindAsync(id, session, ct) is not { } found) return CalendarService.Gone;
+        if (room.Phase != PomodoroPhase.Idle) return "timer_running";
+        await AskAgainAsync(id);
+        Begin(room, PomodoroPhase.Focus, 1, now);
+        room.StopAfterRound = found.Rounds;
+        found.Reminded = true;
+        pulse.Say(id, "Takvimdeki oturum başladı");
+        return null;
+    }, ct);
+
+    private async Task<string?> TryAsync(Guid id, Func<PomodoroRoom, DateTime, Task<string?>> change, CancellationToken ct)
+    {
+        string? error = null;
+        await ChangeAsync(id, async (room, now) => (error = await change(room, now)) is null, ct);
+        return error;
+    }
 
     // ───── Zamanı gelenler ─────
 
@@ -427,7 +441,7 @@ public class PomodoroService(
     {
         var now = DateTime.UtcNow;
         return await db.PomodoroRooms.AsNoTracking()
-            .Where(r => r.PhaseEndsAt <= now || r.PlanAt <= now)
+            .Where(r => r.PhaseEndsAt <= now || db.PomodoroSessions.Any(s => s.ConversationId == r.ConversationId && !s.Reminded && s.StartsAt <= now))
             .Select(r => r.ConversationId).ToListAsync(ct);
     }
 
@@ -440,32 +454,18 @@ public class PomodoroService(
             await NextAsync(room, now, natural: true);
             changed = true;
         }
-        if (room.PlanAt <= now)
+        foreach (var session in await calendar.DueAsync(id, now, ct))
         {
-            var occupied = await db.PomodoroSeats.AnyAsync(s => s.ConversationId == id, ct);
-            if (!_announced.TryGetValue(id, out var at) || at != room.PlanAt)
-            {
-                _announced[id] = room.PlanAt!.Value;
-                var joining = await db.PomodoroPlanVotes.Where(v => v.ConversationId == id).Select(v => v.UserId).ToListAsync(ct);
-                var (title, rounds) = (await TitleAsync(id, ct), room.PlanRounds);
-                After(() => pulse.NotifyAsync(joining, id, "plan", title, $"Planlanan {rounds} tur başlıyor. Oda açık, gel."));
-                changed = true;
-            }
-            if (room.Phase != PomodoroPhase.Idle || room.PlanAt < now - PlanGrace)
-            {
-                ClearPlan(room);
-                changed = true;
-            }
-            else if (occupied)
-            {
-                await StartPlannedAsync(room, now);
-                changed = true;
-            }
+            session.Reminded = true;
+            changed = true;
+            // Sunucu kapalıyken geçmiş oturum için kimse çağrılmaz.
+            if (session.StartsAt < now.AddHours(-1)) continue;
+            var joining = await calendar.AbsentAsync(session, ct);
+            var title = await TitleAsync(id, ct);
+            After(() => pulse.NotifyAsync(joining, id, "plan", title, $"Takvimdeki {session.Rounds} turluk oturumun saati geldi. Oda açık, gel."));
         }
         return changed;
     }, ct);
-
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, DateTime> _announced = new();
 
     // ───── İç işler ─────
 
@@ -626,22 +626,6 @@ public class PomodoroService(
 
     private static void Forget(PomodoroSeat seat) =>
         (seat.Goal, seat.GoalDone, seat.TaskId, seat.CardId, seat.NoGoal) = (null, null, null, null, false);
-
-    private async Task StartPlannedAsync(PomodoroRoom room, DateTime now)
-    {
-        await AskAgainAsync(room.ConversationId);
-        Begin(room, PomodoroPhase.Focus, 1, now);
-        room.StopAfterRound = room.PlanRounds;
-        ClearPlan(room);
-        pulse.Say(room.ConversationId, "Planlanan oturum başladı");
-    }
-
-    private void ClearPlan(PomodoroRoom room)
-    {
-        room.PlanAt = null;
-        room.PlanRounds = 0;
-        db.PomodoroPlanVotes.RemoveRange(db.PomodoroPlanVotes.Where(v => v.ConversationId == room.ConversationId));
-    }
 
     private async Task NextAsync(PomodoroRoom room, DateTime now, bool natural)
     {

@@ -173,6 +173,13 @@ extension RoomHost: WKScriptMessageHandler {
             if target == .story { closeStory?() }
         case "openChat":
             openChat?()
+        case "youtube":
+            let video = args["video"] as? String ?? ""
+            let seconds = (args["seconds"] as? NSNumber)?.intValue ?? 0
+            if video.range(of: "^[A-Za-z0-9_-]{11}$", options: .regularExpression) != nil,
+               let page = URL(string: "https://www.youtube.com/watch?v=\(video)&t=\(seconds)s") {
+                UIApplication.shared.open(page)
+            }
         case "openCall":
             guard let id = args["conversationId"] as? String else { return }
             GroupCalls.shared.open(id, title: args["title"] as? String ?? "")

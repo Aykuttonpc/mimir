@@ -20,9 +20,7 @@ public class PomodoroRoom
     public int? PausedSecondsLeft { get; set; }
 
     public int WeeklyGoalMinutes { get; set; }
-    public DateTime? PlanAt { get; set; }
-    public int PlanRounds { get; set; }
-    /// <summary> Planlı oturumda sayaç bu turdan sonra durur; 0 ise durmaz. </summary>
+    /// <summary> Takvimden başlatılan oturumda sayaç bu turdan sonra durur; 0 ise durmaz. </summary>
     public int StopAfterRound { get; set; }
 }
 
@@ -60,8 +58,18 @@ public class PomodoroFocus
     public Guid? LessonId { get; set; }
 }
 
-public class PomodoroPlanVote
+/// <summary> Takvimdeki oturum. Saati gelince yalnızca hatırlatır; sayacı yönetici başlatır (docs/adr/037). </summary>
+public class PomodoroSession
 {
+    public Guid Id { get; set; } = Guid.NewGuid();
     public Guid ConversationId { get; set; }
+    public DateTime StartsAt { get; set; }
+    public int Rounds { get; set; }
+    public bool Reminded { get; set; }
+}
+
+public class PomodoroSessionVote
+{
+    public Guid SessionId { get; set; }
     public Guid UserId { get; set; }
 }
