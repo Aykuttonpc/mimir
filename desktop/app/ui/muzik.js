@@ -136,7 +136,8 @@ class RoomMusic {
   #heard(said) {
     if (said?.ready) { clearTimeout(this.stuck); this.problem = ''; this.ready = this.frame; this.#follow(); }
     if (typeof said?.title === 'string' && said.title) this.heading = said.title;
-    if (said?.error) this.problem = [101, 150].includes(said.error) ? 'Sahibi bu videonun uygulama içinde çalmasına izin vermiyor.' : 'Video burada çalınamadı.';
+    // YouTube, sahibin yasağı ile VPN adresine çıkan bot doğrulamasını aynı kodla bildiriyor.
+    if (said?.error) this.problem = [101, 150].includes(said.error) ? 'YouTube bu videoyu burada çalmadı. VPN açıksa ya da sahibi izin vermiyorsa böyle olur.' : 'Video burada çalınamadı.';
     this.#draw();
   }
 
