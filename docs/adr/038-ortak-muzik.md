@@ -17,3 +17,4 @@ Durum: Hazır, yayınlanmadı
 - Bazı videoların sahibi gömülü oynatmayı kapatır; o zaman "YouTube'da aç" kalır.
 - Ters vekil `/muzik` için çerçeve yasağını kaldırmalıdır, yoksa oynatıcı açılmaz.
 - Linux AppImage ortam eklentilerini taşımak zorundadır; paket büyür.
+- Linux'ta video işlemciyle çözülür: NVIDIA çözücüsü (`nvcodec`) WebKit'in sayfa sürecini kilitliyor.
