@@ -192,7 +192,23 @@ fn on_update(app: &AppHandle, update: Update) {
     let _ = app.emit("update", update);
 }
 
+// NVIDIA'nın video çözücüsü WebKit'in sayfa sürecini kilitliyor; ortak müzikte bütün pencere donuyordu.
+#[cfg(target_os = "linux")]
+fn avoid_nvidia_decoders() {
+    const RANKS: &str = "GST_PLUGIN_FEATURE_RANK";
+    let off = ["h264", "h264sl", "h265", "h265sl", "vp8", "vp8sl", "vp9", "vp9sl", "av1"]
+        .map(|codec| format!("nv{codec}dec:NONE"))
+        .join(",");
+    let ranks = match std::env::var(RANKS) {
+        Ok(own) if !own.is_empty() => format!("{off},{own}"),
+        _ => off,
+    };
+    std::env::set_var(RANKS, ranks);
+}
+
 fn main() {
+    #[cfg(target_os = "linux")]
+    avoid_nvidia_decoders();
     tauri::Builder::default()
         // İki süreç aynı şifreleme durumunu ilerletirse mesajlar çözülemez hâle gelir.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
